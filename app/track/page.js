@@ -495,37 +495,60 @@ export default function OrderTrackingPage() {
                           <span>📦</span> ទំនិញដែលបានកុម្ម៉ង់ ({items.length} មុខ)
                         </span>
                         <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                          {items.map((it, i) => (
-                            <div key={i} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-200">
-                              <div className="flex items-center gap-3 min-w-0">
-                                <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 overflow-hidden shrink-0 shadow-2xs">
-                                  <img 
-                                    src={it.image_url || it.image || 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=200&auto=format&fit=crop&q=80'} 
-                                    alt="" 
-                                    className="w-full h-full object-cover" 
-                                    onError={(e) => {
-                                      e.currentTarget.onerror = null;
-                                      e.currentTarget.src = 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=200&auto=format&fit=crop&q=80';
-                                    }}
-                                  />
-                                </div>
-                                <div className="min-w-0">
-                                  <h4 className="text-xs font-black text-slate-900 truncate">{it.name}</h4>
-                                  <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-500 mt-0.5 font-bold">
-                                    {it.size && it.size !== 'N/A' && <span className="bg-white text-[#ff6a00] border border-slate-200 px-1.5 py-0.2 rounded">Size: {it.size}</span>}
-                                    {it.color && it.color !== 'N/A' && <span className="bg-white text-slate-700 border border-slate-200 px-1.5 py-0.2 rounded">{it.color}</span>}
-                                    <span className="text-slate-400 font-mono">x{it.qty || 1}</span>
+                          {items.map((it, i) => {
+                            const itPrice = Number(it.price) || 0;
+                            const itQty = parseInt(it.qty) || 1;
+                            const itTotal = (itPrice * itQty).toFixed(2);
+
+                            return (
+                              <div key={i} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 shadow-2xs space-y-2 hover:border-orange-300 transition">
+                                <div className="flex items-center justify-between gap-3">
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 overflow-hidden shrink-0 shadow-2xs">
+                                      <img 
+                                        src={it.image_url || it.image || 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=200&auto=format&fit=crop&q=80'} 
+                                        alt="" 
+                                        className="w-full h-full object-cover" 
+                                        onError={(e) => {
+                                          e.currentTarget.onerror = null;
+                                          e.currentTarget.src = 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=200&auto=format&fit=crop&q=80';
+                                        }}
+                                      />
+                                    </div>
+                                    <div className="min-w-0">
+                                      <h4 className="text-xs font-black text-slate-900 truncate">{it.name || 'ទំនិញ'}</h4>
+                                      <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-500 mt-0.5 font-bold">
+                                        {it.size && it.size !== 'N/A' && <span className="bg-white text-[#ff6a00] border border-slate-200 px-1.5 py-0.2 rounded">Size: {it.size}</span>}
+                                        {it.color && it.color !== 'N/A' && <span className="bg-white text-slate-700 border border-slate-200 px-1.5 py-0.2 rounded">{it.color}</span>}
+                                        <span className="text-slate-400 font-mono">x{itQty}</span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <span className="text-sm font-black text-slate-900 font-mono block">
+                                      ${itTotal}
+                                    </span>
+                                    <span className="text-[10px] text-slate-400 font-mono">@${itPrice.toFixed(2)}</span>
                                   </div>
                                 </div>
+
+                                {/* ⭐️ Feedback Button per item ⭐️ */}
+                                <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between gap-2">
+                                  <span className="text-[10.5px] text-slate-500 font-medium flex items-center gap-1">
+                                    <span>💬</span> ពេញចិត្តនឹងទំនិញនេះទេ?
+                                  </span>
+                                  <Link
+                                    href={`/?track=${encodeURIComponent(selectedOrder.order_id)}`}
+                                    className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-white font-black text-[11px] shadow-xs flex items-center gap-1.5 active:scale-95 transition cursor-pointer"
+                                    title={`សរសេរ Feedback សម្រាប់ទំនិញ ${it.name}`}
+                                  >
+                                    <span>⭐</span>
+                                    <span>វាយតម្លៃទំនិញនេះ</span>
+                                  </Link>
+                                </div>
                               </div>
-                              <div className="text-right shrink-0">
-                                <span className="text-sm font-black text-slate-900 font-mono block">
-                                  ${((Number(it.price) || 0) * (it.qty || 1)).toFixed(2)}
-                                </span>
-                                <span className="text-[10px] text-slate-400 font-mono">@${Number(it.price || 0).toFixed(2)}</span>
-                              </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
 

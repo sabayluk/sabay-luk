@@ -1392,6 +1392,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     setVerifyError('');
     setVerifySuccess('');
     try {
+      let ord = null;
       const { data, error } = await supabase
         .from('orders')
         .select('*')
@@ -1399,7 +1400,25 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
         .limit(1);
 
       if (data && data.length > 0) {
-        const ord = data[0];
+        ord = data[0];
+      } else if (typeof window !== 'undefined') {
+        const local = localStorage.getItem(`sabay_order_${orderId.trim()}`) || 
+                      localStorage.getItem('sabay_current_invoice_order');
+        if (local) {
+          try {
+            const parsed = JSON.parse(local);
+            if (parsed.order_id === orderId.trim()) ord = parsed;
+          } catch (_) {}
+        }
+        if (!ord) {
+          try {
+            const allOrders = JSON.parse(localStorage.getItem('sabay_real_orders') || '[]');
+            ord = allOrders.find(o => o.order_id === orderId.trim());
+          } catch (_) {}
+        }
+      }
+
+      if (ord) {
         const items = Array.isArray(ord.items) ? ord.items : [];
         const hasItem = items.some(it => 
           (it.id && String(it.id) === String(targetProduct.id)) ||
@@ -2063,6 +2082,22 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       }
     }
   }, [products]);
+
+  // ⭐️ Auto-open Track Order Modal if ?track=... is in URL
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const trackParam = params.get('track');
+      if (trackParam) {
+        setTrackQuery(trackParam);
+        setTrackModalOpen(true);
+        setTimeout(() => {
+          handleSearchTrackOrder(trackParam);
+        }, 300);
+      }
+    } catch (_) {}
+  }, []);
 
   // ⭐️ បើកផ្ទាំងលម្អិតទំនិញស្តង់ដារ (Open Standard Product Details & Gallery Modal)
   const handleAddToCartClick = async (product) => {
@@ -6728,27 +6763,92 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                           <span className="text-[11px] font-extrabold text-gray-700 block uppercase tracking-wider">
                             🛍️ ទំនិញដែលបានកុម្ម៉ង់ ({order.items.length}):
                           </span>
-                          <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                            {order.items.map((it, i) => (
-                              <div key={i} className="flex items-center justify-between bg-white border border-gray-100 p-2 rounded-xl text-xs">
-                                <div className="flex items-center gap-2.5">
-                                  {it.image_url ? (
-                                    <img src={it.image_url} alt={it.name} className="w-9 h-9 object-cover rounded-lg bg-gray-50 border border-gray-200" />
-                                  ) : (
-                                    <div className="w-9 h-9 rounded-lg bg-gray-100 flex items-center justify-center text-xs">👟</div>
-                                  )}
-                                  <div>
-                                    <h5 className="font-bold text-gray-800 line-clamp-1">{it.name}</h5>
-                                    <div className="flex gap-1.5 text-[10px] text-gray-400 font-semibold">
-                                      {it.size && <span>Size: {it.size}</span>}
-                                      {it.color && <span>• Color: {it.color}</span>}
-                                      <span>• ចំនួន: x{it.qty}</span>
+                          <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                            {order.items.map((it, i) => {
+                              const itPrice = parseFloat(it.price) || 0;
+                              const itQty = parseInt(it.qty) || 1;
+                              const itTotal = (itPrice * itQty).toFixed(2);
+
+                              // ⭐️ ពិនិត្យមើលថាតើទំនិញមួយនេះក្នុង Order នេះ បានសរសេរ Feedback រួចហើយឬនៅ ⭐️
+                              const existingItemFeedback = feedbacks.find(fb => 
+                                fb.order_id === order.order_id && 
+                                (
+                                  (it.id && String(fb.product_id) === String(it.id)) ||
+                                  (fb.product_name && it.name && fb.product_name.trim().toLowerCase() === it.name.trim().toLowerCase())
+                                )
+                              );
+
+                              // រក Product Object ជាក់ស្តែងពី Store ឬ បង្កើតពីទិន្នន័យ Item
+                              const matchedProduct = products.find(p => 
+                                (it.id && String(p.id) === String(it.id)) || 
+                                (p.name && it.name && p.name.trim().toLowerCase() === it.name.trim().toLowerCase())
+                              ) || {
+                                id: it.id || `prod_${i}`,
+                                name: it.name || 'ទំនិញ',
+                                price: itPrice,
+                                image_url: it.image_url || null,
+                                images: it.image_url ? [it.image_url] : []
+                              };
+
+                              return (
+                                <div key={i} className="p-3 bg-white border border-gray-200/90 rounded-2xl shadow-2xs hover:border-orange-300 transition space-y-2.5">
+                                  <div className="flex items-center justify-between gap-2.5">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      {it.image_url ? (
+                                        <img src={it.image_url} alt={it.name} className="w-10 h-10 object-cover rounded-xl bg-gray-50 border border-gray-200 shrink-0" />
+                                      ) : (
+                                        <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center text-sm shrink-0">👟</div>
+                                      )}
+                                      <div className="min-w-0">
+                                        <h5 className="font-bold text-gray-900 text-xs truncate">{it.name || 'ទំនិញ'}</h5>
+                                        <div className="flex flex-wrap gap-1.5 text-[10px] text-gray-500 font-semibold mt-0.5">
+                                          {it.size && <span className="bg-orange-50 text-[#ff6a00] px-1.5 py-0.2 rounded border border-orange-100 font-bold">Size: {it.size}</span>}
+                                          {it.color && <span>• ពណ៌: {it.color}</span>}
+                                          <span className="font-mono text-gray-700 font-bold">• ចំនួន: x{itQty}</span>
+                                        </div>
+                                      </div>
                                     </div>
+                                    <span className="font-bold text-gray-900 text-xs shrink-0 font-mono">${itTotal}</span>
+                                  </div>
+
+                                  {/* ⭐️ ប៊ូតុង Feedback ផ្ទាល់លើទំនិញនីមួយៗ (ម្នាក់មួយ ម្នាក់មួយ) ⭐️ */}
+                                  <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-2">
+                                    {existingItemFeedback ? (
+                                      <div className="flex items-center justify-between w-full bg-emerald-50/80 px-2.5 py-1.5 rounded-xl border border-emerald-200/80">
+                                        <div className="flex items-center gap-1.5 text-[11px] font-black text-emerald-800">
+                                          <span>✓ បានវាយតម្លៃរួច</span>
+                                          <span className="text-amber-500 font-black">
+                                            {'⭐'.repeat(Math.min(5, Math.max(1, existingItemFeedback.rating || 5)))}
+                                          </span>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => openFeedbackModal(matchedProduct, false)}
+                                          className="text-[10px] text-emerald-700 hover:text-emerald-950 underline font-black cursor-pointer active:scale-95"
+                                        >
+                                          មើល Feedback ↗
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <div className="flex items-center justify-between w-full">
+                                        <span className="text-[10.5px] text-gray-500 font-medium flex items-center gap-1">
+                                          <span>💬</span> ពេញចិត្តនឹងទំនិញនេះទេ?
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => openFeedbackModal(matchedProduct, true, order.order_id)}
+                                          className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-white font-black text-[11px] shadow-xs flex items-center gap-1.5 active:scale-95 transition cursor-pointer"
+                                          title={`សរសេរ Feedback លើទំនិញ ${it.name}`}
+                                        >
+                                          <span>⭐</span>
+                                          <span>វាយតម្លៃទំនិញនេះ</span>
+                                        </button>
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
-                                <span className="font-bold text-gray-800 text-xs">${(it.price * it.qty).toFixed(2)}</span>
-                              </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         </div>
                       )}
@@ -7010,7 +7110,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       {feedbackModalOpen && feedbackProduct && (
         <div 
           onClick={() => setFeedbackModalOpen(false)}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200 cursor-pointer"
+          className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200 cursor-pointer"
         >
           <div 
             onClick={(e) => e.stopPropagation()}
@@ -7021,8 +7121,12 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
             <div className={`p-5 sm:p-6 border-b flex items-center justify-between gap-4 transition-colors ${themeMode === 'dark' ? 'bg-slate-950/60 border-slate-800' : 'bg-gray-50/70 border-gray-100'}`}>
               <div className="flex items-center gap-3.5 overflow-hidden">
                 <div className="w-14 h-14 rounded-2xl bg-white border border-gray-200 overflow-hidden flex-shrink-0 flex items-center justify-center shadow-xs">
-                  {feedbackProduct.image_url ? (
-                    <img src={feedbackProduct.image_url} alt={feedbackProduct.name} className="w-full h-full object-cover" />
+                  {(feedbackProduct.image_url || (Array.isArray(feedbackProduct.images) && feedbackProduct.images[0])) ? (
+                    <img 
+                      src={feedbackProduct.image_url || feedbackProduct.images[0]} 
+                      alt={feedbackProduct.name} 
+                      className="w-full h-full object-cover" 
+                    />
                   ) : (
                     <span className="text-2xl">🛍️</span>
                   )}
