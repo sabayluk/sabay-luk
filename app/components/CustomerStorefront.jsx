@@ -5663,8 +5663,8 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
 
                 </div>
 
-                {/* 👉 RIGHT COLUMN: 🛒 CART PREVIEW, 🏷️ PROMO & 🧾 TOTAL SUMMARY (Cols: 5) */}
-                <div className="lg:col-span-5 space-y-4">
+                {/* 👉 RIGHT COLUMN: 🛒 CART PREVIEW, 🏷️ PROMO & 🧾 TOTAL SUMMARY (Cols: 5) - STICKY FLOATING ON SCROLL */}
+                <div className="lg:col-span-5 space-y-4 lg:sticky lg:top-0 lg:self-start lg:max-h-[calc(90vh-3rem)] lg:overflow-y-auto pr-0.5">
                   
                   {/* CARD 3: 🛒 បញ្ជីទំនិញក្នុងកន្ត្រក (Cart Items Preview) */}
                   <div className="bg-slate-50/80 rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs space-y-3">
