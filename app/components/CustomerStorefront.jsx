@@ -8,6 +8,7 @@ import { getInvoiceUrl, openInvoiceInBrowser } from '../../lib/openInvoice';
 import LocationPickerModal from './LocationPickerModal';
 import { compressImage, compressImageToDataUrl, compressMediaFile } from '../../lib/imageOptimizer';
 import { generateKhqrString, getKhqrQrImageUrl, getBakongDeepLink, getAbaDeepLink } from '../../lib/khqr';
+import { PHNOM_PENH_KHANS, DEFAULT_PHNOM_PENH_RATES, getKhanDeliveryFee } from '../../lib/phnomPenhLocations';
 
 // ⭐️ Helper: បំប្លែងទិន្នន័យរូបភាពច្រើនសន្លឹក បញ្ចុះតម្លៃ & វីដេអូ YouTube ធានាមិនបាត់ ១០០%
 const parseProductMeta = (p) => {
@@ -284,6 +285,8 @@ const DEFAULT_STORE_SETTINGS = {
   deliveryPhnomPenh: '1.50',
   deliveryProvince: '2.50',
   freeShippingThreshold: '0',
+  enablePhnomPenhKhanPricing: true,
+  phnomPenhDeliveryRates: { ...DEFAULT_PHNOM_PENH_RATES },
   policyNote: 'ទំនិញដែលទិញរួចមិនអាចប្តូរជាប្រាក់វិញបានទេ (អាចប្តូរ Size បានក្នុងរង្វង់ ៧ ថ្ងៃ)',
   exchangeRate: 4100,
   themeColor: '#ff6a00',
@@ -650,6 +653,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
   const [customerEmail, setCustomerEmail] = useState('');
   const [showMapPickerModal, setShowMapPickerModal] = useState(false);
   const [customerProvince, setCustomerProvince] = useState('ភ្នំពេញ');
+  const [customerKhan, setCustomerKhan] = useState('daun_penh');
   const [customerAddress, setCustomerAddress] = useState('');
   const [confirmedLocationDetails, setConfirmedLocationDetails] = useState(null);
   const [paymentMethod, setPaymentMethod] = useState('COD'); // 'COD' | 'ABA KHQR'
@@ -2389,9 +2393,16 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
   const isDeliveryFeeEnabled = storeSettings.enableDeliveryFee !== false;
   const freeThreshold = parseFloat(storeSettings.freeShippingThreshold || storeSettings.freeDeliveryMin || 0);
   const isPhnomPenh = !customerProvince || customerProvince === 'ភ្នំពេញ' || customerProvince.toLowerCase().includes('phnom penh');
-  const baseDeliveryFee = isPhnomPenh
-    ? (parseFloat(storeSettings.deliveryPhnomPenh) >= 0 ? parseFloat(storeSettings.deliveryPhnomPenh) : 1.50)
-    : (parseFloat(storeSettings.deliveryProvince) >= 0 ? parseFloat(storeSettings.deliveryProvince) : 2.50);
+  let baseDeliveryFee = 1.50;
+  if (isPhnomPenh) {
+    if (storeSettings.enablePhnomPenhKhanPricing !== false) {
+      baseDeliveryFee = getKhanDeliveryFee(customerKhan, storeSettings.phnomPenhDeliveryRates, storeSettings.deliveryPhnomPenh || 1.50);
+    } else {
+      baseDeliveryFee = (parseFloat(storeSettings.deliveryPhnomPenh) >= 0 ? parseFloat(storeSettings.deliveryPhnomPenh) : 1.50);
+    }
+  } else {
+    baseDeliveryFee = (parseFloat(storeSettings.deliveryProvince) >= 0 ? parseFloat(storeSettings.deliveryProvince) : 2.50);
+  }
 
   const isFreeDeliveryEligible = isDeliveryFeeEnabled && freeThreshold > 0 && subtotalPrice >= freeThreshold;
   const deliveryFee = (cart.length === 0 || !isDeliveryFeeEnabled || isFreeDeliveryEligible) ? 0 : baseDeliveryFee;
@@ -2531,7 +2542,11 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       }
 
       // ៣. រក្សាទុកចូលតារាង orders ក្នុង Supabase
-      let fullAddress = `${customerProvince} - ${customerAddress.trim()}`;
+      const selectedKhanObj = isPhnomPenh ? PHNOM_PENH_KHANS.find(k => k.id === customerKhan) : null;
+      const khanLabel = selectedKhanObj ? `${selectedKhanObj.nameKm} (${selectedKhanObj.nameEn})` : '';
+      let fullAddress = isPhnomPenh && khanLabel 
+        ? `រាជធានីភ្នំពេញ - ${khanLabel} - ${customerAddress.trim()}`
+        : `${customerProvince} - ${customerAddress.trim()}`;
       if (googleMapUrl && googleMapUrl.trim()) {
         fullAddress += ` [📍 Maps: ${googleMapUrl.trim()}]`;
       }
@@ -2557,6 +2572,9 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
         customer_email: customerEmail.trim() || null,
         address: fullAddress,
         delivery_address: fullAddress,
+        province: customerProvince,
+        khan: isPhnomPenh ? (selectedKhanObj?.nameKm || customerKhan) : null,
+        khan_id: isPhnomPenh ? customerKhan : null,
         total_amount: totalPrice,
         subtotal: subtotalPrice,
         discount: couponDiscountAmount || 0,
@@ -2756,6 +2774,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
               customer_email: customerEmail.trim() || null,
               address: customerAddress.trim(),
               province: customerProvince,
+              khan: isPhnomPenh ? (selectedKhanObj?.nameKm || customerKhan) : null,
               delivery_address: fullAddress,
               google_map_url: googleMapUrl || null,
               location_photo_url: uploadedLocationPhotoUrl || null,
@@ -4959,7 +4978,19 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
           setGoogleMapUrl(mapUrl);
           if (province) setCustomerProvince(province);
           if (fullFormattedAddress) setCustomerAddress(fullFormattedAddress);
-          if (addressDetails) setConfirmedLocationDetails(addressDetails);
+          if (addressDetails) {
+            setConfirmedLocationDetails(addressDetails);
+            // ⭐️ Smart Auto-Select Khan if in Phnom Penh
+            const targetDistrict = addressDetails.district || addressDetails.khan || fullFormattedAddress || '';
+            const matchedKhan = PHNOM_PENH_KHANS.find(k => 
+              targetDistrict.includes(k.nameKm.replace(/^ខណ្ឌ/, '').trim()) || 
+              targetDistrict.toLowerCase().includes(k.nameEn.toLowerCase()) ||
+              (k.sangkats && k.sangkats.some(s => targetDistrict.includes(s)))
+            );
+            if (matchedKhan) {
+              setCustomerKhan(matchedKhan.id);
+            }
+          }
         }}
         initialUrl={googleMapUrl}
         selectedProvince={customerProvince}
@@ -5136,13 +5167,57 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                         <input 
                           type="text"
                           required
-                          placeholder="ផ្ទះលេខ, ផ្លូវ, សង្កាត់/ឃុំ, ខណ្ឌ/ស្រុក..."
+                          placeholder="ផ្ទះលេខ, ផ្លូវ, សង្កាត់/ឃុំ, ទីតាំងសម្គាល់..."
                           value={customerAddress}
                           onChange={(e) => setCustomerAddress(e.target.value)}
                           className="w-full bg-white border border-slate-200 focus:border-[#ff6a00] focus:ring-2 focus:ring-orange-500/15 rounded-xl px-3.5 py-2.5 text-xs font-medium text-slate-800 outline-none transition shadow-2xs placeholder:text-slate-400"
                         />
                       </div>
                     </div>
+
+                    {/* 📍 ជ្រើសរើសខណ្ឌទាំង ១៤ នៃរាជធានីភ្នំពេញ (Phnom Penh Khan Selector) */}
+                    {isPhnomPenh && (
+                      <div className="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-50/70 via-teal-50/50 to-emerald-50/70 border-2 border-emerald-200 shadow-2xs space-y-2">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-black text-emerald-950 flex items-center gap-1.5">
+                            <span>🏘️</span>
+                            <span>ជ្រើសរើសខណ្ឌដឹកជញ្ជូនក្នុងភ្នំពេញ (Select Khan)</span>
+                            <span className="text-rose-500">*</span>
+                          </label>
+                          {isDeliveryFeeEnabled && (
+                            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-600 text-white shadow-2xs">
+                              {isFreeDeliveryEligible ? '🎉 ដឹក Free' : `ថ្លៃដឹក: $${baseDeliveryFee.toFixed(2)}`}
+                            </span>
+                          )}
+                        </div>
+
+                        <select
+                          value={customerKhan}
+                          onChange={(e) => setCustomerKhan(e.target.value)}
+                          className="w-full bg-white border-2 border-emerald-300 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 rounded-xl px-3.5 py-2.5 text-xs font-black text-slate-900 outline-none transition shadow-2xs cursor-pointer"
+                        >
+                          {PHNOM_PENH_KHANS.map((khan) => {
+                            const fee = storeSettings.enablePhnomPenhKhanPricing !== false
+                              ? getKhanDeliveryFee(khan.id, storeSettings.phnomPenhDeliveryRates, storeSettings.deliveryPhnomPenh || 1.50)
+                              : (parseFloat(storeSettings.deliveryPhnomPenh) || 1.50);
+                            const khr = Math.round(fee * (storeSettings.exchangeRate || 4100));
+
+                            return (
+                              <option key={khan.id} value={khan.id}>
+                                {khan.nameKm} ({khan.nameEn}) — {isFreeDeliveryEligible ? 'Free' : `$${fee.toFixed(2)} (៛${khr.toLocaleString()})`} • {khan.zoneLabelKm}
+                              </option>
+                            );
+                          })}
+                        </select>
+
+                        <div className="flex items-center gap-1.5 text-[10px] text-emerald-900/80 bg-white/80 p-2 rounded-xl border border-emerald-200/60">
+                          <span className="text-emerald-700 font-black shrink-0">📍 សង្កាត់សំខាន់ៗ៖</span>
+                          <span className="truncate font-medium">
+                            {PHNOM_PENH_KHANS.find(k => k.id === customerKhan)?.popularSangkats || ''}
+                          </span>
+                        </div>
+                      </div>
+                    )}
 
                     {/* SMART DELIVERY ASSIST: GOOGLE MAPS & HOUSE PHOTO */}
                     <div className="pt-3 border-t border-slate-200 space-y-3">
@@ -5658,7 +5733,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                     )}
                     <div className="flex justify-between items-center text-xs font-bold text-slate-600">
                       <div className="flex items-center gap-1">
-                        <span>ថ្លៃដឹកជញ្ជូន ({isPhnomPenh ? 'ភ្នំពេញ' : (customerProvince || 'ខេត្ត')}):</span>
+                        <span>ថ្លៃដឹកជញ្ជូន ({isPhnomPenh ? (PHNOM_PENH_KHANS.find(k => k.id === customerKhan)?.nameKm || 'ភ្នំពេញ') : (customerProvince || 'ខេត្ត')}):</span>
                       </div>
                       {deliveryFee === 0 ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">

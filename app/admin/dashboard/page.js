@@ -28,6 +28,7 @@ import {
   jumpToProductInInventory 
 } from '../../../lib/stockAlertEngine';
 import { compressImage, compressImageToDataUrl, compressMediaFile } from '../../../lib/imageOptimizer';
+import { PHNOM_PENH_KHANS, DEFAULT_PHNOM_PENH_RATES, PRESET_DELIVERY_MODES, getKhanDeliveryFee } from '../../../lib/phnomPenhLocations';
 
 // ⭐️ Helper: គណនាកាលបរិច្ឆេទផុតកំណត់ Plan, ថ្ងៃប្រើអស់, ថ្ងៃនៅសល់, និងថ្ងៃខែឆ្នាំចាប់ផ្ដើម-បញ្ចប់ ⭐️
 const computePlanExpiry = (expiresAt, store = null) => {
@@ -4543,6 +4544,8 @@ export default function UnifiedAdminDashboard() {
     deliveryPhnomPenh: '1.50',
     deliveryProvince: '2.50',
     freeShippingThreshold: '0',
+    enablePhnomPenhKhanPricing: true,
+    phnomPenhDeliveryRates: { ...DEFAULT_PHNOM_PENH_RATES },
     enableTax: false,
     taxRate: 10,
     taxMode: 'exclusive',
@@ -4601,6 +4604,8 @@ export default function UnifiedAdminDashboard() {
       deliveryPhnomPenh: '1.50',
       deliveryProvince: '2.50',
       freeShippingThreshold: '0',
+      enablePhnomPenhKhanPricing: true,
+      phnomPenhDeliveryRates: { ...DEFAULT_PHNOM_PENH_RATES },
       enableTax: false,
       taxRate: 10,
       taxMode: 'exclusive',
@@ -4721,7 +4726,9 @@ export default function UnifiedAdminDashboard() {
       vipDiscountRegular: Number(savedParsed?.vipDiscountRegular ?? dbSettings?.vipDiscountRegular ?? 0),
       vipDiscountLoyal: Number(savedParsed?.vipDiscountLoyal ?? dbSettings?.vipDiscountLoyal ?? 5),
       vipDiscountVip: Number(savedParsed?.vipDiscountVip ?? dbSettings?.vipDiscountVip ?? 10),
-      vipDiscountDiamond: Number(savedParsed?.vipDiscountDiamond ?? dbSettings?.vipDiscountDiamond ?? 15)
+      vipDiscountDiamond: Number(savedParsed?.vipDiscountDiamond ?? dbSettings?.vipDiscountDiamond ?? 15),
+      enablePhnomPenhKhanPricing: savedParsed?.enablePhnomPenhKhanPricing ?? dbSettings?.enablePhnomPenhKhanPricing ?? true,
+      phnomPenhDeliveryRates: savedParsed?.phnomPenhDeliveryRates || dbSettings?.phnomPenhDeliveryRates || { ...DEFAULT_PHNOM_PENH_RATES }
     };
   };
 
@@ -4793,6 +4800,8 @@ export default function UnifiedAdminDashboard() {
 
   const [storeSettingsSavedMsg, setStoreSettingsSavedMsg] = useState('');
   const [activeSettingsSubTab, setActiveSettingsSubTab] = useState('branding'); // 'branding' | 'contact' | 'announcement' | 'payment' | 'delivery'
+  const [deliveryKhanZoneFilter, setDeliveryKhanZoneFilter] = useState('all');
+  const [deliveryKhanSearch, setDeliveryKhanSearch] = useState('');
 
   // ⭐️ States សម្រាប់ប្តូរ Password ហាង (Change Store Password / PIN) ⭐️
   const [currentStorePasswordInput, setCurrentStorePasswordInput] = useState('');
@@ -34413,6 +34422,252 @@ export default function UnifiedAdminDashboard() {
                         </p>
                       </div>
                     </div>
+
+                    {/* 📍 PHNOM PENH 14 KHANS DETAILED DELIVERY PRICING ENGINE */}
+                    <div className="mt-4 pt-4 border-t-2 border-emerald-200/80 bg-white/95 rounded-2xl p-4 sm:p-5 border border-emerald-200 shadow-xs">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-8 h-8 rounded-xl bg-emerald-600/15 text-emerald-700 flex items-center justify-center text-lg font-black shrink-0">
+                            📍
+                          </span>
+                          <div>
+                            <h5 className="text-xs sm:text-sm font-black text-slate-800 flex items-center gap-2">
+                              <span>កំណត់ថ្លៃដឹកតាមខណ្ឌលម្អិតក្នុងរាជធានីភ្នំពេញ (Phnom Penh 14 Khans Pricing)</span>
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                ១៤ ខណ្ឌ
+                              </span>
+                            </h5>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              កំណត់តម្លៃជាក់ស្តែងតាមខណ្ឌនីមួយៗ (Core $1.25, Mid $1.50, Bridge $1.75, Suburbs $2.00, Far $2.50)
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Toggle Enable Khan Detailed Pricing */}
+                        <div className="flex items-center gap-2 self-start sm:self-auto">
+                          <span className="text-[11px] font-bold text-slate-600">
+                            {storeSettings.enablePhnomPenhKhanPricing !== false ? '✅ គិតតាមខណ្ឌជាក់ស្តែង' : '⚪ គិតតម្លៃថេរស្មើគ្នា'}
+                          </span>
+                          <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                            <input
+                              type="checkbox"
+                              checked={storeSettings.enablePhnomPenhKhanPricing !== false}
+                              onChange={(e) => updateStoreSettingsImmediate({ enablePhnomPenhKhanPricing: e.target.checked })}
+                              className="sr-only peer"
+                            />
+                            <div className="w-10 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+                          </label>
+                        </div>
+                      </div>
+
+                      {storeSettings.enablePhnomPenhKhanPricing !== false && (
+                        <div className="mt-3.5 space-y-3.5 animate-in fade-in duration-150">
+                          {/* Fast Preset Mode Buttons */}
+                          <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
+                            <div className="flex items-center justify-between mb-2">
+                              <span className="text-[11px] font-black text-slate-700 flex items-center gap-1">
+                                <span>⚡</span> <span>កំណត់រហ័ស (Quick Presets)៖</span>
+                              </span>
+                              <span className="text-[10px] text-slate-400">ចុច ១ ឃ្លីកដើម្បីដាក់តម្លៃស្វ័យប្រវត្តិ</span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {Object.values(PRESET_DELIVERY_MODES).map((preset) => (
+                                <button
+                                  key={preset.id}
+                                  type="button"
+                                  onClick={() => {
+                                    updateStoreSettingsImmediate({
+                                      phnomPenhDeliveryRates: { ...preset.rates }
+                                    });
+                                    setToastNotification(`✅ បានដាក់ ${preset.name} រួចរាល់!`);
+                                    setTimeout(() => setToastNotification(null), 3000);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 text-[11px] font-black border border-slate-200 hover:border-emerald-300 shadow-2xs transition active:scale-95 cursor-pointer flex items-center gap-1"
+                                  title={preset.description}
+                                >
+                                  <span>{preset.name}</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* Zone Filter Tabs & Search */}
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {[
+                                { id: 'all', label: 'ទាំងអស់ (14)', icon: '🏛️' },
+                                { id: 'inner', label: 'កណ្តាលក្រុង (5)', icon: '🟢' },
+                                { id: 'mid', label: 'ក្បែរក្រុង (3)', icon: '🔵' },
+                                { id: 'bridge', label: 'ឆ្លងស្ពាន (2)', icon: '🟣' },
+                                { id: 'outer', label: 'ជាយក្រុង (4)', icon: '🟠' }
+                              ].map((tab) => (
+                                <button
+                                  key={tab.id}
+                                  type="button"
+                                  onClick={() => setDeliveryKhanZoneFilter(tab.id)}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1 ${
+                                    deliveryKhanZoneFilter === tab.id
+                                      ? 'bg-slate-900 text-white shadow-xs'
+                                      : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                                  }`}
+                                >
+                                  <span>{tab.icon}</span>
+                                  <span>{tab.label}</span>
+                                </button>
+                              ))}
+                            </div>
+
+                            <div className="relative w-full sm:w-56">
+                              <input
+                                type="text"
+                                placeholder="ស្វែងរកខណ្ឌ ឬ សង្កាត់..."
+                                value={deliveryKhanSearch}
+                                onChange={(e) => setDeliveryKhanSearch(e.target.value)}
+                                className="w-full bg-white border border-slate-200 focus:border-emerald-500 rounded-xl px-3 py-1.5 text-xs text-slate-800 outline-none transition placeholder:text-slate-400"
+                              />
+                              {deliveryKhanSearch && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDeliveryKhanSearch('')}
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                                >
+                                  ✕
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* 14 Khans Pricing Cards Grid */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                            {PHNOM_PENH_KHANS
+                              .filter((k) => {
+                                if (deliveryKhanZoneFilter !== 'all' && k.zone !== deliveryKhanZoneFilter && !(deliveryKhanZoneFilter === 'outer' && k.zone === 'far')) {
+                                  return false;
+                                }
+                                if (deliveryKhanSearch.trim()) {
+                                  const q = deliveryKhanSearch.toLowerCase().trim();
+                                  return (
+                                    k.nameKm.includes(q) ||
+                                    k.nameEn.toLowerCase().includes(q) ||
+                                    k.popularSangkats.toLowerCase().includes(q) ||
+                                    (k.sangkats && k.sangkats.some(s => s.includes(q)))
+                                  );
+                                }
+                                return true;
+                              })
+                              .map((khan) => {
+                                const currentFee = storeSettings.phnomPenhDeliveryRates?.[khan.id] !== undefined
+                                  ? storeSettings.phnomPenhDeliveryRates[khan.id]
+                                  : khan.defaultFee;
+                                const numFee = parseFloat(currentFee) || 0;
+                                const khrRate = storeSettings.exchangeRate || 4100;
+                                const feeKhr = Math.round(numFee * khrRate);
+
+                                return (
+                                  <div
+                                    key={khan.id}
+                                    className="p-3 bg-white rounded-xl border border-slate-200/90 hover:border-emerald-400/80 transition-all duration-150 shadow-2xs space-y-2 group"
+                                  >
+                                    <div className="flex items-start justify-between gap-1.5">
+                                      <div className="min-w-0">
+                                        <h6 className="text-xs font-black text-slate-800 truncate leading-tight group-hover:text-emerald-700 transition">
+                                          {khan.nameKm}
+                                        </h6>
+                                        <p className="text-[10px] text-slate-400 font-medium truncate">
+                                          {khan.nameEn}
+                                        </p>
+                                      </div>
+                                      <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-md border shrink-0 ${khan.zoneBadgeColor}`}>
+                                        {khan.zoneLabelKm}
+                                      </span>
+                                    </div>
+
+                                    {/* Sangkats Info */}
+                                    <p className="text-[10px] text-slate-500 line-clamp-1" title={khan.popularSangkats}>
+                                      សង្កាត់៖ {khan.popularSangkats}
+                                    </p>
+
+                                    {/* Price Input & Controls */}
+                                    <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                                      <div className="relative flex-1">
+                                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-black text-emerald-700">$</span>
+                                        <input
+                                          type="number"
+                                          step="0.05"
+                                          min="0"
+                                          value={currentFee}
+                                          onChange={(e) => {
+                                            const newRates = {
+                                              ...(storeSettings.phnomPenhDeliveryRates || DEFAULT_PHNOM_PENH_RATES),
+                                              [khan.id]: e.target.value
+                                            };
+                                            updateStoreSettingsImmediate({ phnomPenhDeliveryRates: newRates });
+                                          }}
+                                          className="w-full pl-6 pr-2 py-1.5 rounded-lg border-2 border-emerald-200 focus:border-emerald-500 text-xs font-black text-slate-900 bg-white outline-none transition"
+                                          placeholder={khan.defaultFee.toFixed(2)}
+                                        />
+                                      </div>
+
+                                      {/* Quick Stepper Buttons */}
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const nextVal = Math.max(0, Math.round((numFee - 0.25) * 100) / 100);
+                                            const newRates = {
+                                              ...(storeSettings.phnomPenhDeliveryRates || DEFAULT_PHNOM_PENH_RATES),
+                                              [khan.id]: nextVal.toFixed(2)
+                                            };
+                                            updateStoreSettingsImmediate({ phnomPenhDeliveryRates: newRates });
+                                          }}
+                                          className="w-6 h-6 rounded-md bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 font-black text-xs flex items-center justify-center transition active:scale-95 cursor-pointer"
+                                          title="បន្ថយ $0.25"
+                                        >
+                                          -
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const nextVal = Math.round((numFee + 0.25) * 100) / 100;
+                                            const newRates = {
+                                              ...(storeSettings.phnomPenhDeliveryRates || DEFAULT_PHNOM_PENH_RATES),
+                                              [khan.id]: nextVal.toFixed(2)
+                                            };
+                                            updateStoreSettingsImmediate({ phnomPenhDeliveryRates: newRates });
+                                          }}
+                                          className="w-6 h-6 rounded-md bg-slate-100 hover:bg-emerald-100 text-slate-600 hover:text-emerald-700 font-black text-xs flex items-center justify-center transition active:scale-95 cursor-pointer"
+                                          title="ថែម $0.25"
+                                        >
+                                          +
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    {/* KHR Equivalent */}
+                                    <div className="text-[10px] text-emerald-800 font-bold flex items-center justify-between">
+                                      <span>≈ {feeKhr.toLocaleString()} ៛</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const newRates = {
+                                            ...(storeSettings.phnomPenhDeliveryRates || DEFAULT_PHNOM_PENH_RATES),
+                                            [khan.id]: khan.defaultFee.toFixed(2)
+                                          };
+                                          updateStoreSettingsImmediate({ phnomPenhDeliveryRates: newRates });
+                                        }}
+                                        className="text-[9px] text-slate-400 hover:text-emerald-600 cursor-pointer underline"
+                                        title="ដាក់ទៅតម្លៃដើម"
+                                      >
+                                        ដើម (${khan.defaultFee.toFixed(2)})
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   <div className="p-3 bg-white/80 rounded-2xl border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2">
@@ -35566,7 +35821,11 @@ export default function UnifiedAdminDashboard() {
                       <span className="text-gray-700 font-bold flex items-center gap-1">
                         <span>🛵</span> ថ្លៃដឹកភ្នំពេញ:
                       </span>
-                      <span className="font-mono font-black text-emerald-600">+${storeSettings.deliveryPhnomPenh || '1.50'}</span>
+                      <span className="font-mono font-black text-emerald-600">
+                        {storeSettings.enablePhnomPenhKhanPricing !== false 
+                          ? 'តាមខណ្ឌ ($1.25 - $2.50)' 
+                          : `+$${storeSettings.deliveryPhnomPenh || '1.50'}`}
+                      </span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-gray-700 font-bold flex items-center gap-1">
