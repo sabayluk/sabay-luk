@@ -2742,31 +2742,8 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       setCheckoutModalOpen(false);
       setIsCartOpen(false);
 
-      if (paymentMethod === 'ABA KHQR') {
-        const dynKhqr = generateKhqrString({
-          bakongAccountId: (storeSettings.bankAccountUsd || storeSettings.bankAccountNumber || '010723080').replace(/\s+/g, '') + '@aba',
-          merchantName: storeSettings.bankAccountName || storeSettings.storeName || 'SABAY LUK',
-          amount: totalPrice,
-          currency: 'USD',
-          billNumber: generatedOrderId,
-          storeLabel: storeSettings.storeName || 'SABAY LUK'
-        });
-        setAutoKhqrData({
-          orderId: generatedOrderId,
-          amount: totalPrice,
-          totalRiel: totalRiel,
-          khqrString: dynKhqr,
-          qrImageUrl: getKhqrQrImageUrl(dynKhqr, 400),
-          bakongDeepLink: getBakongDeepLink(dynKhqr),
-          abaDeepLink: getAbaDeepLink(dynKhqr),
-          completedOrderData
-        });
-        setAutoKhqrCountdown(600);
-        setAutoKhqrSuccess(false);
-        setAutoKhqrModalOpen(true);
-      } else {
-        setOrderSuccessModalOpen(true);
-      }
+      // ភ្ញៀវបានបង់ប្រាក់ និងភ្ជាប់ Slip ក្នុងផ្ទាំង Checkout រួចរាល់ហើយ ដូច្នេះបញ្ជូនទៅ Order Success ភ្លាមៗ (មិនលោត QR ជាន់ទី២ ទេ)
+      setOrderSuccessModalOpen(true);
       try { window.sabayHaptic?.success?.(); } catch (_) {}
 
       fetchProducts();
