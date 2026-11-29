@@ -15634,6 +15634,91 @@ export default function UnifiedAdminDashboard() {
   const [searchOrder, setSearchOrder] = useState('');
   const [viewingSlipUrl, setViewingSlipUrl] = useState(null);
 
+  // ⭐️ States សម្រាប់ Modal កត់ត្រាការសងបំណុលលើ Order ផ្ទាល់ (SETTLE CREDIT ORDER) ⭐️
+  const [settleCreditOrderModal, setSettleCreditOrderModal] = useState(null);
+  const [settleCreditPaymentMethod, setSettleCreditPaymentMethod] = useState('Cash');
+  const [settleCreditNote, setSettleCreditNote] = useState('');
+  const [isSettlingCreditOrder, setIsSettlingCreditOrder] = useState(false);
+
+  // ⭐️ មុខងារកត់ត្រាការទូទាត់សងបំណុលសម្រាប់ Order (MARK CREDIT ORDER AS PAID / SETTLED) ⭐️
+  const handleSettleCreditOrder = async (order, method, note = '') => {
+    if (guardDemoAction("កត់ត្រាសងបំណុល")) return;
+    if (!order) return;
+    setIsSettlingCreditOrder(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const orderId = order.id;
+      const orderAmount = parseFloat(order.total || order.total_amount || 0) || 0;
+      
+      const existingItems = Array.isArray(order.items) ? order.items : [];
+      const updatedItems = [
+        ...existingItems,
+        {
+          is_credit_settled_meta: true,
+          settled_at: nowIso,
+          settled_by: currentStaff?.name || 'Staff',
+          settled_method: method,
+          settled_amount: orderAmount,
+          settled_note: note || 'អតិថិជនបានសងលុយរួចរាល់'
+        }
+      ];
+
+      // Update in Supabase
+      const { error } = await supabase
+        .from('orders')
+        .update({
+          payment_method: method,
+          items: updatedItems
+        })
+        .eq('id', orderId);
+
+      if (error) {
+        console.warn('Supabase settle credit warning:', error.message);
+      }
+
+      // Update local state realOrders immediately
+      setRealOrders(prev => prev.map(o => {
+        if (o.id === orderId || o.order_id === order.order_id) {
+          return {
+            ...o,
+            payment: method,
+            payment_method: method,
+            is_credit_sale: false,
+            credit_debt_amount: 0,
+            credit_settled: true,
+            credit_settled_at: nowIso,
+            credit_settled_method: method,
+            items: updatedItems
+          };
+        }
+        return o;
+      }));
+
+      // Update selectedOrderDetails if open
+      if (selectedOrderDetails && (selectedOrderDetails.id === orderId || selectedOrderDetails.order_id === order.order_id)) {
+        setSelectedOrderDetails(prev => ({
+          ...prev,
+          payment: method,
+          payment_method: method,
+          is_credit_sale: false,
+          credit_debt_amount: 0,
+          credit_settled: true,
+          credit_settled_at: nowIso,
+          credit_settled_method: method,
+          items: updatedItems
+        }));
+      }
+
+      setSettleCreditOrderModal(null);
+      setToastNotification(`🎉 បានកត់ត្រាការទូទាត់សងប្រាក់ $${orderAmount.toFixed(2)} តាម ${method} ជោគជ័យ!`);
+      setTimeout(() => setToastNotification(null), 3500);
+    } catch (err) {
+      alert('❌ មានបញ្ហាក្នុងការកត់ត្រាការសងប្រាក់: ' + err.message);
+    } finally {
+      setIsSettlingCreditOrder(false);
+    }
+  };
+
   // ⭐️ ផ្ទាំងប្រវត្តិការបញ្ជាទិញ FULL OPTION (ORDERS HISTORY VIEW WITH DATE PICKER & ITEMS BREAKDOWN) ⭐️
   const OrdersView = () => {
     // ⭐️ គណនាកាលបរិច្ឆេទថ្ងៃនេះ និងម្សិលមិញ (Local Timezone Cambodia UTC+7) ⭐️
@@ -15659,9 +15744,19 @@ export default function UnifiedAdminDashboard() {
     // ⭐️ ជំនួយការត្រួតពិនិត្យការលក់ជំពាក់ (Credit Order Helpers) ⭐️
     const isCreditOrder = (o) => {
       if (!o) return false;
+      if (o.credit_settled) return false;
+      const items = Array.isArray(o.items) ? o.items : [];
+      if (items.some(it => it && it.is_credit_settled_meta)) return false;
       if (o.is_credit_sale) return true;
       const pay = String(o.payment || o.payment_method || '').toLowerCase();
       return pay.includes('credit') || pay.includes('ជំពាក់');
+    };
+
+    const isSettledCreditOrder = (o) => {
+      if (!o) return false;
+      if (o.credit_settled) return true;
+      const items = Array.isArray(o.items) ? o.items : [];
+      return items.some(it => it && it.is_credit_settled_meta);
     };
 
     const getCreditDebtAmount = (o) => {
@@ -16461,16 +16556,37 @@ export default function UnifiedAdminDashboard() {
                           <td className="px-6 py-4 text-xs font-bold text-gray-700">
                             <div className="flex flex-col gap-1 items-start">
                               {isCreditOrder(order) ? (
-                                <div className="flex flex-col gap-0.5">
+                                <div className="flex flex-col gap-1 items-start">
                                   <span className="bg-rose-100 text-rose-800 border border-rose-300 font-black text-[11px] px-2.5 py-1 rounded-lg inline-flex items-center gap-1 shadow-2xs">
                                     <span>⚠️</span>
                                     <span>Credit / ជំពាក់</span>
                                   </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSettleCreditOrderModal(order);
+                                      setSettleCreditPaymentMethod('Cash');
+                                      setSettleCreditNote('');
+                                    }}
+                                    className="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black text-[10px] px-2.5 py-1 rounded-lg shadow-xs transition inline-flex items-center gap-1 cursor-pointer"
+                                    title="កត់ត្រាការទូទាត់សងប្រាក់"
+                                  >
+                                    <span>💵</span>
+                                    <span>កត់ត្រាសងប្រាក់</span>
+                                  </button>
                                   {order.credit_due_date && (
                                     <span className="text-[10px] font-bold text-rose-600 font-mono">
                                       កំណត់សង: {order.credit_due_date}
                                     </span>
                                   )}
+                                </div>
+                              ) : isSettledCreditOrder(order) ? (
+                                <div className="flex flex-col gap-0.5 items-start">
+                                  <span className="bg-emerald-100 text-emerald-800 border border-emerald-300 font-black text-[11px] px-2 py-0.5 rounded-lg inline-flex items-center gap-1 shadow-2xs">
+                                    <span>✓</span>
+                                    <span>សងរួច ({order.payment || order.payment_method || 'Cash'})</span>
+                                  </span>
+                                  <span className="text-[9px] text-emerald-600 font-bold">អស់បំណុលជំពាក់</span>
                                 </div>
                               ) : (
                                 <span className="bg-gray-100 px-2 py-1 rounded-md">{order.payment || order.payment_method || 'Cash'}</span>
@@ -16565,6 +16681,22 @@ export default function UnifiedAdminDashboard() {
                             </div>
                           </td>
                           <td className="px-6 py-4 text-right pr-6 space-x-1.5 whitespace-nowrap">
+                            {isCreditOrder(order) && (
+                              <button 
+                                type="button"
+                                onClick={() => {
+                                  setSettleCreditOrderModal(order);
+                                  setSettleCreditPaymentMethod('Cash');
+                                  setSettleCreditNote('');
+                                }}
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs px-2.5 py-1.5 rounded-xl shadow-xs transition cursor-pointer inline-flex items-center gap-1 active:scale-95 animate-pulse"
+                                title="កត់ត្រាការទូទាត់សងប្រាក់"
+                              >
+                                <span>💵</span>
+                                <span>សងប្រាក់</span>
+                              </button>
+                            )}
+
                             <button 
                               onClick={() => setSelectedOrderDetails(order)}
                               className="bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs px-2.5 py-1.5 rounded-xl border border-blue-200 transition cursor-pointer inline-flex items-center gap-1 shadow-2xs"
@@ -16811,7 +16943,7 @@ export default function UnifiedAdminDashboard() {
                       <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-100 flex-wrap">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {isCreditOrder(order) ? (
-                            <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-1 flex-wrap">
                               <span className="text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-300 px-2 py-0.5 rounded-md flex items-center gap-1">
                                 <span>⚠️</span>
                                 <span>Credit / ជំពាក់</span>
@@ -16819,14 +16951,20 @@ export default function UnifiedAdminDashboard() {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setActiveTab('customers');
-                                  setCustomerSubView('debt');
+                                  setSettleCreditOrderModal(order);
+                                  setSettleCreditPaymentMethod('Cash');
+                                  setSettleCreditNote('');
                                 }}
-                                className="text-[9px] font-black text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded cursor-pointer"
+                                className="text-[9px] font-black bg-emerald-600 text-white px-2 py-0.5 rounded shadow-xs cursor-pointer active:scale-95"
+                                title="កត់ត្រាការទូទាត់សងប្រាក់"
                               >
-                                💳 គ្រប់គ្រង
+                                💵 សងប្រាក់
                               </button>
                             </div>
+                          ) : isSettledCreditOrder(order) ? (
+                            <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-md">
+                              ✓ សងរួច ({order.payment || order.payment_method || 'Cash'})
+                            </span>
                           ) : (
                             <span className="text-[10px] font-bold bg-gray-100 text-gray-700 px-2 py-1 rounded-md">
                               {order.payment || order.payment_method || 'Cash'}
@@ -16894,6 +17032,22 @@ export default function UnifiedAdminDashboard() {
 
                       {/* Action Buttons Row */}
                       <div className="flex items-center justify-end gap-1.5 pt-1 text-xs">
+                        {isCreditOrder(order) && (
+                          <button 
+                            type="button"
+                            onClick={() => {
+                              setSettleCreditOrderModal(order);
+                              setSettleCreditPaymentMethod('Cash');
+                              setSettleCreditNote('');
+                            }}
+                            className="bg-emerald-600 text-white font-black text-[11px] px-2.5 py-1 rounded-lg transition cursor-pointer flex items-center gap-1 active:scale-95 animate-pulse"
+                            title="កត់ត្រាការទូទាត់សងប្រាក់"
+                          >
+                            <span>💵</span>
+                            <span>សងប្រាក់</span>
+                          </button>
+                        )}
+
                         <button 
                           type="button"
                           onClick={() => setSelectedOrderDetails(order)}
@@ -41630,6 +41784,27 @@ export default function UnifiedAdminDashboard() {
                 </div>
 
                 <div className="flex items-center gap-2">
+                  {(() => {
+                    const pay = String(ord.payment || ord.payment_method || '').toLowerCase();
+                    const isCredit = !ord.credit_settled && !(Array.isArray(ord.items) && ord.items.some(it => it && it.is_credit_settled_meta)) && (ord.is_credit_sale || pay.includes('credit') || pay.includes('ជំពាក់'));
+                    if (!isCredit) return null;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettleCreditOrderModal(ord);
+                          setSettleCreditPaymentMethod('Cash');
+                          setSettleCreditNote('');
+                        }}
+                        className="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black text-xs px-3.5 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer animate-pulse"
+                        title="កត់ត្រាការទូទាត់សងប្រាក់"
+                      >
+                        <span>💵</span>
+                        <span>កត់ត្រាសងប្រាក់</span>
+                      </button>
+                    );
+                  })()}
+
                   <button
                     type="button"
                     onClick={() => handleOpenRefundModal(ord)}
@@ -41653,6 +41828,126 @@ export default function UnifiedAdminDashboard() {
           </div>
         );
       })()}
+
+      {/* ⭐️ MODAL កត់ត្រាការសងបំណុលសម្រាប់ ORDER (SETTLE CREDIT ORDER MODAL) ⭐️ */}
+      {settleCreditOrderModal && (
+        <div 
+          onClick={() => setSettleCreditOrderModal(null)}
+          className="fixed inset-0 z-[200] bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-200 cursor-pointer"
+        >
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-md rounded-3xl shadow-2xl p-5 sm:p-6 border border-slate-200 space-y-4 animate-in zoom-in-95 duration-200 cursor-default"
+          >
+            <div className="flex justify-between items-start pb-3 border-b border-gray-100">
+              <div className="flex items-center gap-2.5">
+                <span className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-xl font-bold shadow-2xs">
+                  💵
+                </span>
+                <div>
+                  <h3 className="text-base font-black text-gray-900">
+                    កត់ត្រាការទូទាត់សងប្រាក់
+                  </h3>
+                  <p className="text-xs text-gray-500">
+                    វិក្កយបត្រ #{settleCreditOrderModal.order_id || settleCreditOrderModal.id}
+                  </p>
+                </div>
+              </div>
+              <button 
+                type="button"
+                onClick={() => setSettleCreditOrderModal(null)}
+                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-500 font-bold transition cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Order & Customer Summary */}
+            <div className="bg-emerald-50/70 p-4 rounded-2xl border border-emerald-200/80 space-y-2 text-xs">
+              <div className="flex justify-between items-center">
+                <span className="font-bold text-gray-600">អតិថិជន:</span>
+                <span className="font-black text-gray-900">{settleCreditOrderModal.customer || settleCreditOrderModal.customer_name || 'អតិថិជនទូទៅ'}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="font-bold text-gray-600">លេខទូរស័ព្ទ:</span>
+                <span className="font-bold text-gray-800">{settleCreditOrderModal.phone || settleCreditOrderModal.phone_number || 'N/A'}</span>
+              </div>
+              <div className="flex justify-between items-baseline pt-2 border-t border-emerald-200 font-black">
+                <span className="text-gray-800">ទឹកប្រាក់ត្រូវសង:</span>
+                <div className="text-right">
+                  <span className="text-emerald-700 text-xl font-mono block">
+                    ${parseFloat(settleCreditOrderModal.total || settleCreditOrderModal.total_amount || 0).toFixed(2)}
+                  </span>
+                  <span className="text-[11px] text-gray-500 font-mono">
+                    ~ {(Math.round((parseFloat(settleCreditOrderModal.total || settleCreditOrderModal.total_amount || 0)) * (storeSettings.exchangeRate || 4100))).toLocaleString()} ៛
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Payment Method Selector */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-black text-gray-700 block">
+                វិធីសងប្រាក់ (Payment Method):
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: 'Cash', label: '💵 សាច់ប្រាក់សុទ្ធ (Cash)' },
+                  { id: 'ABA KHQR', label: '📲 ABA / KHQR' }
+                ].map(m => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setSettleCreditPaymentMethod(m.id)}
+                    className={`p-3 rounded-2xl border-2 text-xs font-black transition cursor-pointer text-left flex items-center justify-between ${
+                      settleCreditPaymentMethod === m.id
+                        ? 'border-emerald-500 bg-emerald-50 text-emerald-900 shadow-2xs'
+                        : 'border-gray-200 bg-white hover:bg-gray-50 text-gray-700'
+                    }`}
+                  >
+                    <span>{m.label}</span>
+                    {settleCreditPaymentMethod === m.id && <span>✓</span>}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Note Input */}
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-gray-600 block">
+                កំណត់ចំណាំ (Optional):
+              </label>
+              <input
+                type="text"
+                value={settleCreditNote}
+                onChange={(e) => setSettleCreditNote(e.target.value)}
+                placeholder="ឧ. ភ្ញៀវបានមកសងដល់ហាងផ្ទាល់"
+                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none focus:bg-white focus:border-emerald-500"
+              />
+            </div>
+
+            {/* Modal Actions */}
+            <div className="pt-2 flex items-center justify-end gap-2 border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => setSettleCreditOrderModal(null)}
+                className="px-4 py-2.5 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-100 transition cursor-pointer"
+              >
+                បោះបង់
+              </button>
+              <button
+                type="button"
+                disabled={isSettlingCreditOrder}
+                onClick={() => handleSettleCreditOrder(settleCreditOrderModal, settleCreditPaymentMethod, settleCreditNote)}
+                className="bg-emerald-600 hover:bg-emerald-700 active:scale-95 disabled:opacity-50 text-white font-black text-xs px-5 py-2.5 rounded-xl shadow-md shadow-emerald-600/30 transition flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>✓</span>
+                <span>{isSettlingCreditOrder ? 'កំពុងកត់ត្រា...' : 'បញ្ជាក់ការសងប្រាក់'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ⭐️ MODAL វិក្កយបត្រកម្តៅស្តង់ដារ (THERMAL RECEIPT 80MM / 58MM WITH KHQR) ⭐️ */}
         {receiptData && (
