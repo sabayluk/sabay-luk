@@ -2890,6 +2890,68 @@ export default function UnifiedAdminDashboard() {
       return c;
     }));
 
+    // ⭐️ AUTO-SYNC TO ORDERS TAB: កត់ត្រាសងប្រាក់ស្វ័យប្រវត្តិចូលក្នុង tab ការបញ្ជាទិញ (Orders) ⭐️
+    const custName = (debtRepayCustomer.name || '').trim().toLowerCase();
+    const custPhone = (debtRepayCustomer.phone || '').trim();
+
+    setRealOrders(prev => {
+      let remainingRepay = repayVal;
+      return prev.map(o => {
+        const oName = (o.customer || o.customer_name || '').trim().toLowerCase();
+        const oPhone = (o.phone || o.phone_number || '').trim();
+        const isCustMatch = (custPhone && oPhone && custPhone === oPhone) || (custName && oName && custName === oName);
+        
+        const pay = String(o.payment || o.payment_method || '').toLowerCase();
+        const isCredit = !o.credit_settled && (o.is_credit_sale || pay.includes('credit') || pay.includes('ជំពាក់'));
+
+        if (isCustMatch && isCredit && remainingRepay > 0) {
+          const ordAmt = parseFloat(o.total || o.total_amount || 0) || 0;
+          remainingRepay = Math.max(0, remainingRepay - ordAmt);
+
+          const existingItems = Array.isArray(o.items) ? o.items : [];
+          const updatedItems = [
+            ...existingItems,
+            {
+              is_credit_settled_meta: true,
+              settled_at: nowIso,
+              settled_by: currentStaff?.name || 'Staff',
+              settled_method: debtRepayMethod,
+              settled_amount: ordAmt,
+              settled_via: 'CRM_DEBT_REPAYMENT',
+              settled_note: `សងបំណុលតាម tab អតិថិជន (${debtRepayMethod})`
+            }
+          ];
+
+          // Async update in Supabase
+          if (o.id) {
+            supabase
+              .from('orders')
+              .update({
+                payment_method: `${debtRepayMethod} (សងរួច)`,
+                items: updatedItems
+              })
+              .eq('id', o.id)
+              .then(({ error }) => {
+                if (error) console.warn('Sync settle order error:', error.message);
+              });
+          }
+
+          return {
+            ...o,
+            payment: `${debtRepayMethod} (សងរួច)`,
+            payment_method: `${debtRepayMethod} (សងរួច)`,
+            is_credit_sale: false,
+            credit_debt_amount: 0,
+            credit_settled: true,
+            credit_settled_at: nowIso,
+            credit_settled_method: debtRepayMethod,
+            items: updatedItems
+          };
+        }
+        return o;
+      });
+    });
+
     const receiptObj = {
       id: receiptId,
       date: nowIso,
@@ -15741,12 +15803,33 @@ export default function UnifiedAdminDashboard() {
       return '';
     };
 
-    // ⭐️ ជំនួយការត្រួតពិនិត្យការលក់ជំពាក់ (Credit Order Helpers) ⭐️
+    // ⭐️ ជំនួយការត្រួតពិនិត្យការលក់ជំពាក់ (Credit Order Helpers with Automatic CRM Cross-Check) ⭐️
     const isCreditOrder = (o) => {
       if (!o) return false;
       if (o.credit_settled) return false;
       const items = Array.isArray(o.items) ? o.items : [];
       if (items.some(it => it && it.is_credit_settled_meta)) return false;
+
+      // ⭐️ AUTO-SYNC WITH CRM: ប្រសិនបើអតិថិជនបានសងបំណុលរួចហើយក្នុង tab អតិថិជន (debt_balance <= 0) 
+      const oName = (o.customer || o.customer_name || '').trim().toLowerCase();
+      const oPhone = (o.phone || o.phone_number || '').trim();
+      
+      const matchedCust = customers.find(c => {
+        if (!c) return false;
+        const cName = (c.name || '').trim().toLowerCase();
+        const cPhone = (c.phone || '').trim();
+        return (oPhone && cPhone && oPhone === cPhone) || 
+               (oName && cName && oName === cName);
+      });
+
+      if (matchedCust) {
+        // បើអតិថិជននេះគ្មានបំណុលជំពាក់ក្នុង CRM ទេ (debt_balance <= 0) នោះ Order នេះត្រូវបានសងរួចស្វ័យប្រវត្តិ!
+        const debtBal = parseFloat(matchedCust.debt_balance) || 0;
+        if (debtBal <= 0) {
+          return false;
+        }
+      }
+
       if (o.is_credit_sale) return true;
       const pay = String(o.payment || o.payment_method || '').toLowerCase();
       return pay.includes('credit') || pay.includes('ជំពាក់');
@@ -15756,7 +15839,26 @@ export default function UnifiedAdminDashboard() {
       if (!o) return false;
       if (o.credit_settled) return true;
       const items = Array.isArray(o.items) ? o.items : [];
-      return items.some(it => it && it.is_credit_settled_meta);
+      if (items.some(it => it && it.is_credit_settled_meta)) return true;
+
+      // ⭐️ AUTO-DETECT SETTLED VIA CRM:
+      const pay = String(o.payment || o.payment_method || '').toLowerCase();
+      const wasCredit = o.is_credit_sale || pay.includes('credit') || pay.includes('ជំពាក់');
+      if (wasCredit) {
+        const oName = (o.customer || o.customer_name || '').trim().toLowerCase();
+        const oPhone = (o.phone || o.phone_number || '').trim();
+        const matchedCust = customers.find(c => {
+          if (!c) return false;
+          const cName = (c.name || '').trim().toLowerCase();
+          const cPhone = (c.phone || '').trim();
+          return (oPhone && cPhone && oPhone === cPhone) || 
+                 (oName && cName && oName === cName);
+        });
+        if (matchedCust && (parseFloat(matchedCust.debt_balance) || 0) <= 0) {
+          return true;
+        }
+      }
+      return false;
     };
 
     const getCreditDebtAmount = (o) => {
