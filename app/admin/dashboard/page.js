@@ -4408,6 +4408,58 @@ export default function UnifiedAdminDashboard() {
     }
   };
 
+  // ⭐️ មុខងារបើកមើល ឬបោះពុម្ព Credit Note សម្រាប់ Order ដែលបាន Refund (GLOBAL ROOT SCOPE) ⭐️
+  const handleOpenOrderCreditNote = (order) => {
+    if (!order) return;
+
+    // ពិនិត្យមើលក្នុង order.refund_details ឬស្វែងរកក្នុង localStorage refunds
+    let details = order.refund_details;
+    if (!details && typeof window !== 'undefined') {
+      try {
+        const storeId = activeStore?.id || 'store_default_sabayluk';
+        const localRefunds = JSON.parse(localStorage.getItem(`sabay_refunds_${storeId}`) || '[]');
+        details = localRefunds.find(r => String(r.order_id) === String(order.id) || String(r.order_display_id) === String(order.order_id || order.id));
+      } catch (_) {}
+    }
+
+    if (details) {
+      setCreditNoteData(details);
+      return;
+    }
+
+    const refAmt = parseFloat(order.refunded_amount || order.total || order.total_amount || 0);
+    const items = (Array.isArray(order.items) ? order.items : [])
+      .filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title))
+      .map(it => ({
+        id: it.id,
+        name: it.name || it.title || 'ទំនិញ',
+        size: it.size || '',
+        color: it.color || '',
+        qty: parseInt(it.qty || it.quantity || 1) || 1,
+        price: parseFloat(it.price || 0) || 0,
+        restocked: true
+      }));
+
+    setCreditNoteData({
+      refund_id: `REF-${String(order.id).slice(-6)}`,
+      order_id: order.id,
+      order_display_id: order.order_id || order.id,
+      refunded_at: order.created_at || new Date().toISOString(),
+      refunded_amount: refAmt,
+      refunded_amount_khr: Math.round(refAmt * (storeSettings.exchangeRate || 4100)),
+      refund_delivery_fee: 0,
+      refund_tax_amount: 0,
+      reason: 'បង្វិលទំនិញ (Refunded)',
+      reason_notes: '',
+      payment_method: order.payment || order.payment_method || 'Cash',
+      processed_by: 'Admin / Cashier',
+      is_full: order.status === 'Refunded',
+      customer_name: order.customer || order.customer_name || 'អតិថិជនទូទៅ',
+      customer_phone: order.phone || order.phone_number || '',
+      items: items
+    });
+  };
+
   // ⭐️ មុខងារបោះពុម្ពប័ណ្ណសងប្រាក់ Credit Note (PRINT CREDIT NOTE / REFUND SLIP) ⭐️
   const handlePrintCreditNoteSlip = (record) => {
     if (!record || typeof window === 'undefined') return;
@@ -16152,45 +16204,6 @@ export default function UnifiedAdminDashboard() {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-    };
-
-    // ⭐️ បើកមើល ឬបោះពុម្ព Credit Note សម្រាប់ Order ដែលបាន Refund ⭐️
-    const handleOpenOrderCreditNote = (order) => {
-      if (!order) return;
-      if (order.refund_details) {
-        setCreditNoteData(order.refund_details);
-        return;
-      }
-      const refAmt = parseFloat(order.refunded_amount || order.total || 0);
-      const items = (Array.isArray(order.items) ? order.items : [])
-        .filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title))
-        .map(it => ({
-          id: it.id,
-          name: it.name || it.title || 'ទំនិញ',
-          size: it.size || '',
-          color: it.color || '',
-          qty: parseInt(it.qty || it.quantity || 1) || 1,
-          price: parseFloat(it.price || 0) || 0,
-          restocked: true
-        }));
-      setCreditNoteData({
-        refund_id: `REF-${String(order.id).slice(-6)}`,
-        order_id: order.id,
-        order_display_id: order.order_id || order.id,
-        refunded_at: order.created_at || new Date().toISOString(),
-        refunded_amount: refAmt,
-        refunded_amount_khr: Math.round(refAmt * (storeSettings.exchangeRate || 4100)),
-        refund_delivery_fee: 0,
-        refund_tax_amount: 0,
-        reason: 'បង្វិលទំនិញ (Refunded)',
-        reason_notes: '',
-        payment_method: order.payment || order.payment_method || 'Cash',
-        processed_by: 'Admin / Cashier',
-        is_full: order.status === 'Refunded',
-        customer_name: order.customer || order.customer_name || 'អតិថិជនទូទៅ',
-        customer_phone: order.phone || order.phone_number || '',
-        items: items
-      });
     };
 
     // ⭐️ គណនាស្ថិតិលក់ជំពាក់ក្នុងចន្លោះកាលបរិច្ឆេទនេះ (Period Credit Debt Metrics) ⭐️
@@ -42622,7 +42635,10 @@ export default function UnifiedAdminDashboard() {
                       <div className="pt-1 flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => handleOpenOrderCreditNote(ord)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenOrderCreditNote(ord);
+                          }}
                           className="text-xs font-black bg-rose-600 hover:bg-rose-700 active:scale-95 text-white px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
                         >
                           <span>🧾</span> មើល / បោះពុម្ពប័ណ្ណ Credit Note (Refund Slip)
@@ -42873,7 +42889,10 @@ export default function UnifiedAdminDashboard() {
                   {ord.status === 'Refunded' ? (
                     <button
                       type="button"
-                      onClick={() => handleOpenOrderCreditNote(ord)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenOrderCreditNote(ord);
+                      }}
                       className="bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-black text-xs px-3.5 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
                       title="ពិនិត្យ និងបោះពុម្ពប័ណ្ណ Credit Note"
                     >
@@ -42884,7 +42903,10 @@ export default function UnifiedAdminDashboard() {
                     <>
                       <button
                         type="button"
-                        onClick={() => handleOpenRefundModal(ord)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenRefundModal(ord);
+                        }}
                         className="bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-black text-xs px-3.5 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
                         title="បង្វិលទំនិញនៅសល់បន្ថែម"
                       >
@@ -42893,7 +42915,10 @@ export default function UnifiedAdminDashboard() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleOpenOrderCreditNote(ord)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenOrderCreditNote(ord);
+                        }}
                         className="bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-black text-xs px-3.5 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
                         title="ពិនិត្យមើលប័ណ្ណ Credit Note"
                       >
@@ -42904,7 +42929,10 @@ export default function UnifiedAdminDashboard() {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => handleOpenRefundModal(ord)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenRefundModal(ord);
+                      }}
                       className="bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-black text-xs px-3.5 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
                       title="ស្នើសុំបង្វិលទំនិញ & សងប្រាក់វិញ (Auto Restock & Revenue Sync)"
                     >
