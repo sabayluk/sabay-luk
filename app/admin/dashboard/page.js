@@ -4136,12 +4136,28 @@ export default function UnifiedAdminDashboard() {
   // ⭐️ មុខងារបើកផ្ទាំងស្នើសុំបង្វិលទំនិញ & សងប្រាក់វិញ (OPEN PRODUCT REFUND MODAL) ⭐️
   const handleOpenRefundModal = (order) => {
     if (!order) return;
+
+    // ពិនិត្យប្រវត្តិនៃការ Refund ពីមុន (Previous Refund Records)
+    const alreadyRefundedMap = new Map();
+    if (order.refund_details && Array.isArray(order.refund_details.items)) {
+      order.refund_details.items.forEach(it => {
+        const key = `${it.id}_${it.size || ''}_${it.color || ''}`;
+        alreadyRefundedMap.set(key, (alreadyRefundedMap.get(key) || 0) + (parseInt(it.qty || 1) || 1));
+      });
+    }
+
+    const isFullyRefunded = order.status === 'Refunded';
+
     const items = (Array.isArray(order.items) ? order.items : []).filter(it => !it.is_tax_meta && !it.is_delivery_meta);
     const initialItems = items.map((it, idx) => {
       const q = parseInt(it.qty || it.quantity || 1) || 1;
       const p = parseFloat(it.price || 0) || 0;
+      const key = `${it.id || idx}_${it.size || ''}_${it.color || ''}`;
+      const refundedQty = alreadyRefundedMap.get(key) || (isFullyRefunded ? q : 0);
+      const remainingQty = isFullyRefunded ? 0 : Math.max(0, q - refundedQty);
+
       return {
-        key: `${it.id || idx}_${it.size || ''}_${it.color || ''}`,
+        key,
         id: it.id || it.product_id,
         variant_id: it.variant_id || it.variantId || null,
         name: it.name || 'ទំនិញ',
@@ -4150,15 +4166,17 @@ export default function UnifiedAdminDashboard() {
         image_url: it.image_url || it.image || '',
         price: p,
         originalQty: q,
-        returnQty: q,
-        selected: true,
-        restock: true
+        alreadyRefundedQty: refundedQty,
+        returnQty: remainingQty > 0 ? remainingQty : (isFullyRefunded ? q : 0),
+        selected: !isFullyRefunded && remainingQty > 0,
+        restock: true,
+        isLocked: isFullyRefunded || remainingQty === 0
       };
     });
     setRefundOrder(order);
     setRefundItemsState(initialItems);
-    setRefundReason('WRONG_SIZE');
-    setRefundCustomReason('');
+    setRefundReason(order.refund_details?.reason ? 'OTHER' : 'WRONG_SIZE');
+    setRefundCustomReason(order.refund_details?.reason_notes || (order.refund_details?.reason || ''));
     const payMeth = order.payment === 'KHQR' ? 'BANK' : (order.payment === 'COD' ? 'CASH' : (order.payment || 'CASH'));
     setRefundMethod(payMeth === 'BANK' ? 'BANK' : (payMeth === 'Store Credit' ? 'STORE_CREDIT' : 'CASH'));
 
@@ -4179,14 +4197,22 @@ export default function UnifiedAdminDashboard() {
     setRefundSettlementSlipUrl(order.refund_details?.refund_slip_url || '');
     setRefundTransactionRef(order.refund_details?.transaction_ref || '');
 
-    const initialTotal = initialItems.reduce((s, it) => s + (it.price * it.returnQty), 0);
-    setRefundCustomAmount(initialTotal.toFixed(2));
+    const initialTotal = initialItems.filter(it => it.selected).reduce((s, it) => s + (it.price * it.returnQty), 0);
+    setRefundCustomAmount(isFullyRefunded ? (parseFloat(order.refunded_amount || order.total || 0).toFixed(2)) : initialTotal.toFixed(2));
     setRefundModalOpen(true);
   };
 
   // ⭐️ មុខងារដំណើរការ REFUND ស្វ័យប្រវត្ត (AUTO RESTOCK INVENTORY & DEDUCT REVENUE & CREDIT NOTE) ⭐️
   const handleProcessRefund = async () => {
     if (!refundOrder) return;
+
+    // 🛡️ Guard: បើការបញ្ជាទិញនេះបាន Refund ១០០% រួចហើយ មិនអនុញ្ញាតឱ្យ Refund ស្ទួនដាច់ខាត 🛡️
+    if (refundOrder.status === 'Refunded') {
+      alert('⚠️ វិក្កយបត្រនេះបាន Refund & បញ្ចូលស្តុកវិញរួចរាល់ ១០០% ហើយ មិនអាចដំណើរការ Refund ស្ទួន ឬបញ្ចូលស្តុកបន្ថែមទៀតបានទេ!');
+      setRefundModalOpen(false);
+      return;
+    }
+
     const selectedItems = refundItemsState.filter(it => it.selected && it.returnQty > 0);
     if (selectedItems.length === 0) {
       alert('⚠️ សូមជ្រើសរើសយ៉ាងហោចណាស់ ១ មុខទំនិញដែលត្រូវបង្វិល (Please select at least 1 item to return)');
@@ -17392,29 +17418,46 @@ export default function UnifiedAdminDashboard() {
                               <span>មើលលម្អិត</span>
                             </button>
 
-                            <button 
-                              type="button"
-                              onClick={() => handleOpenRefundModal(order)}
-                              className={`font-bold text-xs px-2.5 py-1.5 rounded-xl border transition cursor-pointer inline-flex items-center gap-1 shadow-2xs ${
-                                order.status === 'Refunded' || order.status === 'Partially Refunded'
-                                  ? 'bg-rose-100 hover:bg-rose-200 text-rose-800 border-rose-300'
-                                  : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
-                              }`}
-                              title={order.status === 'Refunded' ? 'បាន Refund រួចរាល់ (ចុចដើម្បីពិនិត្យ ឬ Refund បន្ថែម)' : 'ស្នើសុំ Refund / បង្វិលទំនិញ'}
-                            >
-                              <span>🔄</span>
-                              <span>{order.status === 'Refunded' ? 'Refunded' : 'Refund'}</span>
-                            </button>
-
-                            {(order.status === 'Refunded' || order.status === 'Partially Refunded' || (parseFloat(order.refunded_amount || 0) > 0)) && (
+                            {order.status === 'Refunded' ? (
                               <button
                                 type="button"
                                 onClick={() => handleOpenOrderCreditNote(order)}
                                 className="bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs px-2.5 py-1.5 rounded-xl border border-rose-200 transition cursor-pointer inline-flex items-center gap-1 shadow-2xs"
-                                title="ពិនិត្យ និងបោះពុម្ពប័ណ្ណ Credit Note (Refund Slip)"
+                                title="វិក្កយបត្រនេះបាន Refund រួចរាល់ ១០០% (ចុចពិនិត្យ ឬបោះពុម្ពប័ណ្ណ Credit Note)"
                               >
                                 <span>🧾</span>
                                 <span>Credit Note</span>
+                              </button>
+                            ) : order.status === 'Partially Refunded' ? (
+                              <>
+                                <button 
+                                  type="button"
+                                  onClick={() => handleOpenRefundModal(order)}
+                                  className="bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs px-2.5 py-1.5 rounded-xl border border-amber-300 transition cursor-pointer inline-flex items-center gap-1 shadow-2xs"
+                                  title="បង្វិលទំនិញដែលនៅសល់បន្ថែម (Partial Refund)"
+                                >
+                                  <span>🔄</span>
+                                  <span>Refund បន្ថែម</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenOrderCreditNote(order)}
+                                  className="bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs px-2.5 py-1.5 rounded-xl border border-rose-200 transition cursor-pointer inline-flex items-center gap-1 shadow-2xs"
+                                  title="ពិនិត្យ និងបោះពុម្ពប័ណ្ណ Credit Note"
+                                >
+                                  <span>🧾</span>
+                                  <span>Credit Note</span>
+                                </button>
+                              </>
+                            ) : (
+                              <button 
+                                type="button"
+                                onClick={() => handleOpenRefundModal(order)}
+                                className="bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs px-2.5 py-1.5 rounded-xl border border-rose-200 transition cursor-pointer inline-flex items-center gap-1 shadow-2xs"
+                                title="ស្នើសុំ Refund / បង្វិលទំនិញចូលស្តុក"
+                              >
+                                <span>🔄</span>
+                                <span>Refund</span>
                               </button>
                             )}
 
@@ -17794,20 +17837,7 @@ export default function UnifiedAdminDashboard() {
                           <span>លម្អិត</span>
                         </button>
 
-                        <button 
-                          type="button"
-                          onClick={() => handleOpenRefundModal(order)}
-                          className={`font-bold text-[11px] px-2.5 py-1 rounded-lg border transition cursor-pointer flex items-center gap-1 ${
-                            order.status === 'Refunded' || order.status === 'Partially Refunded'
-                              ? 'bg-rose-100 text-rose-800 border-rose-300'
-                              : 'bg-rose-50 text-rose-700 border-rose-200'
-                          }`}
-                        >
-                          <span>🔄</span>
-                          <span>{order.status === 'Refunded' ? 'Refunded' : 'Refund'}</span>
-                        </button>
-
-                        {(order.status === 'Refunded' || order.status === 'Partially Refunded' || (parseFloat(order.refunded_amount || 0) > 0)) && (
+                        {order.status === 'Refunded' ? (
                           <button 
                             type="button"
                             onClick={() => handleOpenOrderCreditNote(order)}
@@ -17816,6 +17846,36 @@ export default function UnifiedAdminDashboard() {
                           >
                             <span>🧾</span>
                             <span>Credit Note</span>
+                          </button>
+                        ) : order.status === 'Partially Refunded' ? (
+                          <>
+                            <button 
+                              type="button"
+                              onClick={() => handleOpenRefundModal(order)}
+                              className="bg-amber-100 text-amber-800 font-bold text-[11px] px-2.5 py-1 rounded-lg border border-amber-300 transition cursor-pointer flex items-center gap-1"
+                              title="បង្វិលទំនិញនៅសល់បន្ថែម"
+                            >
+                              <span>🔄</span>
+                              <span>Refund បន្ថែម</span>
+                            </button>
+                            <button 
+                              type="button"
+                              onClick={() => handleOpenOrderCreditNote(order)}
+                              className="bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] px-2.5 py-1 rounded-lg border border-rose-200 transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                              title="ពិនិត្យ និងបោះពុម្ពប័ណ្ណ Credit Note"
+                            >
+                              <span>🧾</span>
+                              <span>Credit Note</span>
+                            </button>
+                          </>
+                        ) : (
+                          <button 
+                            type="button"
+                            onClick={() => handleOpenRefundModal(order)}
+                            className="bg-rose-50 text-rose-700 font-bold text-[11px] px-2.5 py-1 rounded-lg border border-rose-200 transition cursor-pointer flex items-center gap-1"
+                          >
+                            <span>🔄</span>
+                            <span>Refund</span>
                           </button>
                         )}
 
@@ -41449,6 +41509,21 @@ export default function UnifiedAdminDashboard() {
                 </div>
               </div>
 
+              {/* 🔒 បដាចាក់សោរប្រសិនបើវិក្កយបត្រនេះបាន Refund រួចរាល់ ១០០% (Fully Refunded Lock Banner) 🔒 */}
+              {refundOrder.status === 'Refunded' && (
+                <div className="p-3.5 sm:p-4 bg-emerald-50 border-2 border-emerald-400 rounded-2xl flex items-center gap-3 text-emerald-950 shadow-xs">
+                  <span className="text-2xl shrink-0">🔒</span>
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-black">
+                      វិក្កយបត្រនេះបានដំណើរការ Refund & ចូលស្តុកវិញរួចរាល់ ១០០% ហើយ (Completed Refund)
+                    </div>
+                    <div className="text-[11px] text-emerald-700 font-bold mt-0.5">
+                      ទិន្នន័យត្រូវបានកត់ត្រាក្នុង Credit Note រួចរាល់។ ប្រព័ន្ធចាក់សោការពារកុំឱ្យបង្វិលចូលស្តុកស្ទួន ឬកាត់កងចំណូលជាន់គ្នា!
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Step 1: Select Items & Return Quantities */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -41456,18 +41531,21 @@ export default function UnifiedAdminDashboard() {
                     <span className="w-5 h-5 rounded-full bg-rose-100 text-rose-700 text-xs flex items-center justify-center font-bold">1</span>
                     ជ្រើសរើសមុខទំនិញដែលសុំបង្វិល (Items to Return):
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const allSelected = refundItemsState.every(it => it.selected);
-                      const next = refundItemsState.map(it => ({ ...it, selected: !allSelected }));
-                      setRefundItemsState(next);
-                      recalcRefundTotal(next, refundDeliveryFee, refundDeliveryAmount, refundTax, refundTaxAmount);
-                    }}
-                    className="text-[11px] font-bold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer"
-                  >
-                    {refundItemsState.every(it => it.selected) ? 'ដោះចេញទាំងអស់ (Deselect All)' : 'ជ្រើសរើសទាំងអស់ (Select All)'}
-                  </button>
+                  {refundOrder.status !== 'Refunded' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const selectableItems = refundItemsState.filter(it => !it.isLocked);
+                        const allSelected = selectableItems.length > 0 && selectableItems.every(it => it.selected);
+                        const next = refundItemsState.map(it => it.isLocked ? it : ({ ...it, selected: !allSelected }));
+                        setRefundItemsState(next);
+                        recalcRefundTotal(next, refundDeliveryFee, refundDeliveryAmount, refundTax, refundTaxAmount);
+                      }}
+                      className="text-[11px] font-bold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer"
+                    >
+                      {refundItemsState.filter(it => !it.isLocked).every(it => it.selected) ? 'ដោះចេញទាំងអស់ (Deselect All)' : 'ជ្រើសរើសទាំងអស់ (Select All)'}
+                    </button>
+                  )}
                 </div>
 
                 <div className="space-y-2 border border-slate-200 rounded-2xl p-2.5 sm:p-3 bg-white divide-y divide-slate-100 max-h-56 overflow-y-auto">
@@ -41477,13 +41555,14 @@ export default function UnifiedAdminDashboard() {
                         <input
                           type="checkbox"
                           checked={item.selected}
+                          disabled={refundOrder.status === 'Refunded' || item.isLocked}
                           onChange={(e) => {
                             const val = e.target.checked;
                             const next = refundItemsState.map((it, i) => i === idx ? { ...it, selected: val } : it);
                             setRefundItemsState(next);
                             recalcRefundTotal(next, refundDeliveryFee, refundDeliveryAmount, refundTax, refundTaxAmount);
                           }}
-                          className="w-4 h-4 rounded text-rose-600 accent-rose-600 cursor-pointer shrink-0"
+                          className="w-4 h-4 rounded text-rose-600 accent-rose-600 cursor-pointer shrink-0 disabled:opacity-40"
                         />
                         <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0">
                           <img
@@ -41498,10 +41577,20 @@ export default function UnifiedAdminDashboard() {
                         </div>
                         <div className="min-w-0">
                           <h5 className="text-xs font-black text-slate-900 truncate leading-tight">{item.name}</h5>
-                          <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-500 font-bold">
+                          <div className="flex items-center flex-wrap gap-1.5 mt-0.5 text-[10px] text-slate-500 font-bold">
                             {item.size && <span className="bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200">Size: {item.size}</span>}
                             <span>\${item.price.toFixed(2)}</span>
                             <span>• បានទិញ: x{item.originalQty}</span>
+                            {item.alreadyRefundedQty > 0 && (
+                              <span className="bg-rose-50 text-rose-700 px-1.5 py-0.2 rounded border border-rose-200 font-black">
+                                បាន Refund រួច: x{item.alreadyRefundedQty}
+                              </span>
+                            )}
+                            {item.isLocked && (
+                              <span className="bg-emerald-50 text-emerald-700 px-1.5 py-0.2 rounded border border-emerald-200 font-black">
+                                ✓ Refund រួចរាល់
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -41512,7 +41601,7 @@ export default function UnifiedAdminDashboard() {
                         <div className="flex items-center border border-slate-300 rounded-xl overflow-hidden bg-white shadow-2xs">
                           <button
                             type="button"
-                            disabled={!item.selected || item.returnQty <= 1}
+                            disabled={refundOrder.status === 'Refunded' || item.isLocked || !item.selected || item.returnQty <= 1}
                             onClick={() => {
                               const next = refundItemsState.map((it, i) => i === idx ? { ...it, returnQty: Math.max(1, it.returnQty - 1) } : it);
                               setRefundItemsState(next);
@@ -41527,9 +41616,10 @@ export default function UnifiedAdminDashboard() {
                           </span>
                           <button
                             type="button"
-                            disabled={!item.selected || item.returnQty >= item.originalQty}
+                            disabled={refundOrder.status === 'Refunded' || item.isLocked || !item.selected || item.returnQty >= (item.originalQty - (item.alreadyRefundedQty || 0))}
                             onClick={() => {
-                              const next = refundItemsState.map((it, i) => i === idx ? { ...it, returnQty: Math.min(it.originalQty, it.returnQty + 1) } : it);
+                              const maxQ = Math.max(1, item.originalQty - (item.alreadyRefundedQty || 0));
+                              const next = refundItemsState.map((it, i) => i === idx ? { ...it, returnQty: Math.min(maxQ, it.returnQty + 1) } : it);
                               setRefundItemsState(next);
                               recalcRefundTotal(next, refundDeliveryFee, refundDeliveryAmount, refundTax, refundTaxAmount);
                             }}
@@ -41540,11 +41630,11 @@ export default function UnifiedAdminDashboard() {
                         </div>
 
                         {/* Restock Toggle */}
-                        <label className="flex items-center gap-1.5 text-[11px] font-bold cursor-pointer select-none bg-slate-50 px-2 py-1 rounded-xl border border-slate-200">
+                        <label className={"flex items-center gap-1.5 text-[11px] font-bold select-none px-2 py-1 rounded-xl border " + (refundOrder.status === 'Refunded' ? "bg-slate-100 border-slate-200 opacity-60 cursor-not-allowed" : "cursor-pointer bg-slate-50 border-slate-200")}>
                           <input
                             type="checkbox"
                             checked={item.restock}
-                            disabled={!item.selected}
+                            disabled={refundOrder.status === 'Refunded' || !item.selected}
                             onChange={(e) => {
                               const val = e.target.checked;
                               setRefundItemsState(prev => prev.map((it, i) => i === idx ? { ...it, restock: val } : it));
@@ -42022,27 +42112,42 @@ export default function UnifiedAdminDashboard() {
                 onClick={() => setRefundModalOpen(false)}
                 className="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-xs sm:text-sm px-4 py-2.5 rounded-2xl transition cursor-pointer"
               >
-                ❌ បោះបង់
+                {refundOrder.status === 'Refunded' ? '✕ បិទ' : '❌ បោះបង់'}
               </button>
 
-              <button
-                type="button"
-                disabled={refundProcessing || refundItemsState.filter(it => it.selected && it.returnQty > 0).length === 0}
-                onClick={handleProcessRefund}
-                className="bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-700 hover:to-pink-700 active:scale-95 text-white font-black text-xs sm:text-sm px-6 py-2.5 rounded-2xl shadow-md transition flex items-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                {refundProcessing ? (
-                  <>
-                    <span className="animate-spin text-base">⏳</span>
-                    <span>កំពុងដំណើរការ Refund...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>🔄</span>
-                    <span>បញ្ជាក់ការ Refund & កែប្រែស្តុកស្វ័យប្រវត្តិ</span>
-                  </>
-                )}
-              </button>
+              {refundOrder.status === 'Refunded' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRefundModalOpen(false);
+                    handleOpenOrderCreditNote(refundOrder);
+                  }}
+                  className="bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-700 hover:to-pink-700 active:scale-95 text-white font-black text-xs sm:text-sm px-6 py-2.5 rounded-2xl shadow-md transition flex items-center gap-2 cursor-pointer"
+                  title="ពិនិត្យមើលប័ណ្ណ Credit Note"
+                >
+                  <span>🧾</span>
+                  <span>ពិនិត្យមើលប័ណ្ណ Credit Note (បាន Refund)</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={refundProcessing || refundItemsState.filter(it => it.selected && it.returnQty > 0).length === 0}
+                  onClick={handleProcessRefund}
+                  className="bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-700 hover:to-pink-700 active:scale-95 text-white font-black text-xs sm:text-sm px-6 py-2.5 rounded-2xl shadow-md transition flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  {refundProcessing ? (
+                    <>
+                      <span className="animate-spin text-base">⏳</span>
+                      <span>កំពុងដំណើរការ Refund...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>🔄</span>
+                      <span>បញ្ជាក់ការ Refund & កែប្រែស្តុកស្វ័យប្រវត្តិ</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -42756,15 +42861,48 @@ export default function UnifiedAdminDashboard() {
                     );
                   })()}
 
-                  <button
-                    type="button"
-                    onClick={() => handleOpenRefundModal(ord)}
-                    className="bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-black text-xs px-3.5 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
-                    title="ស្នើសុំបង្វិលទំនិញ & សងប្រាក់វិញ (Auto Restock & Revenue Sync)"
-                  >
-                    <span>🔄</span>
-                    <span>{ord.status === 'Refunded' ? 'Refund បន្ថែម' : 'ស្នើសុំ Refund ទំនិញ'}</span>
-                  </button>
+                  {ord.status === 'Refunded' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenOrderCreditNote(ord)}
+                      className="bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-black text-xs px-3.5 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                      title="ពិនិត្យ និងបោះពុម្ពប័ណ្ណ Credit Note"
+                    >
+                      <span>🧾</span>
+                      <span>មើលប័ណ្ណ Credit Note</span>
+                    </button>
+                  ) : ord.status === 'Partially Refunded' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenRefundModal(ord)}
+                        className="bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-black text-xs px-3.5 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                        title="បង្វិលទំនិញនៅសល់បន្ថែម"
+                      >
+                        <span>🔄</span>
+                        <span>Refund បន្ថែម</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenOrderCreditNote(ord)}
+                        className="bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-black text-xs px-3.5 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                        title="ពិនិត្យមើលប័ណ្ណ Credit Note"
+                      >
+                        <span>🧾</span>
+                        <span>មើលប័ណ្ណ Credit Note</span>
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenRefundModal(ord)}
+                      className="bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-black text-xs px-3.5 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                      title="ស្នើសុំបង្វិលទំនិញ & សងប្រាក់វិញ (Auto Restock & Revenue Sync)"
+                    >
+                      <span>🔄</span>
+                      <span>ស្នើសុំ Refund ទំនិញ</span>
+                    </button>
+                  )}
 
                   <button 
                     onClick={() => setSelectedOrderDetails(null)} 
