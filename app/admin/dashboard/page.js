@@ -41745,23 +41745,23 @@ export default function UnifiedAdminDashboard() {
                   <div className="p-3.5 sm:p-4 bg-gradient-to-br from-indigo-50/70 via-blue-50/50 to-pink-50/60 rounded-2xl border-2 border-indigo-200/80 space-y-3.5 animate-in fade-in shadow-2xs mt-2">
                     <div className="flex items-center justify-between">
                       <span className="text-xs sm:text-sm font-black text-indigo-950 flex items-center gap-1.5">
-                        <span>📱</span>
-                        <span>ព័ត៌មាន QR & គណនីធនាគារភ្ញៀវ និងបង្កាន់ដៃសងប្រាក់</span>
+                        <span>💳</span>
+                        <span>ព័ត៌មានគណនីធនាគារភ្ញៀវ និងបង្កាន់ដៃសងប្រាក់</span>
                       </span>
                       <span className="text-[10px] font-black text-indigo-700 bg-white px-2 py-0.5 rounded-full border border-indigo-200 shadow-2xs">
-                        Bank Transfer & KHQR
+                        Bank Transfer (ABA / KHQR)
                       </span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {/* Part A: Customer Bank / QR Code Info */}
+                      {/* Part A: Customer Bank Info */}
                       <div className="bg-white p-3 rounded-2xl border border-indigo-100 shadow-2xs space-y-2.5">
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-black text-slate-800 flex items-center gap-1">
                             <span>📲</span>
-                            <span>១. គណនី & QR របស់អតិថិជន</span>
+                            <span>១. គណនីធនាគាររបស់អតិថិជន</span>
                           </span>
-                          <span className="text-[9px] text-slate-400 font-bold">សម្រាប់ស្កេនវេប្រាក់</span>
+                          <span className="text-[9px] text-slate-400 font-bold">សម្រាប់ផ្ទេរប្រាក់</span>
                         </div>
 
                         <div className="grid grid-cols-2 gap-2 text-xs">
@@ -41802,68 +41802,6 @@ export default function UnifiedAdminDashboard() {
                             placeholder="ឈ្មោះអតិថិជន..."
                             className="w-full text-xs font-bold border border-slate-200 rounded-xl px-2.5 py-1.5 bg-slate-50 outline-none focus:border-indigo-500"
                           />
-                        </div>
-
-                        {/* Customer QR Upload / Display */}
-                        <div className="pt-2 border-t border-slate-100">
-                          <label className="text-[10px] font-black text-slate-700 block mb-1">
-                            រូបភាព QR Code / KHQR របស់ភ្ញៀវ (បើមាន):
-                          </label>
-                          {refundCustomerQrUrl ? (
-                            <div className="p-2 bg-indigo-50/50 border border-indigo-200 rounded-xl flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <div 
-                                  onClick={() => setViewingSlipUrl(refundCustomerQrUrl)}
-                                  className="w-12 h-12 rounded-lg bg-white border border-indigo-200 overflow-hidden shrink-0 cursor-pointer shadow-2xs hover:scale-105 transition"
-                                  title="ចុចពង្រីកធំដើម្បីស្កេន"
-                                >
-                                  <img src={refundCustomerQrUrl} alt="Customer QR" className="w-full h-full object-contain" />
-                                </div>
-                                <div className="min-w-0">
-                                  <span className="text-[11px] font-black text-indigo-900 block truncate">✓ បានភ្ជាប់ QR ភ្ញៀវ</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => setViewingSlipUrl(refundCustomerQrUrl)}
-                                    className="text-[10px] text-indigo-600 hover:underline font-bold cursor-pointer"
-                                  >
-                                    🔍 ចុចពង្រីកធំដើម្បីស្កេន
-                                  </button>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => setRefundCustomerQrUrl('')}
-                                className="text-[10px] font-bold text-rose-600 hover:text-rose-800 bg-white px-2 py-1 rounded-lg border border-rose-200 cursor-pointer"
-                              >
-                                ✕ ដកចេញ
-                              </button>
-                            </div>
-                          ) : (
-                            <label className="border border-dashed border-indigo-300 hover:border-indigo-500 hover:bg-indigo-50/40 rounded-xl p-2.5 text-center transition cursor-pointer flex items-center justify-center gap-2 group block bg-slate-50/50">
-                              <span className="text-lg group-hover:scale-110 transition">📷</span>
-                              <span className="text-[11px] font-bold text-indigo-700">
-                                Upload រូប QR របស់ភ្ញៀវ (ទុកស្កេន)
-                              </span>
-                              <input
-                                type="file"
-                                accept="image/*"
-                                onChange={async (e) => {
-                                  const file = e.target.files?.[0];
-                                  if (file) {
-                                    try {
-                                      const dataUrl = await compressImageToDataUrl(file, 'slip');
-                                      setRefundCustomerQrUrl(dataUrl);
-                                    } catch (_) {
-                                      const reader = new FileReader();
-                                      reader.onload = (ev) => setRefundCustomerQrUrl(ev.target?.result);
-                                      reader.readAsDataURL(file);
-                                    }
-                                  }
-                                }}
-                                className="hidden"
-                              />
-                            </label>
-                          )}
                         </div>
                       </div>
 
