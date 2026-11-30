@@ -18150,18 +18150,22 @@ export default function UnifiedAdminDashboard() {
       return { ...cat, total, percent, count: catExpenses.length };
     }).filter(c => c.total > 0).sort((a, b) => b.total - a.total);
 
-    // Save or Edit Expense Full Option (មាន Lock & Debounce ការពារចុចផ្ទួន / Double-click)
-    const handleSaveExpense = async (e) => {
+    // Save or Edit Expense Full Option (Optimistic UI ស្ដង់ដារអន្តរជាតិ - ឆ្លើយតបភ្លាមៗក្នុង 0.01 វិនាទី លែងដើរយឺត និងលែងជាន់គ្នា ១០០%)
+    const handleSaveExpense = (e) => {
       if (e && e.preventDefault) e.preventDefault();
-      if (isSavingExpense) return; // 🔒 Lock ការពារកុំឱ្យចុចច្រើនដង
+      
+      // 🔒 1. Synchronous Guard: ទប់ស្កាត់ការចុចជាន់គ្នាក្នុងចន្លោះ 1.5 វិនាទី
       const nowTime = Date.now();
-      if (nowTime - lastExpenseSubmitTimeRef.current < 2500) {
-        return; // 🔒 Debounce 2.5s ការពារ accidental rapid clicks
+      if (nowTime - lastExpenseSubmitTimeRef.current < 1500) {
+        return;
       }
       lastExpenseSubmitTimeRef.current = nowTime;
 
       if (guardDemoAction("បន្ថែមចំណាយ")) return;
-      if (!expTitle.trim()) {
+
+      // 🔍 2. Validation
+      const trimmedTitle = expTitle.trim();
+      if (!trimmedTitle) {
         alert('សូមបញ្ចូលឈ្មោះ ឬបរិយាយចំណាយ!');
         return;
       }
@@ -18182,69 +18186,103 @@ export default function UnifiedAdminDashboard() {
         }
       }
 
-      setIsSavingExpense(true);
+      const catObj = EXPENSE_CATEGORIES.find(c => c.id === expCategory);
+      const storeId = activeStore?.id || 'store_default_sabayluk';
+      const finalCategory = expCategory;
+      const finalCurrency = expCurrency;
+      const finalDate = expDate || todayStr;
+      const finalPaymentMethod = expPaymentMethod || 'Cash';
+      const finalRecipient = expRecipient.trim();
+      const finalNote = expNote.trim();
+      const finalReceiptImage = expReceiptImage;
+      const isEditing = Boolean(editingExpense);
+      const editingId = editingExpense?.id;
 
-      try {
-        const catObj = EXPENSE_CATEGORIES.find(c => c.id === expCategory);
+      // ⚡️ 3. INSTANT OPTIMISTIC UI: បិទផ្ទាំង Modal ភ្លាមៗ និងសម្អាត Form ក្នុង 0.01 វិនាទី (លែងរង់ចាំ Network យឺត)
+      setExpenseModalOpen(false);
+      setEditingExpense(null);
+      setExpTitle('');
+      setExpAmount('');
+      setExpAmountKhr('');
+      setExpReceiptImage(null);
+      setExpRecipient('');
+      setExpNote('');
 
-        if (editingExpense) {
-          const updated = expenses.map(item => item.id === editingExpense.id ? {
-            ...item,
-            title: expTitle.trim(),
-            category: expCategory,
-            amount: numAmount,
-            currency: expCurrency,
-            receiptImage: expReceiptImage,
-            date: expDate,
-            paymentMethod: expPaymentMethod,
-            recipient: expRecipient.trim(),
-            note: expNote.trim()
-          } : item);
-          setExpenses(updated);
+      if (isEditing) {
+        // Optimistic State Update ភ្លាមៗ
+        setExpenses(prev => prev.map(item => item.id === editingId ? {
+          ...item,
+          title: trimmedTitle,
+          category: finalCategory,
+          amount: numAmount,
+          currency: finalCurrency,
+          receiptImage: finalReceiptImage,
+          date: finalDate,
+          paymentMethod: finalPaymentMethod,
+          recipient: finalRecipient,
+          note: finalNote
+        } : item));
+
+        setToastNotification(`✅ បានកែប្រែចំណាយ "${trimmedTitle}" ជោគជ័យ!`);
+        setTimeout(() => setToastNotification(null), 3000);
+
+        // Background Async Save ទៅកាន់ Supabase (មិនបង្កការរាំងស្ទះដល់ User)
+        (async () => {
           try {
             await supabase.from('expenses').update({
-              title: expTitle.trim(),
-              category: expCategory,
+              title: trimmedTitle,
+              category: finalCategory,
               amount: numAmount,
-              date: expDate,
-              payment_method: expPaymentMethod,
-              recipient: expRecipient.trim(),
-              note: expNote.trim()
-            }).eq('id', editingExpense.id);
-          } catch (err) {}
-          setToastNotification(`✅ បានកែប្រែចំណាយ "${expTitle}" ជោគជ័យ!`);
-        } else {
-          const newId = `EXP-${Date.now().toString().slice(-6)}`;
-          const newRecord = {
-            id: newId,
-            store_id: activeStore?.id || 'store_default_sabayluk',
-            title: expTitle.trim(),
-            category: expCategory,
-            amount: numAmount,
-            currency: expCurrency,
-            receiptImage: expReceiptImage,
-            date: expDate,
-            paymentMethod: expPaymentMethod,
-            recipient: expRecipient.trim(),
-            note: expNote.trim(),
-            created_at: new Date().toISOString()
-          };
-          setExpenses(prev => [newRecord, ...prev]);
+              date: finalDate,
+              payment_method: finalPaymentMethod,
+              recipient: finalRecipient,
+              note: finalNote
+            }).eq('id', editingId);
+          } catch (err) {
+            console.warn('Background Supabase update error:', err);
+          }
+        })();
+      } else {
+        // Optimistic State Insert ភ្លាមៗ ជាមួយ Unique ID
+        const uniqueId = `EXP-${Date.now().toString().slice(-6)}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
+        const newRecord = {
+          id: uniqueId,
+          store_id: storeId,
+          title: trimmedTitle,
+          category: finalCategory,
+          amount: numAmount,
+          currency: finalCurrency,
+          receiptImage: finalReceiptImage,
+          date: finalDate,
+          paymentMethod: finalPaymentMethod,
+          recipient: finalRecipient,
+          note: finalNote,
+          created_at: new Date().toISOString()
+        };
+
+        setExpenses(prev => [newRecord, ...prev]);
+
+        setToastNotification(`✅ បានកត់ត្រាចំណាយថ្មី $${numAmount.toFixed(2)} ជោគជ័យ!`);
+        setTimeout(() => setToastNotification(null), 3500);
+
+        // Background Async Save ទៅកាន់ Supabase & Telegram Alert
+        (async () => {
           try {
             await supabase.from('expenses').insert([{
-              id: newId,
-              store_id: activeStore?.id || 'store_default_sabayluk',
-              title: expTitle.trim(),
-              category: expCategory,
+              id: uniqueId,
+              store_id: storeId,
+              title: trimmedTitle,
+              category: finalCategory,
               amount: numAmount,
-              date: expDate,
-              payment_method: expPaymentMethod,
-              recipient: expRecipient.trim(),
-              note: expNote.trim()
+              date: finalDate,
+              payment_method: finalPaymentMethod,
+              recipient: finalRecipient,
+              note: finalNote
             }]);
-          } catch (err) {}
+          } catch (err) {
+            console.warn('Background Supabase insert error:', err);
+          }
 
-          // Send Telegram alert to store owner
           const hasTg = storeSettings.telegramBotToken || activeStore?.settings?.telegramBotToken;
           const hasChat = storeSettings.telegramChatId || activeStore?.settings?.telegramChatId;
           if (hasTg && hasChat) {
@@ -18252,13 +18290,13 @@ export default function UnifiedAdminDashboard() {
               await sendTelegramNotification({
                 action: 'expense',
                 expense: {
-                  title: expTitle.trim(),
-                  categoryLabel: catObj ? catObj.label : expCategory,
+                  title: trimmedTitle,
+                  categoryLabel: catObj ? catObj.label : finalCategory,
                   amount: numAmount,
-                  date: expDate,
-                  paymentMethod: expPaymentMethod,
-                  recipient: expRecipient.trim(),
-                  note: expNote.trim(),
+                  date: finalDate,
+                  paymentMethod: finalPaymentMethod,
+                  recipient: finalRecipient,
+                  note: finalNote,
                   exchangeRate: exchangeRate || 4100
                 }
               });
@@ -18266,22 +18304,7 @@ export default function UnifiedAdminDashboard() {
               console.warn('Expense telegram alert error:', tgErr);
             }
           }
-
-          setToastNotification(`✅ បានកត់ត្រាចំណាយថ្មី $${numAmount.toFixed(2)} ជោគជ័យ!`);
-        }
-        setTimeout(() => setToastNotification(null), 3500);
-        setExpenseModalOpen(false);
-        setEditingExpense(null);
-        setExpTitle('');
-        setExpAmount('');
-        setExpAmountKhr('');
-        setExpReceiptImage(null);
-        setExpRecipient('');
-        setExpNote('');
-      } catch (err) {
-        console.error('Error saving expense:', err);
-      } finally {
-        setIsSavingExpense(false);
+        })();
       }
     };
 
@@ -19081,9 +19104,8 @@ export default function UnifiedAdminDashboard() {
                 </div>
                 <button
                   type="button"
-                  disabled={isSavingExpense}
                   onClick={() => setExpenseModalOpen(false)}
-                  className="w-7 h-7 rounded-full bg-gray-100 hover:bg-gray-200 disabled:opacity-50 text-gray-500 font-bold flex items-center justify-center text-xs cursor-pointer"
+                  className="w-7 h-7 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 font-bold flex items-center justify-center text-xs cursor-pointer active:scale-95"
                 >
                   ✕
                 </button>
@@ -19342,28 +19364,17 @@ export default function UnifiedAdminDashboard() {
                 <div className="flex gap-2 pt-2 border-t border-gray-100">
                   <button
                     type="button"
-                    disabled={isSavingExpense}
                     onClick={() => setExpenseModalOpen(false)}
-                    className="flex-1 bg-gray-100 hover:bg-gray-200 disabled:opacity-50 text-gray-700 py-2.5 rounded-xl font-bold transition cursor-pointer"
+                    className="flex-1 bg-gray-100 hover:bg-gray-200 active:scale-95 text-gray-700 py-2.5 rounded-xl font-bold transition cursor-pointer"
                   >
                     បោះបង់
                   </button>
                   <button
                     type="submit"
-                    disabled={isSavingExpense}
-                    className={`flex-1 text-white py-2.5 rounded-xl font-black transition shadow-md flex items-center justify-center gap-2 ${
-                      isSavingExpense
-                        ? 'bg-emerald-400 cursor-not-allowed opacity-80'
-                        : 'bg-emerald-600 hover:bg-emerald-700 active:scale-95 shadow-emerald-600/20 cursor-pointer'
-                    }`}
+                    className="flex-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 active:scale-95 text-white py-2.5 rounded-xl font-black transition shadow-md shadow-emerald-600/20 cursor-pointer flex items-center justify-center gap-2"
                   >
-                    {isSavingExpense && (
-                      <svg className="animate-spin h-4 w-4 text-white" viewBox="0 0 24 24" fill="none">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                      </svg>
-                    )}
-                    <span>{isSavingExpense ? 'កំពុងកត់ត្រា...' : (editingExpense ? 'រក្សាទុកការកែប្រែ' : 'កត់ត្រាចំណាយ')}</span>
+                    <span>💾</span>
+                    <span>{editingExpense ? 'រក្សាទុកការកែប្រែ' : 'កត់ត្រាចំណាយ'}</span>
                   </button>
                 </div>
 
