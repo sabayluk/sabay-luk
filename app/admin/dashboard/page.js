@@ -3618,6 +3618,14 @@ export default function UnifiedAdminDashboard() {
   const [refundTax, setRefundTax] = useState(false);
   const [refundTaxAmount, setRefundTaxAmount] = useState('0');
 
+  // ⭐️ STATES សម្រាប់ REFUND តាម QR / ធនាគារ & រក្សាទុក SLIP សងប្រាក់ ⭐️
+  const [refundCustomerBankName, setRefundCustomerBankName] = useState('ABA Bank');
+  const [refundCustomerAccountNo, setRefundCustomerAccountNo] = useState('');
+  const [refundCustomerAccountName, setRefundCustomerAccountName] = useState('');
+  const [refundCustomerQrUrl, setRefundCustomerQrUrl] = useState(''); // Customer KHQR / QR image
+  const [refundSettlementSlipUrl, setRefundSettlementSlipUrl] = useState(''); // Shop transfer slip image
+  const [refundTransactionRef, setRefundTransactionRef] = useState(''); // Txn reference / code
+
   // ⭐️ State សម្រាប់ Modal ដោនឡូត & ដំឡើងកម្មវិធីប្រើ Offline (PWA App Install Modal) ⭐️
   const [openAppInstallModal, setOpenAppInstallModal] = useState(false);
 
@@ -4163,6 +4171,14 @@ export default function UnifiedAdminDashboard() {
     setRefundTax(false);
     setRefundTaxAmount(existingTaxAmt > 0 ? existingTaxAmt.toFixed(2) : '0.00');
 
+    // ⭐️ កំណត់ព័ត៌មាន QR & ធនាគាររបស់ភ្ញៀវ និង Slip សងប្រាក់ ⭐️
+    setRefundCustomerBankName(order.refund_details?.customer_bank_name || 'ABA Bank');
+    setRefundCustomerAccountNo(order.refund_details?.customer_account_no || order.phone || order.phone_number || '');
+    setRefundCustomerAccountName(order.refund_details?.customer_account_name || order.customer || order.customer_name || '');
+    setRefundCustomerQrUrl(order.refund_details?.customer_qr_url || '');
+    setRefundSettlementSlipUrl(order.refund_details?.refund_slip_url || '');
+    setRefundTransactionRef(order.refund_details?.transaction_ref || '');
+
     const initialTotal = initialItems.reduce((s, it) => s + (it.price * it.returnQty), 0);
     setRefundCustomAmount(initialTotal.toFixed(2));
     setRefundModalOpen(true);
@@ -4272,6 +4288,13 @@ export default function UnifiedAdminDashboard() {
         reason: finalReason,
         reason_notes: refundCustomReason,
         payment_method: refundMethod === 'BANK' ? 'ABA / Bank Transfer' : (refundMethod === 'STORE_CREDIT' ? 'Store Credit' : 'Cash (សាច់ប្រាក់)'),
+        // ⭐️ ព័ត៌មាន QR & Bank របស់ភ្ញៀវ និង Slip សងប្រាក់ ⭐️
+        refund_slip_url: refundSettlementSlipUrl || null,
+        customer_qr_url: refundCustomerQrUrl || null,
+        customer_bank_name: refundMethod === 'BANK' ? refundCustomerBankName : null,
+        customer_account_no: refundMethod === 'BANK' ? refundCustomerAccountNo : null,
+        customer_account_name: refundMethod === 'BANK' ? refundCustomerAccountName : null,
+        transaction_ref: refundTransactionRef || null,
         processed_by: currentStaff?.name || 'Admin / Cashier',
         is_full: isFullRefund,
         customer_name: refundOrder.customer || refundOrder.customer_name || 'អតិថិជនទូទៅ',
@@ -4290,7 +4313,9 @@ export default function UnifiedAdminDashboard() {
       // ៤. Update Status ក្នុង Supabase orders
       try {
         await supabase.from('orders').update({
-          status: newStatus
+          status: newStatus,
+          refunded_amount: (parseFloat(refundOrder.refunded_amount || 0) + finalAmount),
+          refund_details: refundRecord
         }).eq('id', refundOrder.id);
       } catch (orderErr) {
         console.warn('Could not update order status in Supabase:', orderErr);
@@ -16041,6 +16066,12 @@ export default function UnifiedAdminDashboard() {
           tax_refunded: parseFloat(ref?.refund_tax_amount || 0),
           is_full: ref?.is_full ?? (order.status === 'Refunded'),
           items: refItems,
+          refund_slip_url: ref?.refund_slip_url || null,
+          customer_qr_url: ref?.customer_qr_url || null,
+          customer_bank_name: ref?.customer_bank_name || null,
+          customer_account_no: ref?.customer_account_no || null,
+          customer_account_name: ref?.customer_account_name || null,
+          transaction_ref: ref?.transaction_ref || null,
           refund_details: ref
         });
       });
@@ -16823,11 +16854,40 @@ export default function UnifiedAdminDashboard() {
                               <span className="text-[11px] font-bold text-gray-800 bg-gray-100 px-2 py-0.5 rounded w-fit">
                                 {item.reason}
                               </span>
-                              <div className="flex items-center gap-1 text-[10px] text-gray-600 font-bold">
+                              <div className="flex items-center gap-1 text-[10px] text-gray-600 font-bold flex-wrap">
                                 <span>សងតាម:</span>
                                 <span className="font-mono text-purple-700 bg-purple-50 px-1.5 py-0.2 rounded border border-purple-200">
                                   {item.method}
                                 </span>
+                              </div>
+                              {item.customer_account_no && (
+                                <span className="text-[10px] font-mono font-bold text-slate-600">
+                                  {item.customer_bank_name || 'Bank'}: {item.customer_account_no} {item.customer_account_name ? `(${item.customer_account_name})` : ''}
+                                </span>
+                              )}
+                              <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                                {item.refund_slip_url && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setViewingSlipUrl(item.refund_slip_url)}
+                                    className="bg-rose-50 hover:bg-rose-100 text-rose-700 font-black text-[9px] px-2 py-0.5 rounded-md border border-rose-200 inline-flex items-center gap-1 shadow-2xs cursor-pointer animate-pulse"
+                                    title="ចុចមើលរូបភាព Slip ផ្ទេរប្រាក់សងភ្ញៀវ"
+                                  >
+                                    <span>🧾</span>
+                                    <span>Slip សងប្រាក់</span>
+                                  </button>
+                                )}
+                                {item.customer_qr_url && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setViewingSlipUrl(item.customer_qr_url)}
+                                    className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-[9px] px-2 py-0.5 rounded-md border border-indigo-200 inline-flex items-center gap-1 shadow-2xs cursor-pointer"
+                                    title="ចុចមើល QR Code របស់ភ្ញៀវ"
+                                  >
+                                    <span>📱</span>
+                                    <span>QR ភ្ញៀវ</span>
+                                  </button>
+                                )}
                               </div>
                               {item.is_full ? (
                                 <span className="text-[9px] font-black text-rose-600 bg-rose-50 px-1.5 py-0.2 rounded w-fit border border-rose-200">
@@ -17180,6 +17240,16 @@ export default function UnifiedAdminDashboard() {
                                   title="ពិនិត្យវិក្កយបត្រផ្ទេរប្រាក់ (Payment Slip)"
                                 >
                                   🧾 Slip
+                                </button>
+                              )}
+                              {order.refund_details?.refund_slip_url && (
+                                <button 
+                                  type="button"
+                                  onClick={() => setViewingSlipUrl(order.refund_details.refund_slip_url)}
+                                  className="bg-rose-50 hover:bg-rose-100 text-rose-700 font-black text-[10px] px-2 py-1 rounded-lg border border-rose-200 transition inline-flex items-center gap-1 shadow-2xs cursor-pointer animate-pulse"
+                                  title="ពិនិត្យបង្កាន់ដៃផ្ទេរប្រាក់សងអតិថិជន (Refund Settlement Slip)"
+                                >
+                                  🧾 Refund Slip
                                 </button>
                               )}
                             </div>
@@ -17634,6 +17704,16 @@ export default function UnifiedAdminDashboard() {
                               className="bg-blue-50 hover:bg-blue-100 text-blue-600 font-black text-[10px] px-2 py-1 rounded-lg border border-blue-200 transition inline-flex items-center gap-1 shadow-2xs cursor-pointer animate-pulse"
                             >
                               🧾 Slip
+                            </button>
+                          )}
+                          {order.refund_details?.refund_slip_url && (
+                            <button 
+                              type="button"
+                              onClick={() => setViewingSlipUrl(order.refund_details.refund_slip_url)}
+                              className="bg-rose-50 hover:bg-rose-100 text-rose-700 font-black text-[10px] px-2 py-1 rounded-lg border border-rose-200 transition inline-flex items-center gap-1 shadow-2xs cursor-pointer animate-pulse"
+                              title="ពិនិត្យបង្កាន់ដៃផ្ទេរប្រាក់សងអតិថិជន (Refund Slip)"
+                            >
+                              🧾 Refund Slip
                             </button>
                           )}
                         </div>
@@ -41642,7 +41722,7 @@ export default function UnifiedAdminDashboard() {
                 <div className="grid grid-cols-3 gap-2">
                   {[
                     { id: 'CASH', label: '💵 សាច់ប្រាក់ (Cash)' },
-                    { id: 'BANK', label: '📱 ផ្ទេរធនាគារ (ABA)' },
+                    { id: 'BANK', label: '💳 ផ្ទេរធនាគារ (ABA / QR)' },
                     { id: 'STORE_CREDIT', label: '🎟️ ប័ណ្ណហាង (Store Credit)' }
                   ].map(m => (
                     <button
@@ -41659,6 +41739,226 @@ export default function UnifiedAdminDashboard() {
                     </button>
                   ))}
                 </div>
+
+                {/* ⭐️ ព័ត៌មាន QR & ធនាគាររបស់ភ្ញៀវ និងកន្លែងរក្សាទុក SLIP សងប្រាក់ ⭐️ */}
+                {refundMethod === 'BANK' && (
+                  <div className="p-3.5 sm:p-4 bg-gradient-to-br from-indigo-50/70 via-blue-50/50 to-pink-50/60 rounded-2xl border-2 border-indigo-200/80 space-y-3.5 animate-in fade-in shadow-2xs mt-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs sm:text-sm font-black text-indigo-950 flex items-center gap-1.5">
+                        <span>📱</span>
+                        <span>ព័ត៌មាន QR & គណនីធនាគារភ្ញៀវ និងបង្កាន់ដៃសងប្រាក់</span>
+                      </span>
+                      <span className="text-[10px] font-black text-indigo-700 bg-white px-2 py-0.5 rounded-full border border-indigo-200 shadow-2xs">
+                        Bank Transfer & KHQR
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {/* Part A: Customer Bank / QR Code Info */}
+                      <div className="bg-white p-3 rounded-2xl border border-indigo-100 shadow-2xs space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-black text-slate-800 flex items-center gap-1">
+                            <span>📲</span>
+                            <span>១. គណនី & QR របស់អតិថិជន</span>
+                          </span>
+                          <span className="text-[9px] text-slate-400 font-bold">សម្រាប់ស្កេនវេប្រាក់</span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <div>
+                            <label className="text-[10px] font-bold text-slate-500 block mb-0.5">ធនាគារ (Bank):</label>
+                            <select
+                              value={refundCustomerBankName}
+                              onChange={(e) => setRefundCustomerBankName(e.target.value)}
+                              className="w-full text-xs font-bold border border-slate-200 rounded-xl px-2 py-1.5 bg-slate-50 outline-none focus:border-indigo-500 cursor-pointer"
+                            >
+                              <option value="ABA Bank">ABA Bank (KHQR)</option>
+                              <option value="Bakong KHQR">Bakong KHQR</option>
+                              <option value="ACLEDA Bank">ACLEDA Bank</option>
+                              <option value="Wing Bank">Wing Bank</option>
+                              <option value="Canadia Bank">Canadia Bank</option>
+                              <option value="TrueMoney">TrueMoney</option>
+                              <option value="Other">ផ្សេងៗ (Other)</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-bold text-slate-500 block mb-0.5">លេខគណនី / ទូរស័ព្ទ:</label>
+                            <input
+                              type="text"
+                              value={refundCustomerAccountNo}
+                              onChange={(e) => setRefundCustomerAccountNo(e.target.value)}
+                              placeholder="012 345 678"
+                              className="w-full text-xs font-mono font-bold border border-slate-200 rounded-xl px-2.5 py-1.5 bg-slate-50 outline-none focus:border-indigo-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-[10px] font-bold text-slate-500 block mb-0.5">ឈ្មោះម្ចាស់គណនី (Account Name):</label>
+                          <input
+                            type="text"
+                            value={refundCustomerAccountName}
+                            onChange={(e) => setRefundCustomerAccountName(e.target.value)}
+                            placeholder="ឈ្មោះអតិថិជន..."
+                            className="w-full text-xs font-bold border border-slate-200 rounded-xl px-2.5 py-1.5 bg-slate-50 outline-none focus:border-indigo-500"
+                          />
+                        </div>
+
+                        {/* Customer QR Upload / Display */}
+                        <div className="pt-2 border-t border-slate-100">
+                          <label className="text-[10px] font-black text-slate-700 block mb-1">
+                            រូបភាព QR Code / KHQR របស់ភ្ញៀវ (បើមាន):
+                          </label>
+                          {refundCustomerQrUrl ? (
+                            <div className="p-2 bg-indigo-50/50 border border-indigo-200 rounded-xl flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div 
+                                  onClick={() => setViewingSlipUrl(refundCustomerQrUrl)}
+                                  className="w-12 h-12 rounded-lg bg-white border border-indigo-200 overflow-hidden shrink-0 cursor-pointer shadow-2xs hover:scale-105 transition"
+                                  title="ចុចពង្រីកធំដើម្បីស្កេន"
+                                >
+                                  <img src={refundCustomerQrUrl} alt="Customer QR" className="w-full h-full object-contain" />
+                                </div>
+                                <div className="min-w-0">
+                                  <span className="text-[11px] font-black text-indigo-900 block truncate">✓ បានភ្ជាប់ QR ភ្ញៀវ</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setViewingSlipUrl(refundCustomerQrUrl)}
+                                    className="text-[10px] text-indigo-600 hover:underline font-bold cursor-pointer"
+                                  >
+                                    🔍 ចុចពង្រីកធំដើម្បីស្កេន
+                                  </button>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setRefundCustomerQrUrl('')}
+                                className="text-[10px] font-bold text-rose-600 hover:text-rose-800 bg-white px-2 py-1 rounded-lg border border-rose-200 cursor-pointer"
+                              >
+                                ✕ ដកចេញ
+                              </button>
+                            </div>
+                          ) : (
+                            <label className="border border-dashed border-indigo-300 hover:border-indigo-500 hover:bg-indigo-50/40 rounded-xl p-2.5 text-center transition cursor-pointer flex items-center justify-center gap-2 group block bg-slate-50/50">
+                              <span className="text-lg group-hover:scale-110 transition">📷</span>
+                              <span className="text-[11px] font-bold text-indigo-700">
+                                Upload រូប QR របស់ភ្ញៀវ (ទុកស្កេន)
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) {
+                                    try {
+                                      const dataUrl = await compressImageToDataUrl(file, 'slip');
+                                      setRefundCustomerQrUrl(dataUrl);
+                                    } catch (_) {
+                                      const reader = new FileReader();
+                                      reader.onload = (ev) => setRefundCustomerQrUrl(ev.target?.result);
+                                      reader.readAsDataURL(file);
+                                    }
+                                  }
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Part B: Store Refund Settlement Slip Upload (រក្សាទុក Slip ផ្ទេរប្រាក់សង) */}
+                      <div className="bg-white p-3 rounded-2xl border border-pink-100 shadow-2xs space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-black text-slate-800 flex items-center gap-1">
+                            <span>🧾</span>
+                            <span>២. បង្កាន់ដៃផ្ទេរប្រាក់សង (Refund Slip)</span>
+                          </span>
+                          <span className="text-[9px] font-black text-rose-600 bg-rose-50 px-1.5 py-0.2 rounded border border-rose-200">
+                            ភស្តុតាង
+                          </span>
+                        </div>
+
+                        <p className="text-[10px] text-slate-500 leading-tight">
+                          ពេលខាងហាងវេប្រាក់សងភ្ញៀវរួច សូមភ្ជាប់រូបភាព Screenshot បង្កាន់ដៃផ្ទេរប្រាក់ (Slip) ទុកជាភស្តុតាងក្នុងប្រព័ន្ធ៖
+                        </p>
+
+                        {/* Refund Slip Box */}
+                        {refundSettlementSlipUrl ? (
+                          <div className="p-2 bg-emerald-50/70 border border-emerald-300 rounded-xl flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div 
+                                onClick={() => setViewingSlipUrl(refundSettlementSlipUrl)}
+                                className="w-14 h-14 rounded-lg bg-white border border-emerald-300 overflow-hidden shrink-0 cursor-pointer shadow-xs hover:scale-105 transition"
+                                title="ចុចមើលរូបភាព Slip ធំ"
+                              >
+                                <img src={refundSettlementSlipUrl} alt="Refund Slip" className="w-full h-full object-cover" />
+                              </div>
+                              <div className="min-w-0">
+                                <span className="text-[11px] font-black text-emerald-900 block truncate">✓ បានរក្សាទុក Slip សងប្រាក់</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setViewingSlipUrl(refundSettlementSlipUrl)}
+                                  className="text-[10px] text-emerald-700 hover:underline font-bold cursor-pointer"
+                                >
+                                  👁️ ចុចពិនិត្យមើល Slip
+                                </button>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setRefundSettlementSlipUrl('')}
+                              className="text-[10px] font-bold text-rose-600 hover:text-rose-800 bg-white px-2 py-1 rounded-lg border border-rose-200 cursor-pointer"
+                            >
+                              ✕ ប្តូររូប
+                            </button>
+                          </div>
+                        ) : (
+                          <label className="border-2 border-dashed border-rose-300 hover:border-rose-500 hover:bg-rose-50/40 rounded-xl p-3 text-center transition cursor-pointer flex flex-col items-center justify-center gap-1 group block bg-rose-50/20">
+                            <span className="text-xl group-hover:scale-110 transition">📤</span>
+                            <span className="text-xs font-black text-rose-700">
+                              Upload បង្កាន់ដៃផ្ទេរប្រាក់ (Refund Slip)
+                            </span>
+                            <span className="text-[9px] text-slate-400">
+                              រូបថតបង្កាន់ដៃ ABA, Bakong, ឬធនាគារផ្សេងៗ
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  try {
+                                    const dataUrl = await compressImageToDataUrl(file, 'slip');
+                                    setRefundSettlementSlipUrl(dataUrl);
+                                  } catch (_) {
+                                    const reader = new FileReader();
+                                    reader.onload = (ev) => setRefundSettlementSlipUrl(ev.target?.result);
+                                    reader.readAsDataURL(file);
+                                  }
+                                }
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                        )}
+
+                        <div>
+                          <label className="text-[10px] font-bold text-slate-500 block mb-0.5">
+                            លេខកូដប្រតិបត្តិការ (Transaction ID / Ref - មិនបង្ខំ):
+                          </label>
+                          <input
+                            type="text"
+                            value={refundTransactionRef}
+                            onChange={(e) => setRefundTransactionRef(e.target.value)}
+                            placeholder="ឧ. 98432170..."
+                            className="w-full text-xs font-mono font-bold border border-slate-200 rounded-xl px-2.5 py-1.5 bg-slate-50 outline-none focus:border-rose-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Step 4: Refund Amount Calculation & Adjustments */}
@@ -41939,6 +42239,50 @@ export default function UnifiedAdminDashboard() {
                   <span className="font-bold font-mono">{creditNoteData.refunded_amount_khr.toLocaleString()} ៛</span>
                 </div>
               </div>
+
+              {/* Customer Bank Info & Slip Preview */}
+              {(creditNoteData.customer_account_no || creditNoteData.transaction_ref || creditNoteData.refund_slip_url) && (
+                <div className="pt-2 border-t border-dashed border-slate-300 space-y-1.5 font-sans">
+                  {creditNoteData.customer_account_no && (
+                    <div className="flex justify-between text-[11px] text-slate-700">
+                      <span className="text-slate-500">គណនីភ្ញៀវទទួលប្រាក់:</span>
+                      <span className="font-mono font-bold">
+                        {creditNoteData.customer_bank_name || 'Bank'}: {creditNoteData.customer_account_no} {creditNoteData.customer_account_name ? `(${creditNoteData.customer_account_name})` : ''}
+                      </span>
+                    </div>
+                  )}
+                  {creditNoteData.transaction_ref && (
+                    <div className="flex justify-between text-[11px] text-slate-700">
+                      <span className="text-slate-500">លេខកូដប្រតិបត្តិការ (Txn Ref):</span>
+                      <span className="font-mono font-bold">{creditNoteData.transaction_ref}</span>
+                    </div>
+                  )}
+                  {creditNoteData.refund_slip_url && (
+                    <div className="pt-1.5">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[10px] font-bold text-slate-600 flex items-center gap-1">
+                          <span>🧾</span>
+                          <span>បង្កាន់ដៃផ្ទេរប្រាក់សង (Refund Slip):</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setViewingSlipUrl(creditNoteData.refund_slip_url)}
+                          className="text-[10px] font-bold text-blue-600 hover:underline cursor-pointer"
+                        >
+                          👁️ មើលរូបធំ
+                        </button>
+                      </div>
+                      <div 
+                        onClick={() => setViewingSlipUrl(creditNoteData.refund_slip_url)}
+                        className="w-full h-24 rounded-xl overflow-hidden border border-slate-300 bg-slate-50 flex items-center justify-center cursor-pointer hover:border-rose-400 transition shadow-2xs"
+                        title="ចុចមើលរូបភាព Slip ធំ"
+                      >
+                        <img src={creditNoteData.refund_slip_url} alt="Refund Slip" className="w-full h-full object-cover" />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="border-b border-dashed border-slate-300 my-3"></div>
 
