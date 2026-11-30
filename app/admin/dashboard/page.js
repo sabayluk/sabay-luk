@@ -41457,7 +41457,7 @@ export default function UnifiedAdminDashboard() {
       {refundModalOpen && refundOrder && (
         <div 
           onClick={() => !refundProcessing && setRefundModalOpen(false)}
-          className="fixed inset-0 z-[65] bg-black/75 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-in fade-in cursor-pointer"
+          className="fixed inset-0 z-[170] bg-black/75 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-in fade-in cursor-pointer"
         >
           <div 
             onClick={(e) => e.stopPropagation()}
@@ -42166,7 +42166,7 @@ export default function UnifiedAdminDashboard() {
       {creditNoteData && (
         <div 
           onClick={() => setCreditNoteData(null)}
-          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-in fade-in cursor-pointer"
+          className="fixed inset-0 z-[180] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-in fade-in cursor-pointer"
         >
           <div 
             onClick={(e) => e.stopPropagation()}
@@ -42618,12 +42618,12 @@ export default function UnifiedAdminDashboard() {
                         <span><b>បុគ្គលិក:</b> {ord.refund_details.processed_by}</span>
                       )}
                     </div>
-                    {ord.refund_details && (
+                    {(ord.refund_details || ord.status === 'Refunded' || ord.status === 'Partially Refunded') && (
                       <div className="pt-1 flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setCreditNoteData(ord.refund_details)}
-                          className="text-xs font-black bg-rose-600 hover:bg-rose-700 text-white px-3 py-1 rounded-xl shadow-xs transition flex items-center gap-1 cursor-pointer"
+                          onClick={() => handleOpenOrderCreditNote(ord)}
+                          className="text-xs font-black bg-rose-600 hover:bg-rose-700 active:scale-95 text-white px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
                         >
                           <span>🧾</span> មើល / បោះពុម្ពប័ណ្ណ Credit Note (Refund Slip)
                         </button>
