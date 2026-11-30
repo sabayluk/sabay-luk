@@ -4148,7 +4148,16 @@ export default function UnifiedAdminDashboard() {
 
     const isFullyRefunded = order.status === 'Refunded';
 
-    const items = (Array.isArray(order.items) ? order.items : []).filter(it => !it.is_tax_meta && !it.is_delivery_meta);
+    // ⭐️ ត្រងយកតែមុខទំនិញពិតប្រាកដ ដោយដកចេញនូវ Meta (POS Cashier Meta, Tax, Delivery) ⭐️
+    const items = (Array.isArray(order.items) ? order.items : []).filter(it => 
+      it && 
+      !it.is_tax_meta && 
+      !it.is_delivery_meta && 
+      !it.is_pos_meta && 
+      !it.is_credit_settled_meta && 
+      (it.name || it.title) &&
+      (it.name !== 'ទំនិញ' || it.id || it.product_id || it.sku || (parseFloat(it.price || 0) > 0))
+    );
     const initialItems = items.map((it, idx) => {
       const q = parseInt(it.qty || it.quantity || 1) || 1;
       const p = parseFloat(it.price || 0) || 0;
@@ -4239,7 +4248,7 @@ export default function UnifiedAdminDashboard() {
 
     // Is full refund?
     const totalOriginalQty = (Array.isArray(refundOrder.items) ? refundOrder.items : [])
-      .filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && (it.name || it.title))
+      .filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title))
       .reduce((s, it) => s + (parseInt(it.qty || it.quantity || 1) || 1), 0);
     const totalReturnedQty = selectedItems.reduce((s, it) => s + it.returnQty, 0);
     const isFullRefund = totalReturnedQty >= totalOriginalQty;
@@ -16033,7 +16042,7 @@ export default function UnifiedAdminDashboard() {
         const ref = order.refund_details;
         const refItems = (ref && Array.isArray(ref.items) && ref.items.length > 0)
           ? ref.items
-          : (Array.isArray(order.items) ? order.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && (it.name || it.title)) : []);
+          : (Array.isArray(order.items) ? order.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title)) : []);
 
         refItems.forEach(it => {
           const q = parseInt(it.qty || it.quantity || it.returnQty || 1) || 1;
@@ -16069,7 +16078,7 @@ export default function UnifiedAdminDashboard() {
         const ref = order.refund_details;
         const refItems = (ref && Array.isArray(ref.items) && ref.items.length > 0)
           ? ref.items
-          : (Array.isArray(order.items) ? order.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && (it.name || it.title)) : []);
+          : (Array.isArray(order.items) ? order.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title)) : []);
 
         const refundDate = ref?.refunded_at || order.created_at || order.date;
         const refundReason = ref?.reason || 'បង្វិលទំនិញ (Refunded)';
@@ -16115,7 +16124,7 @@ export default function UnifiedAdminDashboard() {
         const ref = o.refund_details;
         const refItems = (ref && Array.isArray(ref.items) && ref.items.length > 0)
           ? ref.items
-          : (Array.isArray(o.items) ? o.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && (it.name || it.title)) : []);
+          : (Array.isArray(o.items) ? o.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title)) : []);
         const itemNames = refItems.map(it => `${it.name || 'ទំនិញ'} (x${it.qty || it.returnQty || 1}${it.size ? `, Size: ${it.size}` : ''})`).join('; ');
         const restockStatus = refItems.every(it => it.restocked !== false) ? 'ចូលស្តុកវិញទាំងអស់' : (refItems.some(it => it.restocked) ? 'ចូលស្តុកខ្លះ' : 'មិនចូលស្តុក (ខូច)');
         const refAmt = parseFloat(o.refunded_amount || ref?.refunded_amount || o.total || 0).toFixed(2);
@@ -16154,7 +16163,7 @@ export default function UnifiedAdminDashboard() {
       }
       const refAmt = parseFloat(order.refunded_amount || order.total || 0);
       const items = (Array.isArray(order.items) ? order.items : [])
-        .filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && (it.name || it.title))
+        .filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title))
         .map(it => ({
           id: it.id,
           name: it.name || it.title || 'ទំនិញ',
@@ -17463,7 +17472,7 @@ export default function UnifiedAdminDashboard() {
 
                             <button 
                               onClick={() => {
-                                const items = (order.items && Array.isArray(order.items) ? order.items : []).filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && (it.name || it.title));
+                                const items = (order.items && Array.isArray(order.items) ? order.items : []).filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title));
                                 const orderTax = getOrderTax(order);
                                 const sub = Number(order.subtotal || order.total || 0);
                                 const disc = Number(order.discount || 0);
@@ -17527,7 +17536,7 @@ export default function UnifiedAdminDashboard() {
                             <button
                               type="button"
                               onClick={async () => {
-                                const orderItems = (order.items && Array.isArray(order.items) ? order.items : []).filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && (it.name || it.title));
+                                const orderItems = (order.items && Array.isArray(order.items) ? order.items : []).filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title));
                                 const res = await sendTelegramNotification({
                                   action: 'send_invoice',
                                   order: {
@@ -17573,7 +17582,7 @@ export default function UnifiedAdminDashboard() {
               <div className="md:hidden divide-y divide-gray-100">
                 {filteredOrders.map(order => {
                   const displayId = order.order_id || order.id;
-                  const items = (order.items && Array.isArray(order.items) ? order.items : []).filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && (it.name || it.title));
+                  const items = (order.items && Array.isArray(order.items) ? order.items : []).filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title));
                   const slipUrl = order.payment_slip_url || order.slip_url || (Array.isArray(order.items) && (order.items[0]?.payment_slip_url || order.items[0]?.slip_url));
 
                   return (
@@ -17943,7 +17952,7 @@ export default function UnifiedAdminDashboard() {
                         <button
                           type="button"
                           onClick={async () => {
-                            const orderItems = (order.items && Array.isArray(order.items) ? order.items : []).filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && (it.name || it.title));
+                            const orderItems = (order.items && Array.isArray(order.items) ? order.items : []).filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title));
                             const res = await sendTelegramNotification({
                               action: 'send_invoice',
                               order: {
@@ -41998,7 +42007,7 @@ export default function UnifiedAdminDashboard() {
                 const autoCalcAmount = itemsSubtotal + delVal + taxVal;
                 const restockUnits = selectedItems.filter(it => it.restock).reduce((s, it) => s + it.returnQty, 0);
                 const totalOrigQty = (Array.isArray(refundOrder.items) ? refundOrder.items : [])
-                  .filter(it => !it.is_tax_meta && !it.is_delivery_meta)
+                  .filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title))
                   .reduce((s, it) => s + (parseInt(it.qty || it.quantity || 1) || 1), 0);
                 const isFull = selectedItems.reduce((s, it) => s + it.returnQty, 0) >= totalOrigQty;
 
@@ -42368,7 +42377,7 @@ export default function UnifiedAdminDashboard() {
       {/* ⭐️ MODAL មើលលម្អិតមុខទំនិញក្នុង ORDER (GLOBAL ROOT VIEW ORDER DETAILS & MAPS) ⭐️ */}
       {selectedOrderDetails && (() => {
         const ord = selectedOrderDetails;
-        const orderItems = (ord.items && Array.isArray(ord.items) ? ord.items : []).filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && (it.name || it.title));
+        const orderItems = (ord.items && Array.isArray(ord.items) ? ord.items : []).filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title));
         const deliveryMeta = (Array.isArray(ord.items) ? ord.items : []).find(it => it && it.is_delivery_meta);
         const deliveryFeeAmt = parseFloat(ord.delivery_fee || deliveryMeta?.delivery_fee || 0);
         const taxMeta = (Array.isArray(ord.items) ? ord.items : []).find(it => it && it.is_tax_meta);
