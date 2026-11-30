@@ -18523,19 +18523,19 @@ export default function UnifiedAdminDashboard() {
           ))}
         </div>
 
-        {/* ⭐️ 5 EXECUTIVE FINANCIAL KPI CARDS WITH MODERN SPARKLINES & TRENDS ⭐️ */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+        {/* ⭐️ 4 EXECUTIVE FINANCIAL KPI CARDS WITH MODERN SPARKLINES (រូបមន្តដូចក្នុងរូបថត) ⭐️ */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           
           {/* 1. REVENUE */}
-          <div className="bg-white rounded-3xl p-4 border border-gray-100 shadow-xs hover:shadow-md transition flex flex-col justify-between">
+          <div className="bg-white rounded-3xl p-5 border border-gray-100 shadow-xs hover:shadow-md transition flex flex-col justify-between">
             <div>
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm font-bold shadow-2xs">
+                <div className="w-9 h-9 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-base font-bold shadow-2xs">
                   💰
                 </div>
-                <span className="text-[11px] font-bold text-gray-500 uppercase tracking-tight">ចំណូលលក់សុទ្ធ</span>
+                <span className="text-xs font-bold text-gray-500 uppercase tracking-tight">ចំណូលលក់សុទ្ធ</span>
               </div>
-              <div className="mt-2.5">
+              <div className="mt-3">
                 <div className="text-2xl font-black text-gray-900 font-mono tracking-tight">
                   ${periodRevenue.toFixed(2)}
                 </div>
@@ -18544,16 +18544,12 @@ export default function UnifiedAdminDashboard() {
                 </div>
               </div>
             </div>
-            <div className="flex items-end justify-between mt-3 pt-2.5 border-t border-gray-100">
+            <div className="flex items-end justify-between mt-4 pt-3 border-t border-gray-100">
               <div>
-                <span className="inline-flex items-center gap-1 text-[10px] font-black text-emerald-700 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-md font-mono">
+                <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-700 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-md font-mono">
                   <span>↑</span> <span>{periodOrders.length} Orders</span>
                 </span>
-                {periodRefunds > 0 ? (
-                  <span className="block text-[9px] text-rose-500 font-bold mt-0.5 font-mono">ដក Refund -${periodRefunds.toFixed(2)}</span>
-                ) : (
-                  <span className="block text-[9px] text-gray-400 font-medium mt-0.5">ចំណូលសុទ្ធពិត</span>
-                )}
+                <span className="block text-[9.5px] text-gray-400 font-medium mt-0.5">ធៀបនឹងមុន</span>
               </div>
               <svg className="w-16 h-8 flex-shrink-0" viewBox="0 0 64 30" fill="none">
                 <defs>
@@ -18569,15 +18565,15 @@ export default function UnifiedAdminDashboard() {
           </div>
 
           {/* 2. COGS (COST OF GOODS SOLD) */}
-          <div className="bg-white rounded-3xl p-4 border border-gray-100 shadow-xs hover:shadow-md transition flex flex-col justify-between">
+          <div className="bg-white rounded-3xl p-5 border border-gray-100 shadow-xs hover:shadow-md transition flex flex-col justify-between">
             <div>
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center text-sm font-bold shadow-2xs">
+                <div className="w-9 h-9 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center text-base font-bold shadow-2xs">
                   📦
                 </div>
-                <span className="text-[11px] font-bold text-gray-500 uppercase tracking-tight">ថ្លៃដើមទំនិញ (COGS)</span>
+                <span className="text-xs font-bold text-gray-500 uppercase tracking-tight">ថ្លៃដើមទំនិញ (COGS)</span>
               </div>
-              <div className="mt-2.5">
+              <div className="mt-3">
                 <div className="text-2xl font-black text-rose-600 font-mono tracking-tight">
                   ${periodCOGS.toFixed(2)}
                 </div>
@@ -18586,12 +18582,12 @@ export default function UnifiedAdminDashboard() {
                 </div>
               </div>
             </div>
-            <div className="flex items-end justify-between mt-3 pt-2.5 border-t border-gray-100">
+            <div className="flex items-end justify-between mt-4 pt-3 border-t border-gray-100">
               <div>
-                <span className="inline-flex items-center gap-1 text-[10px] font-black text-rose-700 bg-rose-50 border border-rose-100 px-2 py-0.5 rounded-md font-mono">
+                <span className="inline-flex items-center gap-1 text-[11px] font-black text-rose-700 bg-rose-50 border border-rose-100 px-2 py-0.5 rounded-md font-mono">
                   <span>{periodRevenue > 0 ? ((periodCOGS / periodRevenue) * 100).toFixed(1) : 0}%</span> <span>នៃចំណូល</span>
                 </span>
-                <span className="block text-[9px] text-gray-400 font-medium mt-0.5">ថ្លៃដើមទំនិញលក់</span>
+                <span className="block text-[9.5px] text-gray-400 font-medium mt-0.5">ធៀបនឹងមុន</span>
               </div>
               <svg className="w-16 h-8 flex-shrink-0" viewBox="0 0 64 30" fill="none">
                 <defs>
@@ -18606,68 +18602,30 @@ export default function UnifiedAdminDashboard() {
             </div>
           </div>
 
-          {/* 3. GROSS PROFIT */}
-          <div className="bg-white rounded-3xl p-4 border border-gray-100 shadow-xs hover:shadow-md transition flex flex-col justify-between">
+          {/* 3. TOTAL OPERATIONAL EXPENSES */}
+          <div className="bg-white rounded-3xl p-5 border border-gray-100 shadow-xs hover:shadow-md transition flex flex-col justify-between">
             <div>
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center text-sm font-bold shadow-2xs">
-                  📈
-                </div>
-                <span className="text-[11px] font-bold text-gray-500 uppercase tracking-tight">ចំណេញដុល (Gross)</span>
-              </div>
-              <div className="mt-2.5">
-                <div className="text-2xl font-black text-blue-600 font-mono tracking-tight">
-                  +${periodGrossProfit.toFixed(2)}
-                </div>
-                <div className="text-[10px] font-bold text-gray-400 mt-0.5 font-mono">
-                  {(periodGrossProfit * exchangeRate).toLocaleString()} ៛
-                </div>
-              </div>
-            </div>
-            <div className="flex items-end justify-between mt-3 pt-2.5 border-t border-gray-100">
-              <div>
-                <span className="inline-flex items-center gap-1 text-[10px] font-black text-blue-700 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-md font-mono">
-                  <span>↑</span> <span>{grossMarginPercent.toFixed(1)}% Margin</span>
-                </span>
-                <span className="block text-[9px] text-gray-400 font-medium mt-0.5">ប្រាក់ចំណេញដុល</span>
-              </div>
-              <svg className="w-16 h-8 flex-shrink-0" viewBox="0 0 64 30" fill="none">
-                <defs>
-                  <linearGradient id="spk-gp" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.3" />
-                    <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.0" />
-                  </linearGradient>
-                </defs>
-                <path d="M 0,26 Q 20,20 34,16 T 52,8 T 64,3 L 64,30 L 0,30 Z" fill="url(#spk-gp)" />
-                <path d="M 0,26 Q 20,20 34,16 T 52,8 T 64,3" stroke="#3b82f6" strokeWidth="2.5" strokeLinecap="round" />
-              </svg>
-            </div>
-          </div>
-
-          {/* 4. TOTAL OPERATIONAL EXPENSES */}
-          <div className="bg-white rounded-3xl p-4 border border-gray-100 shadow-xs hover:shadow-md transition flex flex-col justify-between">
-            <div>
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center text-sm font-bold shadow-2xs">
+                <div className="w-9 h-9 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center text-base font-bold shadow-2xs">
                   💸
                 </div>
-                <span className="text-[11px] font-bold text-gray-500 uppercase tracking-tight">ចំណាយប្រតិបត្តិការ</span>
+                <span className="text-xs font-bold text-gray-500 uppercase tracking-tight">ចំណាយប្រតិបត្តិការ</span>
               </div>
-              <div className="mt-2.5">
+              <div className="mt-3">
                 <div className="text-2xl font-black text-amber-600 font-mono tracking-tight">
-                  -${periodTotalExpenses.toFixed(2)}
+                  ${periodTotalExpenses.toFixed(2)}
                 </div>
                 <div className="text-[10px] font-bold text-gray-400 mt-0.5 font-mono">
                   {(periodTotalExpenses * exchangeRate).toLocaleString()} ៛
                 </div>
               </div>
             </div>
-            <div className="flex items-end justify-between mt-3 pt-2.5 border-t border-gray-100">
+            <div className="flex items-end justify-between mt-4 pt-3 border-t border-gray-100">
               <div>
-                <span className="inline-flex items-center gap-1 text-[10px] font-black text-amber-700 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-md font-mono">
+                <span className="inline-flex items-center gap-1 text-[11px] font-black text-amber-700 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-md font-mono">
                   <span>{filteredByPeriodExpenses.length} កំណត់ត្រា</span>
                 </span>
-                <span className="block text-[9px] text-gray-400 font-medium mt-0.5">ចំណាយទូទៅ (OpEx)</span>
+                <span className="block text-[9.5px] text-gray-400 font-medium mt-0.5">ធៀបនឹងមុន</span>
               </div>
               <svg className="w-16 h-8 flex-shrink-0" viewBox="0 0 64 30" fill="none">
                 <defs>
@@ -18682,288 +18640,271 @@ export default function UnifiedAdminDashboard() {
             </div>
           </div>
 
-          {/* 5. TRUE NET PROFIT (THE CROWN METRIC) */}
-          <div className={`rounded-3xl p-4 shadow-md flex flex-col justify-between text-white transition hover:shadow-lg ${
-            isProfitable 
-              ? 'bg-gradient-to-br from-emerald-600 via-teal-600 to-emerald-700 shadow-emerald-500/20' 
-              : 'bg-gradient-to-br from-rose-600 via-red-600 to-rose-700 shadow-rose-500/20'
-          }`}>
+          {/* 4. TRUE NET PROFIT (THE CROWN METRIC) */}
+          <div className="bg-white rounded-3xl p-5 border border-gray-100 shadow-xs hover:shadow-md transition flex flex-col justify-between">
             <div>
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-white/20 text-white flex items-center justify-center text-sm font-bold shadow-2xs">
+                <div className={`w-9 h-9 rounded-full flex items-center justify-center text-base font-bold shadow-2xs ${
+                  isProfitable ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'
+                }`}>
                   {isProfitable ? '💎' : '⚠️'}
                 </div>
-                <span className="text-[11px] font-black text-white/90 uppercase tracking-tight">ចំណេញសុទ្ធ (Net Profit)</span>
+                <span className="text-xs font-bold text-gray-500 uppercase tracking-tight">ចំណេញសុទ្ធពិត (Net)</span>
               </div>
-              <div className="mt-2.5">
-                <div className="text-2xl font-black tracking-tight font-mono">
+              <div className="mt-3">
+                <div className={`text-2xl font-black tracking-tight font-mono ${
+                  isProfitable ? 'text-emerald-600' : 'text-rose-600'
+                }`}>
                   {isProfitable ? `+$${periodNetProfit.toFixed(2)}` : `-$${Math.abs(periodNetProfit).toFixed(2)}`}
                 </div>
-                <div className="text-[10px] font-bold text-white/80 mt-0.5 font-mono">
+                <div className="text-[10px] font-bold text-gray-400 mt-0.5 font-mono">
                   {(periodNetProfit * exchangeRate).toLocaleString()} ៛
                 </div>
               </div>
             </div>
-            <div className="flex items-end justify-between mt-3 pt-2.5 border-t border-white/20">
+            <div className="flex items-end justify-between mt-4 pt-3 border-t border-gray-100">
               <div>
-                <span className="inline-flex items-center gap-1 text-[10px] font-black bg-white/25 text-white px-2 py-0.5 rounded-md font-mono">
+                <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-0.5 rounded-md font-mono ${
+                  isProfitable ? 'text-emerald-700 bg-emerald-50 border border-emerald-100' : 'text-rose-700 bg-rose-50 border border-rose-100'
+                }`}>
                   <span>{netMarginPercent.toFixed(1)}% Margin</span>
                 </span>
-                <span className="block text-[9px] text-white/80 font-bold mt-0.5">
+                <span className="block text-[9.5px] text-gray-400 font-medium mt-0.5">
                   {isProfitable ? 'ចំណេញសុទ្ធពិត' : 'ខាតបង់ប្រតិបត្តិការ'}
                 </span>
               </div>
               <svg className="w-16 h-8 flex-shrink-0" viewBox="0 0 64 30" fill="none">
                 <defs>
                   <linearGradient id="spk-np" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#ffffff" stopOpacity="0.4" />
-                    <stop offset="100%" stopColor="#ffffff" stopOpacity="0.0" />
+                    <stop offset="0%" stopColor={isProfitable ? '#10b981' : '#f43f5e'} stopOpacity="0.3" />
+                    <stop offset="100%" stopColor={isProfitable ? '#10b981' : '#f43f5e'} stopOpacity="0.0" />
                   </linearGradient>
                 </defs>
                 <path d="M 0,25 Q 16,22 30,14 T 48,9 T 64,3 L 64,30 L 0,30 Z" fill="url(#spk-np)" />
-                <path d="M 0,25 Q 16,22 30,14 T 48,9 T 64,3" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
+                <path d="M 0,25 Q 16,22 30,14 T 48,9 T 64,3" stroke={isProfitable ? '#10b981' : '#f43f5e'} strokeWidth="2.5" strokeLinecap="round" />
               </svg>
             </div>
           </div>
 
         </div>
 
-        {/* ⭐️ FINANCIAL STATEMENT FLOW WATERFALL ⭐️ */}
-        <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white rounded-3xl p-5 sm:p-6 shadow-lg border border-slate-700/60">
-          <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-700/60">
-            <div className="flex items-center gap-2">
-              <span className="text-base">📊</span>
-              <h3 className="text-xs sm:text-sm font-black tracking-wide uppercase text-slate-200">
-                លំហូរគណនាប្រាក់ចំណេញសុទ្ធពិតប្រាកដ (P&L Formula Breakdown) — {periodLabels[expenseFilterPeriod]}
-              </h3>
-            </div>
-            <span className="text-[10px] font-mono bg-white/10 text-emerald-400 px-2.5 py-0.5 rounded-full border border-white/10 font-bold">
-              GAAP Standard P&L
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-center">
-            
-            <div className="bg-white/5 rounded-2xl p-3 border border-white/10">
-              <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">ចំណូលពីការលក់</span>
-              <div className="text-base sm:text-lg font-black text-emerald-400">${periodRevenue.toFixed(2)}</div>
-              <span className="text-[9px] text-slate-400">(+) Gross Sales</span>
-            </div>
-
-            <div className="bg-white/5 rounded-2xl p-3 border border-white/10 relative">
-              <span className="absolute -left-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center text-xs font-black text-rose-400 z-10 hidden md:flex">
-                -
-              </span>
-              <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">ថ្លៃដើមទំនិញ</span>
-              <div className="text-base sm:text-lg font-black text-rose-400">${periodCOGS.toFixed(2)}</div>
-              <span className="text-[9px] text-slate-400">(-) COGS</span>
-            </div>
-
-            <div className="bg-white/5 rounded-2xl p-3 border border-white/10 relative">
-              <span className="absolute -left-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center text-xs font-black text-blue-400 z-10 hidden md:flex">
-                =
-              </span>
-              <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">ចំណេញដុល</span>
-              <div className="text-base sm:text-lg font-black text-blue-400">${periodGrossProfit.toFixed(2)}</div>
-              <span className="text-[9px] text-slate-400">(=) Gross Profit</span>
-            </div>
-
-            <div className="bg-white/5 rounded-2xl p-3 border border-white/10 relative">
-              <span className="absolute -left-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center text-xs font-black text-amber-400 z-10 hidden md:flex">
-                -
-              </span>
-              <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">ចំណាយប្រតិបត្តិការ</span>
-              <div className="text-base sm:text-lg font-black text-amber-400">${periodTotalExpenses.toFixed(2)}</div>
-              <span className="text-[9px] text-slate-400">(-) OPEX</span>
-            </div>
-
-            <div className="col-span-2 md:col-span-1 bg-gradient-to-r from-emerald-500/20 to-teal-500/20 rounded-2xl p-3 border border-emerald-500/40 relative">
-              <span className="absolute -left-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-emerald-500 border border-white flex items-center justify-center text-xs font-black text-slate-900 z-10 hidden md:flex">
-                =
-              </span>
-              <span className="text-[10px] uppercase font-bold text-emerald-300 block mb-1">ចំណេញសុទ្ធពិតប្រាកដ</span>
-              <div className={`text-base sm:text-lg font-black ${isProfitable ? 'text-emerald-300' : 'text-rose-400'}`}>
-                ${periodNetProfit.toFixed(2)}
-              </div>
-              <span className="text-[9px] text-emerald-400/80 font-bold">(=) True Net Profit</span>
-            </div>
-
-          </div>
-        </div>
-
-        {/* ⭐️ EXPENSE BREAKDOWN BY CATEGORY (MODERN DONUT CHART & LEGEND FORMULA) ⭐️ */}
-        <div className="bg-white rounded-3xl p-5 sm:p-6 border border-gray-100 shadow-xs space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3.5 border-b border-gray-100 gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-sm font-bold shadow-2xs">
-                🏷️
-              </span>
-              <div>
-                <h4 className="text-xs sm:text-sm font-black text-gray-900 uppercase tracking-wide">
-                  ការបែងចែកចំណាយតាមប្រភេទ (Expense Distribution)
-                </h4>
-                <p className="text-[10px] text-gray-400 font-medium">សមាមាត្រចំណាយតាមប្រភេទនីមួយៗ គិតជាភាគរយ % និងទិន្នន័យជាក់ស្តែង</p>
-              </div>
-            </div>
-            <span className="text-xs text-gray-500 font-bold bg-gray-50 border border-gray-100 px-3 py-1 rounded-xl w-fit">
-              សរុប {categoryTotals.length} ប្រភេទចំណាយ
-            </span>
-          </div>
-
-          {categoryTotals.length > 0 ? (
-            <div className="flex flex-col lg:flex-row items-center gap-8 py-2">
-              
-              {/* Left: Modern SVG Donut / Ring Chart (រូបមន្តដូចក្នុងរូបថត) */}
-              <div className="flex-shrink-0 flex flex-col items-center justify-center">
-                <div className="relative w-44 h-44 flex items-center justify-center">
-                  <svg className="w-44 h-44 drop-shadow-xs" viewBox="0 0 150 150">
-                    {(() => {
-                      let accumulated = 0;
-                      const circumference = 339.292;
-                      return categoryTotals.map((cat, idx) => {
-                        const strokeLength = Math.max(1, (cat.percent / 100) * circumference);
-                        const strokeSpace = circumference - strokeLength;
-                        const currentOffset = accumulated;
-                        accumulated += strokeLength;
-                        const sliceColor = DONUT_COLORS[idx % DONUT_COLORS.length];
-                        return (
-                          <circle
-                            key={cat.id}
-                            cx="75"
-                            cy="75"
-                            r="54"
-                            fill="transparent"
-                            stroke={sliceColor}
-                            strokeWidth="19"
-                            strokeDasharray={`${strokeLength} ${strokeSpace}`}
-                            strokeDashoffset={-currentOffset}
-                            transform="rotate(-90 75 75)"
-                            className="transition-all duration-700 ease-out hover:opacity-85 cursor-pointer"
-                          />
-                        );
-                      });
-                    })()}
-                    <circle cx="75" cy="75" r="42" fill="white" className="drop-shadow-2xs" />
-                    <text x="75" y="70" textAnchor="middle" className="font-mono font-black fill-gray-900" style={{ fontSize: '13px', fontWeight: '900' }}>
-                      ${periodTotalExpenses >= 1000 ? `${(periodTotalExpenses / 1000).toFixed(1)}k` : periodTotalExpenses.toFixed(0)}
-                    </text>
-                    <text x="75" y="85" textAnchor="middle" className="font-bold fill-gray-400" style={{ fontSize: '9.5px' }}>
-                      {filteredByPeriodExpenses.length} ចំណាយ
-                    </text>
-                  </svg>
-                </div>
-                <span className="text-[10px] text-gray-400 font-bold mt-2">
-                  តារាងសមាមាត្រ Donut Chart
+        {/* ⭐️ MIDDLE SECTION: DONUT CHART & COLUMN BAR CHART SIDE-BY-SIDE (រូបមន្តដូចក្នុងរូបថត ១០០%) ⭐️ */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          
+          {/* Card 1 (Left): Modern SVG Donut / Ring Chart (ការបែងចែកចំណាយតាមប្រភេទ) */}
+          <div className="bg-white rounded-3xl p-5 sm:p-6 border border-gray-100 shadow-xs flex flex-col justify-between">
+            <div className="flex items-center justify-between pb-3.5 border-b border-gray-100">
+              <div className="flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-sm font-bold shadow-2xs">
+                  🏷️
                 </span>
+                <div>
+                  <h4 className="text-xs sm:text-sm font-black text-gray-900 uppercase tracking-wide">
+                    ការបែងចែកចំណាយតាមប្រភេទ (Expense Distribution)
+                  </h4>
+                  <p className="text-[10px] text-gray-400 font-medium">សមាមាត្រចំណាយតាមប្រភេទនីមួយៗ</p>
+                </div>
               </div>
+              <span className="text-xs text-gray-500 font-bold bg-gray-50 border border-gray-100 px-3 py-1 rounded-xl">
+                សរុប {categoryTotals.length} ប្រភេទ
+              </span>
+            </div>
 
-              {/* Right: Modern Detailed Legend List (ដូចក្នុងរូបថតអតិថិជន) */}
-              <div className="flex-1 w-full space-y-2">
-                {categoryTotals.map((cat, idx) => {
-                  const sliceColor = DONUT_COLORS[idx % DONUT_COLORS.length];
-                  return (
-                    <div
-                      key={cat.id}
-                      className="flex items-center justify-between text-xs py-2 px-3.5 rounded-2xl bg-gray-50/70 hover:bg-emerald-50/40 border border-gray-100 hover:border-emerald-200 transition group"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-3 h-3 rounded-full flex-shrink-0 shadow-xs" style={{ backgroundColor: sliceColor }} />
-                        <span className="font-bold text-gray-800 truncate flex items-center gap-1.5">
-                          <span className="text-sm">{cat.icon}</span>
-                          <span className="text-xs text-gray-900 font-black">{cat.label.split('(')[0].trim()}</span>
-                        </span>
+            {categoryTotals.length > 0 ? (
+              <div className="flex flex-col sm:flex-row items-center gap-6 py-4">
+                {/* Donut Chart with center label */}
+                <div className="flex-shrink-0 flex flex-col items-center justify-center">
+                  <div className="relative w-40 h-40 flex items-center justify-center">
+                    <svg className="w-40 h-40 drop-shadow-xs" viewBox="0 0 150 150">
+                      {(() => {
+                        let accumulated = 0;
+                        const circumference = 339.292;
+                        return categoryTotals.map((cat, idx) => {
+                          const strokeLength = Math.max(1, (cat.percent / 100) * circumference);
+                          const strokeSpace = circumference - strokeLength;
+                          const currentOffset = accumulated;
+                          accumulated += strokeLength;
+                          const sliceColor = DONUT_COLORS[idx % DONUT_COLORS.length];
+                          return (
+                            <circle
+                              key={cat.id}
+                              cx="75"
+                              cy="75"
+                              r="54"
+                              fill="transparent"
+                              stroke={sliceColor}
+                              strokeWidth="19"
+                              strokeDasharray={`${strokeLength} ${strokeSpace}`}
+                              strokeDashoffset={-currentOffset}
+                              transform="rotate(-90 75 75)"
+                              className="transition-all duration-700 ease-out hover:opacity-85 cursor-pointer"
+                            />
+                          );
+                        });
+                      })()}
+                      <circle cx="75" cy="75" r="42" fill="white" className="drop-shadow-2xs" />
+                      <text x="75" y="70" textAnchor="middle" className="font-mono font-black fill-gray-900" style={{ fontSize: '13px', fontWeight: '900' }}>
+                        ${periodTotalExpenses >= 1000 ? `${(periodTotalExpenses / 1000).toFixed(1)}k` : periodTotalExpenses.toFixed(0)}
+                      </text>
+                      <text x="75" y="85" textAnchor="middle" className="font-bold fill-gray-400" style={{ fontSize: '9.5px' }}>
+                        {filteredByPeriodExpenses.length} ចំណាយ
+                      </text>
+                    </svg>
+                  </div>
+                  <span className="text-[10px] text-gray-400 font-bold mt-1">
+                    Donut Chart
+                  </span>
+                </div>
+
+                {/* Legend list matching screenshot */}
+                <div className="flex-1 w-full space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                  {categoryTotals.map((cat, idx) => {
+                    const sliceColor = DONUT_COLORS[idx % DONUT_COLORS.length];
+                    return (
+                      <div
+                        key={cat.id}
+                        className="flex items-center justify-between text-xs py-1.5 px-3 rounded-xl bg-gray-50/70 hover:bg-emerald-50/40 border border-gray-100/80 transition"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-2.5 h-2.5 rounded-full flex-shrink-0 shadow-2xs" style={{ backgroundColor: sliceColor }} />
+                          <span className="font-bold text-gray-800 truncate text-[11px]">
+                            {cat.label.split('(')[0].trim()}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2.5 flex-shrink-0 font-mono">
+                          <span className="font-black text-gray-900 text-xs">${cat.total.toFixed(2)}</span>
+                          <span className="text-[10px] text-gray-500 bg-white border border-gray-200 px-1.5 py-0.5 rounded-md">
+                            {cat.count}
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-3 flex-shrink-0">
-                        <span className="font-mono font-black text-gray-900">${cat.total.toFixed(2)}</span>
-                        <span className="font-black text-emerald-600 text-[11px] w-12 text-right bg-emerald-50 px-2 py-0.5 rounded-md">
-                          {cat.percent.toFixed(1)}%
-                        </span>
-                        <span className="text-[10px] font-bold text-gray-500 bg-white border border-gray-200 px-2 py-0.5 rounded-md font-mono">
-                          {cat.count} កំណត់ត្រា
-                        </span>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="py-12 text-center text-gray-400 text-xs">
+                <span>គ្មានទិន្នន័យចំណាយសម្រាប់បង្ហាញក្រាហ្វិកទេ</span>
+              </div>
+            )}
+          </div>
+
+          {/* Card 2 (Right): Vertical Column Bar Chart (ចំណាយច្រើនបំផុតតាមប្រភេទ - ដូចក្នុងរូបថត) */}
+          <div className="bg-white rounded-3xl p-5 sm:p-6 border border-gray-100 shadow-xs flex flex-col justify-between">
+            <div className="flex items-center justify-between pb-3.5 border-b border-gray-100">
+              <div className="flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm font-bold shadow-2xs">
+                  📊
+                </span>
+                <div>
+                  <h4 className="text-xs sm:text-sm font-black text-gray-900 uppercase tracking-wide">
+                    ចំណាយច្រើនបំផុតតាមប្រភេទ (Highest Expenses)
+                  </h4>
+                  <p className="text-[10px] text-gray-400 font-medium">ចំណាត់ថ្នាក់មុខចំណាយធំបំផុតទាំង ៥ ក្នុងគ្រានេះ</p>
+                </div>
+              </div>
+              <span className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-100 font-bold px-3 py-1 rounded-xl">
+                {periodLabels[expenseFilterPeriod].split('(')[0].trim()}
+              </span>
+            </div>
+
+            {categoryTotals.length > 0 ? (
+              <div className="relative pt-6 pb-2">
+                {(() => {
+                  const top5 = categoryTotals.slice(0, 5);
+                  const maxAmt = Math.max(...top5.map(c => c.total), 50);
+                  const ceilMag = Math.pow(10, Math.floor(Math.log10(maxAmt)));
+                  const barCeil = Math.ceil(maxAmt / (ceilMag / 2 || 10)) * (ceilMag / 2 || 10) || 100;
+                  const ySteps = [barCeil, Math.round(barCeil * 0.75), Math.round(barCeil * 0.5), Math.round(barCeil * 0.25), 0];
+
+                  return (
+                    <div className="relative h-56 flex flex-col justify-between">
+                      {/* Background horizontal grid lines with Y-axis scale */}
+                      <div className="absolute inset-0 flex flex-col justify-between pointer-events-none pb-7">
+                        {ySteps.map((step, sIdx) => (
+                          <div key={sIdx} className="flex items-center w-full">
+                            <span className="w-12 text-right pr-2 text-[9.5px] font-mono text-gray-400 font-bold">
+                              ${step >= 1000 ? `${(step / 1000).toFixed(1)}k` : step}
+                            </span>
+                            <div className="flex-1 border-b border-gray-100" />
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Foreground Columns / Bars */}
+                      <div className="relative pl-12 pr-2 h-full flex items-end justify-around gap-2 pb-7">
+                        {top5.map((cat, bIdx) => {
+                          const barH = Math.min(100, Math.max(10, (cat.total / barCeil) * 100));
+                          return (
+                            <div key={cat.id || bIdx} className="flex-1 flex flex-col items-center justify-end h-full group z-10">
+                              <span className="text-[10px] font-black text-emerald-950 font-mono mb-1.5 opacity-90 group-hover:scale-110 group-hover:text-emerald-700 transition-all">
+                                ${cat.total.toFixed(0)}
+                              </span>
+                              <div className="w-full max-w-[44px] bg-gray-50/80 rounded-t-lg overflow-hidden flex items-end justify-center h-36">
+                                <div 
+                                  className="w-full bg-[#047857] hover:bg-emerald-600 rounded-t-lg transition-all duration-700 ease-out shadow-xs group-hover:brightness-110 cursor-pointer"
+                                  style={{ height: `${barH}%` }}
+                                />
+                              </div>
+                              <span 
+                                className="text-[10px] font-bold text-gray-600 truncate max-w-[62px] mt-2 group-hover:text-gray-900 transition text-center" 
+                                title={cat.label}
+                              >
+                                {cat.label.split('(')[0].trim()}
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   );
-                })}
+                })()}
               </div>
-
-            </div>
-          ) : (
-            <div className="py-8 text-center text-gray-400 text-xs">
-              <span className="text-3xl block mb-2">🧾</span>
-              <span>មិនទាន់មានទិន្នន័យចំណាយក្នុងកាលបរិច្ឆេទនេះនៅឡើយទេ</span>
-            </div>
-          )}
-
-          {/* Bottom Grid Cards with Matching Color Progress Bars */}
-          {categoryTotals.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-gray-100">
-              {categoryTotals.map((cat, idx) => {
-                const sliceColor = DONUT_COLORS[idx % DONUT_COLORS.length];
-                return (
-                  <div key={cat.id} className="p-3.5 rounded-2xl bg-gray-50 border border-gray-100 hover:border-emerald-200 transition space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-black text-gray-800 flex items-center gap-1.5 truncate">
-                        <span>{cat.icon}</span>
-                        <span className="truncate max-w-[120px]">{cat.label.split('(')[0]}</span>
-                      </span>
-                      <span className="text-xs font-black text-gray-900">${cat.total.toFixed(2)}</span>
-                    </div>
-
-                    {/* Progress Bar */}
-                    <div className="w-full bg-gray-200 rounded-full h-1.5 overflow-hidden">
-                      <div 
-                        className="h-full rounded-full transition-all duration-500" 
-                        style={{ 
-                          width: `${Math.min(100, Math.max(5, cat.percent))}%`,
-                          backgroundColor: sliceColor
-                        }}
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between text-[10px] text-gray-400 font-bold">
-                      <span>{cat.count} កំណត់ត្រា</span>
-                      <span className="text-gray-700 font-black">{cat.percent.toFixed(1)}%</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+            ) : (
+              <div className="py-12 text-center text-gray-400 text-xs">
+                <span>គ្មានទិន្នន័យចំណាយសម្រាប់បង្ហាញក្រាហ្វិកទេ</span>
+              </div>
+            )}
+          </div>
 
         </div>
 
         {/* ⭐️ EXPENSES TABLE & FILTER BAR ⭐️ */}
         <div className="bg-white rounded-3xl border border-gray-100 shadow-xs overflow-hidden">
           
-          {/* Table Header Filter Toolbar */}
-          <div className="p-4 sm:p-5 border-b border-gray-100 flex flex-col md:flex-row items-center justify-between gap-3">
-            <div className="relative w-full md:w-80">
-              <input
-                type="text"
-                value={expenseSearch}
-                onChange={(e) => setExpenseSearch(e.target.value)}
-                placeholder="ស្វែងរកចំណាយ, អ្នកទទួល, កំណត់ចំណាំ..."
-                className="w-full bg-gray-50 border border-gray-200 focus:border-emerald-500 focus:bg-white rounded-2xl pl-10 pr-4 py-2.5 text-xs font-medium focus:outline-none transition"
-              />
-              <span className="absolute left-3.5 top-3 text-gray-400 text-xs">🔍</span>
+          {/* Table Header Filter Toolbar (ដូចក្នុងរូបថត) */}
+          <div className="p-4 sm:p-5 border-b border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <span className="text-sm font-black text-gray-900 flex items-center gap-2">
+                <span>បញ្ជីចំណាយទាំងអស់</span>
+                <span className="text-xs bg-emerald-100 text-emerald-800 font-black px-2 py-0.5 rounded-full font-mono">
+                  {finalFilteredExpenses.length}
+                </span>
+              </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-64">
+                <input
+                  type="text"
+                  value={expenseSearch}
+                  onChange={(e) => setExpenseSearch(e.target.value)}
+                  placeholder="ស្វែងរកចំណាយ..."
+                  className="w-full bg-gray-50 border border-gray-200 focus:border-emerald-500 focus:bg-white rounded-2xl pl-9 pr-3 py-2 text-xs font-medium focus:outline-none transition"
+                />
+                <span className="absolute left-3 top-2.5 text-gray-400 text-xs">🔍</span>
+              </div>
+
               <select
                 value={expenseFilterCategory}
                 onChange={(e) => setExpenseFilterCategory(e.target.value)}
                 className="bg-gray-50 border border-gray-200 rounded-2xl px-3 py-2 text-xs font-bold text-gray-700 outline-none cursor-pointer"
               >
-                <option value="all">📂 គ្រប់ប្រភេទចំណាយទាំងអស់</option>
+                <option value="all">📂 គ្រប់ប្រភេទ (Filter)</option>
                 {EXPENSE_CATEGORIES.map(c => (
                   <option key={c.id} value={c.id}>{c.icon} {c.label}</option>
                 ))}
               </select>
-
-              <span className="text-xs text-gray-400 font-bold px-2">
-                សរុប: {finalFilteredExpenses.length} ចំណាយ
-              </span>
             </div>
           </div>
 
