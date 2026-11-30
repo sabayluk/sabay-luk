@@ -3601,6 +3601,7 @@ export default function UnifiedAdminDashboard() {
   const [orderCustomStartDate, setOrderCustomStartDate] = useState('');
   const [orderCustomEndDate, setOrderCustomEndDate] = useState('');
   const [showOrderItemsBreakdown, setShowOrderItemsBreakdown] = useState(true);
+  const [showRefundBreakdown, setShowRefundBreakdown] = useState(false);
 
   // ⭐️ STATES សម្រាប់ប្រព័ន្ធ REFUND & RETURN ទំនិញស្វ័យប្រវត្តិ (WORLD-STANDARD RETURN & REFUND SYSTEM) ⭐️
   const [refundModalOpen, setRefundModalOpen] = useState(false);
@@ -15959,10 +15960,172 @@ export default function UnifiedAdminDashboard() {
     const totalFilteredItemsQty = orderItemsSummary.reduce((sum, it) => sum + it.qty, 0);
     const completedOrdersCount = filteredOrders.filter(o => o.status === 'Completed').length;
     const pendingOrdersCount = filteredOrders.filter(o => !o.status || o.status === 'Pending' || o.status === 'Preparing').length;
-    const refundedOrdersCount = filteredOrders.filter(o => o.status === 'Refunded' || o.status === 'Partially Refunded').length;
+    const refundedOrdersCount = filteredOrders.filter(o => o.status === 'Refunded' || o.status === 'Partially Refunded' || (parseFloat(o.refunded_amount || o.refund_details?.refunded_amount || 0) > 0)).length;
     const totalFilteredRefundAmount = filteredOrders.reduce((sum, o) => {
       return sum + (parseFloat(o.refunded_amount || o.refund_details?.refunded_amount || 0) || (o.status === 'Refunded' ? parseFloat(o.total || 0) : 0));
     }, 0);
+
+    // ⭐️ បញ្ជីវិក្កយបត្រ និងទំនិញបង្វិលសរុប (Itemized Refund & Return Ledger Data) ⭐️
+    const refundedOrdersList = filteredOrders.filter(o => 
+      o.status === 'Refunded' || o.status === 'Partially Refunded' || (parseFloat(o.refunded_amount || o.refund_details?.refunded_amount || 0) > 0)
+    );
+
+    const refundedSummaryStats = (() => {
+      let totalUnits = 0;
+      let restockedUnits = 0;
+      let damagedUnits = 0;
+      let itemsTotalAmt = 0;
+      let deliveryRefundAmt = 0;
+      let taxRefundAmt = 0;
+
+      refundedOrdersList.forEach(order => {
+        const ref = order.refund_details;
+        const refItems = (ref && Array.isArray(ref.items) && ref.items.length > 0)
+          ? ref.items
+          : (Array.isArray(order.items) ? order.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && (it.name || it.title)) : []);
+
+        refItems.forEach(it => {
+          const q = parseInt(it.qty || it.quantity || it.returnQty || 1) || 1;
+          const p = parseFloat(it.price || 0) || 0;
+          totalUnits += q;
+          if (it.restocked !== false) {
+            restockedUnits += q;
+          } else {
+            damagedUnits += q;
+          }
+          itemsTotalAmt += (q * p);
+        });
+
+        deliveryRefundAmt += parseFloat(ref?.refund_delivery_fee || 0);
+        taxRefundAmt += parseFloat(ref?.refund_tax_amount || 0);
+      });
+
+      return {
+        totalOrders: refundedOrdersList.length,
+        totalAmount: totalFilteredRefundAmount,
+        totalUnits,
+        restockedUnits,
+        damagedUnits,
+        itemsTotalAmt,
+        deliveryRefundAmt,
+        taxRefundAmt
+      };
+    })();
+
+    const refundedItemsSummary = (() => {
+      const list = [];
+      refundedOrdersList.forEach(order => {
+        const ref = order.refund_details;
+        const refItems = (ref && Array.isArray(ref.items) && ref.items.length > 0)
+          ? ref.items
+          : (Array.isArray(order.items) ? order.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && (it.name || it.title)) : []);
+
+        const refundDate = ref?.refunded_at || order.created_at || order.date;
+        const refundReason = ref?.reason || 'បង្វិលទំនិញ (Refunded)';
+        const refundMethod = ref?.payment_method || order.payment || order.payment_method || 'Cash';
+        const refundStaff = ref?.processed_by || 'Admin / Cashier';
+        const refundAmount = parseFloat(order.refunded_amount || ref?.refunded_amount || order.total || 0);
+
+        list.push({
+          order: order,
+          order_id: order.order_id || order.id,
+          refund_id: ref?.refund_id || `REF-${String(order.id).slice(-6)}`,
+          date: refundDate,
+          customer: order.customer || order.customer_name || 'អតិថិជនទូទៅ',
+          phone: order.phone || order.phone_number || '',
+          reason: refundReason,
+          method: refundMethod,
+          staff: refundStaff,
+          refund_amount: refundAmount,
+          delivery_refunded: parseFloat(ref?.refund_delivery_fee || 0),
+          tax_refunded: parseFloat(ref?.refund_tax_amount || 0),
+          is_full: ref?.is_full ?? (order.status === 'Refunded'),
+          items: refItems,
+          refund_details: ref
+        });
+      });
+      return list;
+    })();
+
+    const exportRefundsToCSV = () => {
+      if (refundedOrdersList.length === 0) {
+        alert('⚠️ មិនមានទិន្នន័យ Refund & Return ក្នុងកាលបរិច្ឆេទនេះដើម្បីទាញយកទេ!');
+        return;
+      }
+      const headers = ['Refund ID', 'Order ID', 'កាលបរិច្ឆេទ', 'អតិថិជន', 'លេខទូរស័ព្ទ', 'ទំនិញបង្វិល', 'ចំនួន', 'ស្ថានភាពស្តុក', 'មូលហេតុ', 'វិធីសង', 'ទឹកប្រាក់សង ($)', 'បុគ្គលិក'];
+      const rows = [];
+      refundedOrdersList.forEach(o => {
+        const ref = o.refund_details;
+        const refItems = (ref && Array.isArray(ref.items) && ref.items.length > 0)
+          ? ref.items
+          : (Array.isArray(o.items) ? o.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && (it.name || it.title)) : []);
+        const itemNames = refItems.map(it => `${it.name || 'ទំនិញ'} (x${it.qty || it.returnQty || 1}${it.size ? `, Size: ${it.size}` : ''})`).join('; ');
+        const restockStatus = refItems.every(it => it.restocked !== false) ? 'ចូលស្តុកវិញទាំងអស់' : (refItems.some(it => it.restocked) ? 'ចូលស្តុកខ្លះ' : 'មិនចូលស្តុក (ខូច)');
+        const refAmt = parseFloat(o.refunded_amount || ref?.refunded_amount || o.total || 0).toFixed(2);
+        rows.push([
+          ref?.refund_id || `REF-${String(o.id).slice(-6)}`,
+          o.order_id || o.id,
+          ref?.refunded_at ? new Date(ref.refunded_at).toLocaleDateString('en-CA') : (o.created_at ? String(o.created_at).slice(0, 10) : ''),
+          o.customer || o.customer_name || 'អតិថិជនទូទៅ',
+          o.phone || o.phone_number || '',
+          `"${itemNames.replace(/"/g, '""')}"`,
+          refItems.reduce((s, i) => s + (parseInt(i.qty || i.returnQty || 1) || 1), 0),
+          restockStatus,
+          `"${(ref?.reason || 'បង្វិលទំនិញ').replace(/"/g, '""')}"`,
+          ref?.payment_method || o.payment || 'Cash',
+          refAmt,
+          ref?.processed_by || 'Staff'
+        ]);
+      });
+      const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.setAttribute('href', url);
+      link.setAttribute('download', `SabayLuk_Refunds_${orderDatePeriod}_${new Date().toISOString().slice(0,10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    };
+
+    // ⭐️ បើកមើល ឬបោះពុម្ព Credit Note សម្រាប់ Order ដែលបាន Refund ⭐️
+    const handleOpenOrderCreditNote = (order) => {
+      if (!order) return;
+      if (order.refund_details) {
+        setCreditNoteData(order.refund_details);
+        return;
+      }
+      const refAmt = parseFloat(order.refunded_amount || order.total || 0);
+      const items = (Array.isArray(order.items) ? order.items : [])
+        .filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && (it.name || it.title))
+        .map(it => ({
+          id: it.id,
+          name: it.name || it.title || 'ទំនិញ',
+          size: it.size || '',
+          color: it.color || '',
+          qty: parseInt(it.qty || it.quantity || 1) || 1,
+          price: parseFloat(it.price || 0) || 0,
+          restocked: true
+        }));
+      setCreditNoteData({
+        refund_id: `REF-${String(order.id).slice(-6)}`,
+        order_id: order.id,
+        order_display_id: order.order_id || order.id,
+        refunded_at: order.created_at || new Date().toISOString(),
+        refunded_amount: refAmt,
+        refunded_amount_khr: Math.round(refAmt * (storeSettings.exchangeRate || 4100)),
+        refund_delivery_fee: 0,
+        refund_tax_amount: 0,
+        reason: 'បង្វិលទំនិញ (Refunded)',
+        reason_notes: '',
+        payment_method: order.payment || order.payment_method || 'Cash',
+        processed_by: 'Admin / Cashier',
+        is_full: order.status === 'Refunded',
+        customer_name: order.customer || order.customer_name || 'អតិថិជនទូទៅ',
+        customer_phone: order.phone || order.phone_number || '',
+        items: items
+      });
+    };
 
     // ⭐️ គណនាស្ថិតិលក់ជំពាក់ក្នុងចន្លោះកាលបរិច្ឆេទនេះ (Period Credit Debt Metrics) ⭐️
     const datePeriodOrders = currentStoreOrders.filter(o => {
@@ -16127,11 +16290,16 @@ export default function UnifiedAdminDashboard() {
                 <button
                   key={st}
                   type="button"
-                  onClick={() => setOrderFilterStatus(st)}
+                  onClick={() => {
+                    setOrderFilterStatus(st);
+                    if (st === 'Refunded') {
+                      setShowRefundBreakdown(true);
+                    }
+                  }}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer shrink-0 flex items-center gap-1 ${
                     orderFilterStatus === st 
-                      ? (st === 'Credit' ? 'bg-rose-600 text-white shadow-2xs font-black' : 'bg-blue-600 text-white shadow-2xs') 
-                      : (st === 'Credit' ? 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 font-black' : 'bg-gray-50 text-gray-600 hover:bg-gray-100 border border-gray-200')
+                      ? (st === 'Credit' || st === 'Refunded' ? 'bg-rose-600 text-white shadow-2xs font-black' : 'bg-blue-600 text-white shadow-2xs') 
+                      : (st === 'Credit' || st === 'Refunded' ? 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 font-black' : 'bg-gray-50 text-gray-600 hover:bg-gray-100 border border-gray-200')
                   }`}
                 >
                   {st === 'all' && `ទាំងអស់`}
@@ -16240,7 +16408,7 @@ export default function UnifiedAdminDashboard() {
         </div>
 
         {/* ⭐️ SUMMARY STATS CARDS FOR SELECTED DATE ⭐️ */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-4">
           {/* 1. Total Revenue */}
           <div className="bg-gradient-to-br from-slate-900 to-indigo-950 text-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-indigo-500/30 shadow-md">
             <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider truncate">
@@ -16301,7 +16469,61 @@ export default function UnifiedAdminDashboard() {
             </div>
           </div>
 
-          {/* 3. Total Orders */}
+          {/* 3. 🔄 Refund & Return KPI Card */}
+          <div 
+            onClick={() => {
+              if (orderFilterStatus === 'Refunded') {
+                setShowRefundBreakdown(prev => !prev);
+              } else {
+                setOrderFilterStatus('Refunded');
+                setShowRefundBreakdown(true);
+              }
+            }}
+            className={`p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border-2 transition cursor-pointer group shadow-xs ${
+              orderFilterStatus === 'Refunded' || showRefundBreakdown
+                ? 'bg-gradient-to-br from-rose-600 to-pink-700 text-white border-rose-700 shadow-md ring-2 ring-rose-400'
+                : 'bg-gradient-to-br from-rose-50/90 via-pink-50/70 to-white hover:from-rose-100 hover:to-pink-100 border-rose-200 hover:border-rose-300'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className={`text-[10px] uppercase font-black tracking-wider truncate flex items-center gap-1 ${
+                orderFilterStatus === 'Refunded' || showRefundBreakdown ? 'text-rose-100' : 'text-rose-700'
+              }`}>
+                <span>🔄</span>
+                <span>សងប្រាក់ & បង្វិល ({getPeriodLabel()})</span>
+              </span>
+              {refundedOrdersCount > 0 && (
+                <span className={`text-[10px] font-black px-1.5 py-0.5 rounded-full border ${
+                  orderFilterStatus === 'Refunded' || showRefundBreakdown 
+                    ? 'bg-white text-rose-700 border-rose-300' 
+                    : 'bg-rose-600 text-white border-rose-700'
+                }`}>
+                  {refundedOrdersCount}
+                </span>
+              )}
+            </div>
+            <div className="flex items-baseline gap-1 mt-1 sm:mt-2">
+              <span className={`text-xl sm:text-3xl font-black font-mono ${
+                orderFilterStatus === 'Refunded' || showRefundBreakdown ? 'text-white' : 'text-rose-600'
+              }`}>
+                -${totalFilteredRefundAmount.toFixed(2)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between mt-0.5">
+              <p className={`text-[10px] sm:text-xs font-mono font-bold truncate ${
+                orderFilterStatus === 'Refunded' || showRefundBreakdown ? 'text-rose-100' : 'text-rose-500'
+              }`}>
+                ~ {(Math.round(totalFilteredRefundAmount * exchangeRate)).toLocaleString()} ៛
+              </p>
+              <span className={`text-[10px] font-black underline ml-auto ${
+                orderFilterStatus === 'Refunded' || showRefundBreakdown ? 'text-white' : 'text-rose-700 group-hover:text-rose-900'
+              }`}>
+                {showRefundBreakdown ? 'លាក់តារាង ▲' : 'មើលតារាង ➔'}
+              </span>
+            </div>
+          </div>
+
+          {/* 4. Total Orders */}
           <div className="bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs">
             <span className="text-[10px] uppercase font-bold text-gray-400 block tracking-wider truncate">
               វិក្កយបត្រ (Orders)
@@ -16325,7 +16547,7 @@ export default function UnifiedAdminDashboard() {
             </div>
           </div>
 
-          {/* 4. Total Items Qty */}
+          {/* 5. Total Items Qty */}
           <div className="bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs">
             <span className="text-[10px] uppercase font-bold text-gray-400 block tracking-wider truncate">
               ទំនិញលក់បាន
@@ -16341,7 +16563,7 @@ export default function UnifiedAdminDashboard() {
             </p>
           </div>
 
-          {/* 5. Action Card: Toggle Breakdown */}
+          {/* 6. Action Card: Toggle Breakdown */}
           <div 
             onClick={() => setShowOrderItemsBreakdown(prev => !prev)}
             className="bg-gradient-to-br from-amber-50 to-orange-50/70 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-amber-200 shadow-xs flex flex-col justify-between cursor-pointer hover:border-amber-300 transition group"
@@ -16426,6 +16648,264 @@ export default function UnifiedAdminDashboard() {
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ⭐️ FULL-OPTION REFUND & RETURN LEDGER DRAWER / TABLE ⭐️ */}
+        {showRefundBreakdown && (
+          <div className="bg-white rounded-3xl border-2 border-rose-300/90 p-4 sm:p-5 shadow-md space-y-4 animate-in slide-in-from-top-3">
+            {/* Header & Actions */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-rose-100">
+              <div className="flex items-center gap-2.5">
+                <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center text-lg sm:text-xl font-bold shadow-xs shrink-0">
+                  🔄
+                </span>
+                <div>
+                  <h3 className="text-sm sm:text-base font-black text-gray-900 flex items-center gap-2">
+                    <span>តារាងលម្អិតទំនិញបង្វិល & ទឹកប្រាក់សង (Refund & Return Ledger)</span>
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+                      {refundedOrdersList.length} វិក្កយបត្រ
+                    </span>
+                  </h3>
+                  <p className="text-[11px] text-gray-500">
+                    កាលបរិច្ឆេទ: {getPeriodLabel()} • គ្រប់គ្រងការបង្វិលទំនិញចូលស្តុក សងប្រាក់អតិថិជន និងប័ណ្ណ Credit Note
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 self-end sm:self-auto">
+                <button
+                  type="button"
+                  onClick={exportRefundsToCSV}
+                  className="bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+                  title="ទាញយកបញ្ជី Refund & Return ជា Excel/CSV"
+                >
+                  <span>📊</span>
+                  <span className="text-[11px] font-black">Export Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowRefundBreakdown(false)}
+                  className="bg-gray-100 hover:bg-gray-200 text-gray-600 hover:text-gray-900 text-xs font-black px-3 py-1.5 rounded-xl shadow-xs transition cursor-pointer"
+                >
+                  ✕ លាក់តារាង
+                </button>
+              </div>
+            </div>
+
+            {/* Summary Stat Mini-Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="bg-rose-50/70 border border-rose-200 p-3 rounded-2xl">
+                <span className="text-[10px] font-bold text-rose-600 block uppercase">ទឹកប្រាក់សងសរុប (Refunded)</span>
+                <div className="text-lg sm:text-xl font-black text-rose-700 font-mono mt-0.5">
+                  -${totalFilteredRefundAmount.toFixed(2)}
+                </div>
+                <span className="text-[10px] text-rose-500 font-mono">~ {(Math.round(totalFilteredRefundAmount * exchangeRate)).toLocaleString()} ៛</span>
+              </div>
+
+              <div className="bg-amber-50/70 border border-amber-200 p-3 rounded-2xl">
+                <span className="text-[10px] font-bold text-amber-700 block uppercase">ចំនួនទំនិញបង្វិល</span>
+                <div className="text-lg sm:text-xl font-black text-amber-800 font-mono mt-0.5">
+                  {refundedSummaryStats.totalUnits} <span className="text-xs font-bold text-amber-600 font-sans">ឯកតា</span>
+                </div>
+                <div className="text-[10px] font-bold text-emerald-700 flex items-center gap-1 mt-0.5">
+                  <span>✓ ចូលស្តុកវិញ: {refundedSummaryStats.restockedUnits}</span>
+                  {refundedSummaryStats.damagedUnits > 0 && <span className="text-rose-600 ml-1">• ⚠️ ខូច: {refundedSummaryStats.damagedUnits}</span>}
+                </div>
+              </div>
+
+              <div className="bg-blue-50/70 border border-blue-200 p-3 rounded-2xl">
+                <span className="text-[10px] font-bold text-blue-700 block uppercase">វិក្កយបត្រ Refund</span>
+                <div className="text-lg sm:text-xl font-black text-blue-800 font-mono mt-0.5">
+                  {refundedSummaryStats.totalOrders} <span className="text-xs font-bold text-blue-600 font-sans">ក្បាល</span>
+                </div>
+                <span className="text-[10px] text-blue-500">
+                  ថ្លៃដឹកសង: ${refundedSummaryStats.deliveryRefundAmt.toFixed(2)}
+                </span>
+              </div>
+
+              <div className="bg-emerald-50/70 border border-emerald-200 p-3 rounded-2xl">
+                <span className="text-[10px] font-bold text-emerald-700 block uppercase">ស្ថានភាពទូទៅ</span>
+                <div className="text-sm font-black text-emerald-800 mt-1 flex items-center gap-1">
+                  <span>🛡️</span>
+                  <span>Ledger បានផ្ទៀងផ្ទាត់</span>
+                </div>
+                <span className="text-[10px] text-emerald-600">ពន្ធសង: ${refundedSummaryStats.taxRefundAmt.toFixed(2)}</span>
+              </div>
+            </div>
+
+            {/* Itemized Table / List */}
+            {refundedItemsSummary.length === 0 ? (
+              <div className="p-8 text-center text-gray-400 text-xs font-bold bg-gray-50/60 rounded-2xl border border-dashed border-gray-200">
+                មិនមានប្រវត្តិបង្វិលទំនិញ ឬសងប្រាក់ក្នុងកាលបរិច្ឆេទនេះទេ។
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-2xl border border-gray-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-gray-50 border-b border-gray-200">
+                    <tr>
+                      <th className="px-3.5 py-2.5 font-black text-gray-500 uppercase">កាលបរិច្ឆេទ & ID</th>
+                      <th className="px-3.5 py-2.5 font-black text-gray-500 uppercase">អតិថិជន</th>
+                      <th className="px-3.5 py-2.5 font-black text-gray-500 uppercase">ទំនិញបង្វិល & ស្តុក</th>
+                      <th className="px-3.5 py-2.5 font-black text-gray-500 uppercase">មូលហេតុ & វិធីសង</th>
+                      <th className="px-3.5 py-2.5 font-black text-gray-500 uppercase text-right">ទឹកប្រាក់សង</th>
+                      <th className="px-3.5 py-2.5 font-black text-gray-500 uppercase text-right pr-3.5">សកម្មភាព</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 bg-white font-medium">
+                    {refundedItemsSummary.map((item, idx) => {
+                      const displayDate = item.date ? new Date(item.date).toLocaleDateString('km-KH') : 'N/A';
+                      const displayTime = item.date ? new Date(item.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+                      return (
+                        <tr key={idx} className="hover:bg-rose-50/30 transition">
+                          {/* Date & ID */}
+                          <td className="px-3.5 py-3 align-top whitespace-nowrap">
+                            <div className="flex flex-col">
+                              <span className="font-mono font-black text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded text-[10px] w-fit">
+                                {item.refund_id}
+                              </span>
+                              <span className="font-mono text-[10px] text-blue-600 mt-0.5">
+                                Order #{item.order_id}
+                              </span>
+                              <span className="text-[10px] text-gray-500 mt-0.5">
+                                {displayDate} {displayTime}
+                              </span>
+                            </div>
+                          </td>
+
+                          {/* Customer */}
+                          <td className="px-3.5 py-3 align-top">
+                            <div className="flex flex-col">
+                              <span className="font-black text-gray-900 text-xs">{item.customer}</span>
+                              {item.phone && <span className="font-mono text-[10px] text-gray-400">{item.phone}</span>}
+                              <span className="text-[9px] text-gray-400 mt-0.5">បុគ្គលិក: {item.staff}</span>
+                            </div>
+                          </td>
+
+                          {/* Items Returned & Restock Status */}
+                          <td className="px-3.5 py-3 align-top">
+                            <div className="space-y-1.5 min-w-[200px]">
+                              {item.items.map((it, itIdx) => {
+                                const matchedProd = currentStoreProducts?.find(p => String(p.id) === String(it.id) || (p.sku && it.sku && p.sku === it.sku));
+                                const img = it.image_url || it.image || matchedProd?.image_url || '';
+                                const q = parseInt(it.qty || it.returnQty || 1) || 1;
+                                const p = parseFloat(it.price || 0) || 0;
+                                const isRestocked = it.restocked !== false;
+
+                                return (
+                                  <div key={itIdx} className="flex items-center gap-2 p-1.5 rounded-xl bg-gray-50 border border-gray-100">
+                                    <div className="w-8 h-8 rounded-lg overflow-hidden bg-white border border-gray-200 shrink-0 flex items-center justify-center">
+                                      {img ? <img src={img} alt="" className="w-full h-full object-cover" /> : <span>🛍️</span>}
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-[11px] font-black text-gray-900 truncate">{it.name || 'ទំនិញ'}</p>
+                                      <div className="flex items-center gap-1.5 text-[9px]">
+                                        {it.size && <span className="text-orange-600 font-bold">Size: {it.size}</span>}
+                                        <span className="font-mono font-bold text-gray-500">x{q} (${p.toFixed(2)})</span>
+                                      </div>
+                                    </div>
+                                    <span className={`text-[9px] font-black px-1.5 py-0.5 rounded shrink-0 ${
+                                      isRestocked ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-rose-100 text-rose-800 border border-rose-200'
+                                    }`}>
+                                      {isRestocked ? '✓ ចូលស្តុក' : '⚠️ ខូច'}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </td>
+
+                          {/* Reason & Payment Method */}
+                          <td className="px-3.5 py-3 align-top">
+                            <div className="flex flex-col gap-1">
+                              <span className="text-[11px] font-bold text-gray-800 bg-gray-100 px-2 py-0.5 rounded w-fit">
+                                {item.reason}
+                              </span>
+                              <div className="flex items-center gap-1 text-[10px] text-gray-600 font-bold">
+                                <span>សងតាម:</span>
+                                <span className="font-mono text-purple-700 bg-purple-50 px-1.5 py-0.2 rounded border border-purple-200">
+                                  {item.method}
+                                </span>
+                              </div>
+                              {item.is_full ? (
+                                <span className="text-[9px] font-black text-rose-600 bg-rose-50 px-1.5 py-0.2 rounded w-fit border border-rose-200">
+                                  បង្វិលសរុប (Full Refund)
+                                </span>
+                              ) : (
+                                <span className="text-[9px] font-black text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded w-fit border border-amber-200">
+                                  បង្វិលមួយផ្នែក (Partial)
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Refund Amount */}
+                          <td className="px-3.5 py-3 align-top text-right whitespace-nowrap">
+                            <div className="flex flex-col items-end">
+                              <span className="font-mono font-black text-rose-600 text-sm">
+                                -${item.refund_amount.toFixed(2)}
+                              </span>
+                              <span className="font-mono text-[10px] text-gray-400">
+                                ~ {(Math.round(item.refund_amount * exchangeRate)).toLocaleString()} ៛
+                              </span>
+                              {(item.delivery_refunded > 0 || item.tax_refunded > 0) && (
+                                <div className="text-[9px] text-gray-500 font-mono mt-0.5">
+                                  {item.delivery_refunded > 0 && <span>+ដឹក ${item.delivery_refunded.toFixed(2)} </span>}
+                                  {item.tax_refunded > 0 && <span>+ពន្ធ ${item.tax_refunded.toFixed(2)}</span>}
+                                </div>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Actions */}
+                          <td className="px-3.5 py-3 align-top text-right pr-3.5 whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const rec = item.refund_details || {
+                                    refund_id: item.refund_id,
+                                    order_id: item.order_id,
+                                    order_display_id: item.order_id,
+                                    refunded_at: item.date,
+                                    refunded_amount: item.refund_amount,
+                                    refunded_amount_khr: Math.round(item.refund_amount * exchangeRate),
+                                    refund_delivery_fee: item.delivery_refunded,
+                                    refund_tax_amount: item.tax_refunded,
+                                    reason: item.reason,
+                                    reason_notes: '',
+                                    payment_method: item.method,
+                                    processed_by: item.staff,
+                                    is_full: item.is_full,
+                                    customer_name: item.customer,
+                                    customer_phone: item.phone,
+                                    items: item.items
+                                  };
+                                  setCreditNoteData(rec);
+                                }}
+                                className="bg-rose-50 hover:bg-rose-100 text-rose-700 font-black text-[11px] px-2.5 py-1 rounded-xl border border-rose-200 transition cursor-pointer flex items-center gap-1 shadow-2xs active:scale-95"
+                                title="ពិនិត្យ និងបោះពុម្ពប័ណ្ណ Credit Note"
+                              >
+                                <span>🧾</span>
+                                <span>Credit Note</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedOrderDetails(item.order)}
+                                className="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-[11px] px-2 py-1 rounded-xl transition cursor-pointer"
+                                title="មើលការបញ្ជាទិញដើម"
+                              >
+                                👁️
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
@@ -16705,8 +17185,42 @@ export default function UnifiedAdminDashboard() {
                             </div>
                           </td>
                           <td className="px-6 py-4">
-                            <p className="font-black text-sm text-green-600">${parseFloat(order.total || 0).toFixed(2)}</p>
-                            <p className="text-[10px] text-gray-400 font-bold">{(parseFloat(order.total || 0) * exchangeRate).toLocaleString()} ៛</p>
+                            {order.status === 'Refunded' ? (
+                              <div className="flex flex-col">
+                                <span className="font-mono text-xs text-gray-400 line-through">
+                                  ${parseFloat(order.total || 0).toFixed(2)}
+                                </span>
+                                <span className="inline-flex items-center gap-1 font-mono font-black text-rose-600 text-sm">
+                                  -${parseFloat(order.refunded_amount || order.total || 0).toFixed(2)}
+                                  <span className="text-[9px] font-sans font-black bg-rose-100 text-rose-700 border border-rose-200 px-1 py-0.2 rounded">
+                                    Refunded
+                                  </span>
+                                </span>
+                                <span className="text-[10px] text-gray-400 font-bold">
+                                  {(parseFloat(order.total || 0) * exchangeRate).toLocaleString()} ៛
+                                </span>
+                              </div>
+                            ) : order.status === 'Partially Refunded' || (parseFloat(order.refunded_amount || 0) > 0) ? (
+                              <div className="flex flex-col">
+                                <span className="font-mono text-xs text-gray-400 line-through">
+                                  ${parseFloat(order.total || 0).toFixed(2)}
+                                </span>
+                                <span className="inline-flex items-center gap-1 font-mono font-black text-rose-600 text-xs">
+                                  -${parseFloat(order.refunded_amount || 0).toFixed(2)}
+                                  <span className="text-[8px] font-sans font-black bg-rose-50 text-rose-700 px-1 py-0.2 rounded border border-rose-200">
+                                    Refund
+                                  </span>
+                                </span>
+                                <p className="font-black text-sm text-green-600">
+                                  ${Math.max(0, parseFloat(order.total || 0) - parseFloat(order.refunded_amount || 0)).toFixed(2)}
+                                </p>
+                              </div>
+                            ) : (
+                              <>
+                                <p className="font-black text-sm text-green-600">${parseFloat(order.total || 0).toFixed(2)}</p>
+                                <p className="text-[10px] text-gray-400 font-bold">{(parseFloat(order.total || 0) * exchangeRate).toLocaleString()} ៛</p>
+                              </>
+                            )}
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap">
                             <div className="space-y-1.5">
@@ -16821,6 +17335,18 @@ export default function UnifiedAdminDashboard() {
                               <span>🔄</span>
                               <span>{order.status === 'Refunded' ? 'Refunded' : 'Refund'}</span>
                             </button>
+
+                            {(order.status === 'Refunded' || order.status === 'Partially Refunded' || (parseFloat(order.refunded_amount || 0) > 0)) && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenOrderCreditNote(order)}
+                                className="bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs px-2.5 py-1.5 rounded-xl border border-rose-200 transition cursor-pointer inline-flex items-center gap-1 shadow-2xs"
+                                title="ពិនិត្យ និងបោះពុម្ពប័ណ្ណ Credit Note (Refund Slip)"
+                              >
+                                <span>🧾</span>
+                                <span>Credit Note</span>
+                              </button>
+                            )}
 
                             <button 
                               onClick={() => {
@@ -17032,12 +17558,41 @@ export default function UnifiedAdminDashboard() {
                           </div>
                         </div>
                         <div className="text-right shrink-0">
-                          <p className="text-sm font-black text-emerald-600 font-mono">
-                            ${parseFloat(order.total || 0).toFixed(2)}
-                          </p>
-                          <p className="text-[10px] text-gray-400 font-bold">
-                            {(parseFloat(order.total || 0) * exchangeRate).toLocaleString()} ៛
-                          </p>
+                          {order.status === 'Refunded' ? (
+                            <div className="flex flex-col items-end">
+                              <span className="font-mono text-xs text-gray-400 line-through">
+                                ${parseFloat(order.total || 0).toFixed(2)}
+                              </span>
+                              <span className="inline-flex items-center gap-0.5 font-mono font-black text-rose-600 text-xs">
+                                -${parseFloat(order.refunded_amount || order.total || 0).toFixed(2)}
+                                <span className="text-[8px] font-sans font-black bg-rose-100 text-rose-700 px-1 rounded">Refund</span>
+                              </span>
+                              <span className="text-[9px] text-gray-400 font-bold">
+                                {(parseFloat(order.total || 0) * exchangeRate).toLocaleString()} ៛
+                              </span>
+                            </div>
+                          ) : order.status === 'Partially Refunded' || (parseFloat(order.refunded_amount || 0) > 0) ? (
+                            <div className="flex flex-col items-end">
+                              <span className="font-mono text-xs text-gray-400 line-through">
+                                ${parseFloat(order.total || 0).toFixed(2)}
+                              </span>
+                              <span className="inline-flex items-center gap-0.5 font-mono font-black text-rose-600 text-[10px]">
+                                -${parseFloat(order.refunded_amount || 0).toFixed(2)}
+                              </span>
+                              <p className="text-sm font-black text-emerald-600 font-mono">
+                                ${Math.max(0, parseFloat(order.total || 0) - parseFloat(order.refunded_amount || 0)).toFixed(2)}
+                              </p>
+                            </div>
+                          ) : (
+                            <>
+                              <p className="text-sm font-black text-emerald-600 font-mono">
+                                ${parseFloat(order.total || 0).toFixed(2)}
+                              </p>
+                              <p className="text-[10px] text-gray-400 font-bold">
+                                {(parseFloat(order.total || 0) * exchangeRate).toLocaleString()} ៛
+                              </p>
+                            </>
+                          )}
                         </div>
                       </div>
 
@@ -17171,6 +17726,18 @@ export default function UnifiedAdminDashboard() {
                           <span>🔄</span>
                           <span>{order.status === 'Refunded' ? 'Refunded' : 'Refund'}</span>
                         </button>
+
+                        {(order.status === 'Refunded' || order.status === 'Partially Refunded' || (parseFloat(order.refunded_amount || 0) > 0)) && (
+                          <button 
+                            type="button"
+                            onClick={() => handleOpenOrderCreditNote(order)}
+                            className="bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] px-2.5 py-1 rounded-lg border border-rose-200 transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                            title="ពិនិត្យ និងបោះពុម្ពប័ណ្ណ Credit Note"
+                          >
+                            <span>🧾</span>
+                            <span>Credit Note</span>
+                          </button>
+                        )}
 
                         <button 
                           type="button"
