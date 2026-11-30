@@ -13410,29 +13410,45 @@ export default function UnifiedAdminDashboard() {
       return matchChannel && matchSearch;
     });
 
-    // ⭐️ Helper គណនាថ្លៃដើម (Cost of Goods Sold) នៃ Order មួយ ⭐️
+    // ⭐️ Helper គណនាថ្លៃដើម (Cost of Goods Sold) នៃ Order មួយ (ដកថ្លៃដើមទំនិញដែលបាន return ចូលស្តុកវិញ) ⭐️
     const getOrderCost = (order) => {
-      const items = Array.isArray(order.items) ? order.items : [];
-      return items.reduce((sum, it) => {
-        const prod = currentStoreProducts.find(p => p.id === it.id);
+      const items = Array.isArray(order.items) ? order.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && (it.name || it.title)) : [];
+      let baseCost = items.reduce((sum, it) => {
+        const prod = currentStoreProducts.find(p => String(p.id) === String(it.id));
         const costPerUnit = prod && prod.cost_price ? parseFloat(prod.cost_price) : 0;
         return sum + (costPerUnit * (it.qty || 1));
       }, 0);
+
+      // ប្រសិនបើមានមុខទំនិញ Return ចូលស្តុកវិញ ត្រូវកាត់បន្ថយថ្លៃដើម
+      if (order.refund_details && Array.isArray(order.refund_details.items)) {
+        const returnedCost = order.refund_details.items.reduce((rSum, rit) => {
+          if (rit.restocked !== false) {
+            const prod = currentStoreProducts.find(p => String(p.id) === String(rit.id));
+            const costPerUnit = prod && prod.cost_price ? parseFloat(prod.cost_price) : 0;
+            return rSum + (costPerUnit * (rit.qty || 1));
+          }
+          return rSum;
+        }, 0);
+        baseCost = Math.max(0, baseCost - returnedCost);
+      }
+      return baseCost;
     };
 
     // ⭐️ Helper គណនាម៉ែត្រិកហិរញ្ញវត្ថុពេញលេញ (Revenue, Cost, Profit, Margin) តាមកាលបរិច្ឆេទ ⭐️
     const computeMetrics = (ordersList) => {
       const completed = ordersList.filter(o => o.status !== 'Cancelled');
-      const rev = completed.reduce((sum, o) => sum + (parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0), 0);
+      const grossRev = completed.reduce((sum, o) => sum + (parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0), 0);
+      const refundedAmt = completed.reduce((sum, o) => sum + (parseFloat(o.refunded_amount || o.refund_details?.refunded_amount || 0)), 0);
+      const rev = Math.max(0, grossRev - refundedAmt);
       const cost = completed.reduce((sum, o) => sum + getOrderCost(o), 0);
       const profit = Math.max(0, rev - cost);
       const margin = rev > 0 ? ((profit / rev) * 100) : 0;
       const count = completed.length;
       const itemsCount = completed.reduce((sum, o) => {
-        const items = Array.isArray(o.items) ? o.items : [];
+        const items = Array.isArray(o.items) ? o.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && (it.name || it.title)) : [];
         return sum + items.reduce((s, it) => s + (it.qty || 1), 0);
       }, 0);
-      return { rev, cost, profit, margin, count, itemsCount };
+      return { rev, grossRev, refundedAmt, cost, profit, margin, count, itemsCount };
     };
 
     // ៣. គណនាប្រាក់ចំណេញសុទ្ធតាមពេលវេលា (Today, 7 Days, Month, All-Time)
@@ -13449,7 +13465,9 @@ export default function UnifiedAdminDashboard() {
 
     // ៤. គណនាស្ថិតិសម្រាប់កាលវិភាគដែលបានជ្រើសរើស (Selected Period)
     const completedOrders = finalFilteredOrders.filter(o => o.status !== 'Cancelled');
-    const totalRevenue = completedOrders.reduce((sum, o) => sum + (parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0), 0);
+    const grossRevenue = completedOrders.reduce((sum, o) => sum + (parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0), 0);
+    const totalRefunds = completedOrders.reduce((sum, o) => sum + (parseFloat(o.refunded_amount || o.refund_details?.refunded_amount || 0)), 0);
+    const totalRevenue = Math.max(0, grossRevenue - totalRefunds);
     const totalCost = completedOrders.reduce((sum, o) => sum + getOrderCost(o), 0);
     const grossProfit = Math.max(0, totalRevenue - totalCost);
     const profitMargin = totalRevenue > 0 ? ((grossProfit / totalRevenue) * 100) : 0;
@@ -13483,16 +13501,24 @@ export default function UnifiedAdminDashboard() {
 
     // ចំនួនទំនិញលក់បានសរុប (Total Items Sold)
     const totalItemsSold = completedOrders.reduce((sum, o) => {
-      const items = Array.isArray(o.items) ? o.items : [];
+      const items = Array.isArray(o.items) ? o.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && (it.name || it.title)) : [];
       return sum + items.reduce((s, it) => s + (it.qty || 1), 0);
     }, 0);
 
-    // បែងចែកចំណូលតាម Channel
+    // បែងចែកចំណូលតាម Channel (ដក Refund តាម channel នីមួយៗ)
     const posOrders = completedOrders.filter(o => (o.order_type || 'POS').toUpperCase() === 'POS');
-    const posRevenue = posOrders.reduce((sum, o) => sum + (parseFloat(o.total) || 0), 0);
+    const posRevenue = posOrders.reduce((sum, o) => {
+      const tot = parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0;
+      const ref = parseFloat(o.refunded_amount || o.refund_details?.refunded_amount || 0);
+      return sum + Math.max(0, tot - ref);
+    }, 0);
 
     const onlineOrders = completedOrders.filter(o => (o.order_type || 'POS').toUpperCase() === 'ONLINE');
-    const onlineRevenue = onlineOrders.reduce((sum, o) => sum + (parseFloat(o.total) || 0), 0);
+    const onlineRevenue = onlineOrders.reduce((sum, o) => {
+      const tot = parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0;
+      const ref = parseFloat(o.refunded_amount || o.refund_details?.refunded_amount || 0);
+      return sum + Math.max(0, tot - ref);
+    }, 0);
 
     // ៤. គណនាផលិតផលលក់ដាច់ & ចំណេញបំផុត (Top Selling & Profitable Products)
     const productSalesMap = {};
@@ -14087,18 +14113,21 @@ export default function UnifiedAdminDashboard() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 pt-1">
-            {/* Step 1: Gross Sales */}
+            {/* Step 1: Net Sales Revenue */}
             <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-1.5 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-black text-gray-600 uppercase">១. ចំណូលដុល (Revenue)</span>
+                  <span className="text-[11px] font-black text-gray-600 uppercase">១. ចំណូលលក់សុទ្ធ (Revenue)</span>
                   <span className="text-sm">💵</span>
                 </div>
                 <p className="text-xl font-black text-gray-900 mt-1">${totalRevenue.toFixed(2)}</p>
               </div>
               <div className="text-[10px] text-gray-500 space-y-0.5 pt-1.5 border-t border-gray-200">
-                <div className="flex justify-between"><span>POS មុខហាង:</span> <b>${posRevenue.toFixed(2)}</b></div>
-                <div className="flex justify-between"><span>Online Web:</span> <b>${onlineRevenue.toFixed(2)}</b></div>
+                <div className="flex justify-between"><span>ចំណូលដុល:</span> <b>${grossRevenue.toFixed(2)}</b></div>
+                {totalRefunds > 0 && (
+                  <div className="flex justify-between text-rose-600 font-bold"><span>ដក Refund:</span> <span>-${totalRefunds.toFixed(2)}</span></div>
+                )}
+                <div className="flex justify-between text-[9.5px]"><span>POS / Online:</span> <b>${posRevenue.toFixed(2)} / ${onlineRevenue.toFixed(2)}</b></div>
               </div>
             </div>
 
@@ -18037,17 +18066,32 @@ export default function UnifiedAdminDashboard() {
       return true; // 'all'
     });
 
-    // Helper គណនាថ្លៃដើមទំនិញ
+    // Helper គណនាថ្លៃដើមទំនិញ (ដកថ្លៃដើមទំនិញដែលបាន return ចូលស្តុកវិញ)
     const getOrderCost = (order) => {
-      const items = Array.isArray(order.items) ? order.items : [];
-      return items.reduce((sum, it) => {
-        const prod = currentStoreProducts.find(p => p.id === it.id);
+      const items = Array.isArray(order.items) ? order.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && (it.name || it.title)) : [];
+      let baseCost = items.reduce((sum, it) => {
+        const prod = currentStoreProducts.find(p => String(p.id) === String(it.id));
         const costPerUnit = prod && prod.cost_price ? parseFloat(prod.cost_price) : 0;
         return sum + (costPerUnit * (it.qty || 1));
       }, 0);
+
+      if (order.refund_details && Array.isArray(order.refund_details.items)) {
+        const returnedCost = order.refund_details.items.reduce((rSum, rit) => {
+          if (rit.restocked !== false) {
+            const prod = currentStoreProducts.find(p => String(p.id) === String(rit.id));
+            const costPerUnit = prod && prod.cost_price ? parseFloat(prod.cost_price) : 0;
+            return rSum + (costPerUnit * (rit.qty || 1));
+          }
+          return rSum;
+        }, 0);
+        baseCost = Math.max(0, baseCost - returnedCost);
+      }
+      return baseCost;
     };
 
-    const periodRevenue = periodOrders.reduce((sum, o) => sum + (parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0), 0);
+    const periodGrossRevenue = periodOrders.reduce((sum, o) => sum + (parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0), 0);
+    const periodRefunds = periodOrders.reduce((sum, o) => sum + (parseFloat(o.refunded_amount || o.refund_details?.refunded_amount || 0)), 0);
+    const periodRevenue = Math.max(0, periodGrossRevenue - periodRefunds);
     const periodTaxCollected = periodOrders.reduce((sum, o) => sum + getOrderTax(o), 0);
     const periodNetSalesExclTax = Math.max(0, periodRevenue - periodTaxCollected);
     const periodCOGS = periodOrders.reduce((sum, o) => sum + getOrderCost(o), 0);
@@ -18434,7 +18478,7 @@ export default function UnifiedAdminDashboard() {
           <div className="bg-white rounded-3xl p-4 border border-gray-100 shadow-xs flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between text-gray-400 text-xs font-bold mb-1">
-                <span>ចំណូលសរុប (Revenue)</span>
+                <span>ចំណូលលក់សុទ្ធ (Revenue)</span>
                 <span className="text-base">💰</span>
               </div>
               <div className="text-xl font-black text-gray-900 mt-1">
@@ -18444,9 +18488,17 @@ export default function UnifiedAdminDashboard() {
                 {(periodRevenue * exchangeRate).toLocaleString()} ៛
               </div>
             </div>
-            <div className="mt-3 pt-2 border-t border-gray-100 text-[10px] text-gray-500 font-bold flex justify-between">
-              <span>វិក្កយបត្រលក់:</span>
-              <span className="text-gray-800">{periodOrders.length} Orders</span>
+            <div className="mt-3 pt-2 border-t border-gray-100 text-[10px] text-gray-500 font-bold flex flex-col gap-0.5">
+              <div className="flex justify-between">
+                <span>វិក្កយបត្រលក់:</span>
+                <span className="text-gray-800">{periodOrders.length} Orders</span>
+              </div>
+              {periodRefunds > 0 && (
+                <div className="flex justify-between text-rose-600 font-bold">
+                  <span>ដក Refund:</span>
+                  <span>-${periodRefunds.toFixed(2)}</span>
+                </div>
+              )}
             </div>
           </div>
 

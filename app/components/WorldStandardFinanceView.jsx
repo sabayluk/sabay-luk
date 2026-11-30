@@ -259,17 +259,36 @@ export default function WorldStandardFinanceView({
     // Total Discounts & Coupons
     const totalDiscounts = filteredOrders.reduce((sum, o) => sum + (Number(o.discount) || 0), 0);
 
-    // Net Revenue (ចំណូលលក់សុទ្ធពិតប្រាកដ)
-    const netRevenue = Math.max(0, grossSales - totalDiscounts);
+    // Total Refunds & Returns (ការបង្វិលសងប្រាក់ & ទំនិញត្រឡប់)
+    const totalRefunds = filteredOrders.reduce((sum, o) => {
+      return sum + (Number(o.refunded_amount || o.refund_details?.refunded_amount || 0));
+    }, 0);
 
-    // Cost of Goods Sold (COGS - ថ្លៃដើមទំនិញដែលបានលក់ចេញ)
+    // Net Revenue (ចំណូលលក់សុទ្ធពិតប្រាកដបន្ទាប់ពីដក Discounts & Refunds)
+    const netRevenue = Math.max(0, grossSales - totalDiscounts - totalRefunds);
+
+    // Cost of Goods Sold (COGS - ថ្លៃដើមទំនិញដែលបានលក់ចេញ ដកថ្លៃដើមទំនិញដែលបានចូលស្តុកវិញ)
     const totalCOGS = filteredOrders.reduce((sum, o) => {
-      const items = Array.isArray(o.items) ? o.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && (it.name || it.title)) : [];
-      const orderCost = items.reduce((iSum, it) => {
+      const items = Array.isArray(o.items) ? o.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && (it.name || it.title)) : [];
+      let orderCost = items.reduce((iSum, it) => {
         const prod = products.find(p => String(p.id) === String(it.id));
         const costPerUnit = prod && prod.cost_price ? parseFloat(prod.cost_price) : 0;
         return iSum + (costPerUnit * (Number(it.qty) || 1));
       }, 0);
+
+      // បើមានទំនិញត្រឡប់ចូលស្តុកវិញ (Restocked Returns) ត្រូវកាត់បន្ថយថ្លៃដើមទំនិញលក់ចេញ
+      if (o.refund_details && Array.isArray(o.refund_details.items)) {
+        const returnedCost = o.refund_details.items.reduce((rSum, rit) => {
+          if (rit.restocked !== false) {
+            const prod = products.find(p => String(p.id) === String(rit.id));
+            const costPerUnit = prod && prod.cost_price ? parseFloat(prod.cost_price) : 0;
+            return rSum + (costPerUnit * (Number(rit.qty) || 1));
+          }
+          return rSum;
+        }, 0);
+        orderCost = Math.max(0, orderCost - returnedCost);
+      }
+
       return sum + orderCost;
     }, 0);
 
@@ -332,16 +351,28 @@ export default function WorldStandardFinanceView({
     // ⭐️ Real Cash & Bank collections from actual orders for this store ⭐️
     const orderCashCollected = filteredOrders.reduce((sum, o) => {
       const pm = (o.payment_method || '').toLowerCase();
-      if (pm.includes('cash') || pm.includes('drawer') || pm.includes('សាច់ប្រាក់')) {
-        return sum + Number(o.total_amount || o.total || 0);
+      const isCash = pm.includes('cash') || pm.includes('drawer') || pm.includes('សាច់ប្រាក់');
+      if (isCash) {
+        let amt = Number(o.total_amount || o.total || 0);
+        const refMethod = (o.refund_details?.payment_method || '').toLowerCase();
+        if (refMethod.includes('cash') || refMethod.includes('សាច់ប្រាក់')) {
+          amt = Math.max(0, amt - Number(o.refunded_amount || o.refund_details?.refunded_amount || 0));
+        }
+        return sum + amt;
       }
       return sum;
     }, 0);
 
     const orderBankCollected = filteredOrders.reduce((sum, o) => {
       const pm = (o.payment_method || '').toLowerCase();
-      if (!pm.includes('cash') && !pm.includes('drawer') && !pm.includes('សាច់ប្រាក់')) {
-        return sum + Number(o.total_amount || o.total || 0);
+      const isBank = !pm.includes('cash') && !pm.includes('drawer') && !pm.includes('សាច់ប្រាក់');
+      if (isBank) {
+        let amt = Number(o.total_amount || o.total || 0);
+        const refMethod = (o.refund_details?.payment_method || '').toLowerCase();
+        if (refMethod.includes('bank') || refMethod.includes('aba') || refMethod.includes('qr')) {
+          amt = Math.max(0, amt - Number(o.refunded_amount || o.refund_details?.refunded_amount || 0));
+        }
+        return sum + amt;
       }
       return sum;
     }, 0);
@@ -377,6 +408,7 @@ export default function WorldStandardFinanceView({
     return {
       grossSales,
       totalDiscounts,
+      totalRefunds,
       netRevenue,
       totalCOGS,
       grossProfit,
@@ -459,6 +491,12 @@ export default function WorldStandardFinanceView({
               <td style="padding: 6px 10px; padding-left: 25px;">ដក៖ ការបញ្ចុះតម្លៃ & ប័ណ្ណ Promotion (Discounts)</td>
               <td style="padding: 6px 10px; text-align: right; font-family: monospace; color: #dc2626;">-${formatMoney(metrics.totalDiscounts)}</td>
               <td style="padding: 6px 10px; text-align: right; font-family: monospace;">${metrics.grossSales > 0 ? ((metrics.totalDiscounts / metrics.grossSales) * 100).toFixed(1) : 0}%</td>
+            </tr>
+            <tr style="color: #64748b;">
+              <td style="padding: 6px 10px; font-family: monospace;">4095</td>
+              <td style="padding: 6px 10px; padding-left: 25px;">ដក៖ ការបង្វិលសងប្រាក់ & ទំនិញត្រឡប់ (Sales Returns & Refunds)</td>
+              <td style="padding: 6px 10px; text-align: right; font-family: monospace; color: #dc2626;">-${formatMoney(metrics.totalRefunds)}</td>
+              <td style="padding: 6px 10px; text-align: right; font-family: monospace;">${metrics.grossSales > 0 ? ((metrics.totalRefunds / metrics.grossSales) * 100).toFixed(1) : 0}%</td>
             </tr>
             <tr style="background: #ecfdf5; font-weight: 900; border-top: 1px solid #10b981; border-bottom: 1px solid #10b981;">
               <td style="padding: 8px 10px; font-family: monospace; color: #047857;">4100</td>
@@ -727,6 +765,7 @@ export default function WorldStandardFinanceView({
     const pnlData = [
       { 'Standard IFRS Code': '4000', 'Financial Line Item': 'GROSS SALES REVENUE (ចំណូលដុល)', 'Amount ($)': metrics.grossSales.toFixed(2) },
       { 'Standard IFRS Code': '4090', 'Financial Line Item': 'Less: Sales Discounts & Coupons (ការបញ្ចុះតម្លៃ)', 'Amount ($)': (-metrics.totalDiscounts).toFixed(2) },
+      { 'Standard IFRS Code': '4095', 'Financial Line Item': 'Less: Sales Returns & Refunds (ការបង្វិលសងប្រាក់ & ទំនិញត្រឡប់)', 'Amount ($)': (-metrics.totalRefunds).toFixed(2) },
       { 'Standard IFRS Code': '4100', 'Financial Line Item': 'NET REVENUE (ចំណូលលក់សុទ្ធ)', 'Amount ($)': metrics.netRevenue.toFixed(2) },
       { 'Standard IFRS Code': '5000', 'Financial Line Item': 'COST OF GOODS SOLD - COGS (ថ្លៃដើមទំនិញលក់)', 'Amount ($)': (-metrics.totalCOGS).toFixed(2) },
       { 'Standard IFRS Code': '5900', 'Financial Line Item': 'GROSS PROFIT (ប្រាក់ចំណេញដុល)', 'Amount ($)': metrics.grossProfit.toFixed(2) },
@@ -1285,6 +1324,14 @@ export default function WorldStandardFinanceView({
                   <td className="py-2 text-right font-mono text-rose-600">-{formatMoney(metrics.totalDiscounts)}</td>
                   <td className="py-2 text-right font-mono text-slate-400">
                     {metrics.grossSales > 0 ? ((metrics.totalDiscounts / metrics.grossSales) * 100).toFixed(1) : 0}%
+                  </td>
+                </tr>
+                <tr className="text-slate-600">
+                  <td className="py-2 font-mono text-slate-400">4095</td>
+                  <td className="py-2 pl-6">ដក៖ ការបង្វិលសងប្រាក់ & ទំនិញត្រឡប់ (Sales Returns & Refunds)</td>
+                  <td className="py-2 text-right font-mono text-rose-600">-{formatMoney(metrics.totalRefunds)}</td>
+                  <td className="py-2 text-right font-mono text-slate-400">
+                    {metrics.grossSales > 0 ? ((metrics.totalRefunds / metrics.grossSales) * 100).toFixed(1) : 0}%
                   </td>
                 </tr>
                 <tr className="bg-emerald-50/50 font-black text-emerald-950 border-t-2 border-emerald-200">
