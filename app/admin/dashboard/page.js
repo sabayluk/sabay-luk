@@ -18714,11 +18714,13 @@ export default function UnifiedAdminDashboard() {
               <div className="flex flex-col sm:flex-row items-center gap-6 py-4">
                 {/* Donut Chart with center label */}
                 <div className="flex-shrink-0 flex flex-col items-center justify-center">
-                  <div className="relative w-40 h-40 flex items-center justify-center">
-                    <svg className="w-40 h-40 drop-shadow-xs" viewBox="0 0 150 150">
+                  <div className="relative w-48 h-48 sm:w-56 sm:h-56 flex items-center justify-center">
+                    <svg className="w-full h-full drop-shadow-md" viewBox="0 0 200 200">
+                      {/* Background track circle */}
+                      <circle cx="100" cy="100" r="70" fill="none" stroke="#f1f5f9" strokeWidth="36" />
                       {(() => {
                         let accumulated = 0;
-                        const circumference = 339.292;
+                        const circumference = 439.823;
                         return categoryTotals.map((cat, idx) => {
                           const strokeLength = Math.max(1, (cat.percent / 100) * circumference);
                           const strokeSpace = circumference - strokeLength;
@@ -18728,31 +18730,32 @@ export default function UnifiedAdminDashboard() {
                           return (
                             <circle
                               key={cat.id}
-                              cx="75"
-                              cy="75"
-                              r="54"
+                              cx="100"
+                              cy="100"
+                              r="70"
                               fill="transparent"
                               stroke={sliceColor}
-                              strokeWidth="19"
+                              strokeWidth="36"
                               strokeDasharray={`${strokeLength} ${strokeSpace}`}
                               strokeDashoffset={-currentOffset}
-                              transform="rotate(-90 75 75)"
+                              transform="rotate(-90 100 100)"
                               className="transition-all duration-700 ease-out hover:opacity-85 cursor-pointer"
                             />
                           );
                         });
                       })()}
-                      <circle cx="75" cy="75" r="42" fill="white" className="drop-shadow-2xs" />
-                      <text x="75" y="70" textAnchor="middle" className="font-mono font-black fill-gray-900" style={{ fontSize: '13px', fontWeight: '900' }}>
+                      {/* Inner clean cutout disc */}
+                      <circle cx="100" cy="100" r="50" fill="white" className="filter drop-shadow-xs" />
+                      <text x="100" y="95" textAnchor="middle" className="font-mono font-black fill-gray-900" style={{ fontSize: '18px', fontWeight: '900' }}>
                         ${periodTotalExpenses >= 1000 ? `${(periodTotalExpenses / 1000).toFixed(1)}k` : periodTotalExpenses.toFixed(0)}
                       </text>
-                      <text x="75" y="85" textAnchor="middle" className="font-bold fill-gray-400" style={{ fontSize: '9.5px' }}>
+                      <text x="100" y="115" textAnchor="middle" className="font-bold fill-gray-400" style={{ fontSize: '11px' }}>
                         {filteredByPeriodExpenses.length} ចំណាយ
                       </text>
                     </svg>
                   </div>
-                  <span className="text-[10px] text-gray-400 font-bold mt-1">
-                    Donut Chart
+                  <span className="text-[10px] text-gray-500 font-bold mt-2 bg-gray-50 border border-gray-100 px-2.5 py-0.5 rounded-full shadow-2xs">
+                    🍩 សមាមាត្រចំណាយសរុប
                   </span>
                 </div>
 
