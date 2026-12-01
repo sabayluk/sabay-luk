@@ -14757,43 +14757,132 @@ export default function UnifiedAdminDashboard() {
             </div>
           </div>
 
-          {/* ⭐️ OpEx Breakdown & Financial Health Bar inside P&L ⭐️ */}
-          <div className="pt-4 border-t border-gray-100 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            <div className="lg:col-span-7 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black text-gray-800 flex items-center gap-1.5">
-                  <span>🏷️</span> ការបែងចែកចំណាយប្រតិបត្តិការ (OpEx Breakdown)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('expenses')}
-                  className="text-[11px] font-black text-amber-700 hover:underline cursor-pointer"
-                >
-                  + កត់ត្រាចំណាយ →
-                </button>
+          {/* ⭐️ OpEx Breakdown (Modern Donut Chart + Legend matching Expense Distribution) & Financial Ratios inside P&L ⭐️ */}
+          <div className="pt-4 border-t border-gray-100 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-7 bg-white rounded-3xl p-4 sm:p-5 border border-gray-100 shadow-2xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-gray-100">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-sm font-bold shadow-2xs">
+                    🏷️
+                  </span>
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-black text-gray-900">
+                      ការបែងចែកចំណាយតាមប្រភេទ (OpEx Breakdown)
+                    </h4>
+                    <p className="text-[10px] text-gray-400 font-medium">សមាមាត្រចំណាយតាមប្រភេទនីមួយៗ</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-gray-500 font-bold bg-gray-50 border border-gray-100 px-2.5 py-1 rounded-xl">
+                    សរុប {opexByCategory.length} ប្រភេទ
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('expenses')}
+                    className="text-[11px] font-black text-amber-700 hover:underline cursor-pointer"
+                  >
+                    + កត់ត្រាចំណាយ →
+                  </button>
+                </div>
               </div>
+
               {opexByCategory.length === 0 ? (
-                <div className="p-4 rounded-2xl bg-gray-50 border border-dashed border-gray-200 text-xs text-gray-400 font-bold text-center">
+                <div className="p-6 rounded-2xl bg-gray-50 border border-dashed border-gray-200 text-xs text-gray-400 font-bold text-center">
                   មិនមានចំណាយប្រតិបត្តិការក្នុងកាលបរិច្ឆេទនេះទេ។
                 </div>
-              ) : (
-                <div className="space-y-2">
-                  {opexByCategory.map(cat => (
-                    <div key={cat.id} className="bg-gray-50/80 p-2.5 rounded-xl border border-gray-100 space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-gray-800">{cat.label} <span className="text-[10px] text-gray-400">({cat.count} លើក)</span></span>
-                        <div className="flex items-center gap-2 font-mono">
-                          <span className="text-[10px] font-black text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">{cat.percentOfOpex.toFixed(0)}%</span>
-                          <span className="font-black text-gray-900">-${cat.amount.toFixed(2)}</span>
-                        </div>
+              ) : (() => {
+                const PNL_DONUT_COLORS = [
+                  '#f59e0b', '#10b981', '#3b82f6', '#ec4899', '#6366f1',
+                  '#06b6d4', '#f97316', '#14b8a6', '#8b5cf6', '#ef4444',
+                  '#84cc16', '#eab308', '#64748b', '#d946ef',
+                ];
+                return (
+                  <div className="flex flex-col sm:flex-row items-center gap-5 py-2">
+                    {/* Modern Thick SVG Donut Chart */}
+                    <div className="flex-shrink-0 flex flex-col items-center justify-center">
+                      <div className="relative w-44 h-44 sm:w-48 sm:h-48 flex items-center justify-center">
+                        <svg className="w-full h-full drop-shadow-md" viewBox="0 0 200 200">
+                          <circle cx="100" cy="100" r="70" fill="none" stroke="#f1f5f9" strokeWidth="36" />
+                          {(() => {
+                            let accumulated = 0;
+                            const circumference = 439.823;
+                            return opexByCategory.map((cat, idx) => {
+                              const strokeLength = Math.max(1, (cat.percentOfOpex / 100) * circumference);
+                              const strokeSpace = circumference - strokeLength;
+                              const currentOffset = accumulated;
+                              accumulated += strokeLength;
+                              const sliceColor = PNL_DONUT_COLORS[idx % PNL_DONUT_COLORS.length];
+                              return (
+                                <circle
+                                  key={cat.id}
+                                  cx="100"
+                                  cy="100"
+                                  r="70"
+                                  fill="transparent"
+                                  stroke={sliceColor}
+                                  strokeWidth="36"
+                                  strokeDasharray={`${strokeLength} ${strokeSpace}`}
+                                  strokeDashoffset={-currentOffset}
+                                  transform="rotate(-90 100 100)"
+                                  className="transition-all duration-700 ease-out hover:opacity-85 cursor-pointer"
+                                  onClick={() => {
+                                    setExpenseFilterCategory(cat.id);
+                                    setActiveTab('expenses');
+                                  }}
+                                />
+                              );
+                            });
+                          })()}
+                          <circle cx="100" cy="100" r="50" fill="white" className="filter drop-shadow-xs" />
+                          <text x="100" y="95" textAnchor="middle" className="font-mono font-black fill-gray-900" style={{ fontSize: '18px', fontWeight: '900' }}>
+                            ${totalOperatingExpenses >= 1000 ? `${(totalOperatingExpenses / 1000).toFixed(1)}k` : totalOperatingExpenses.toFixed(0)}
+                          </text>
+                          <text x="100" y="115" textAnchor="middle" className="font-bold fill-gray-400" style={{ fontSize: '11px' }}>
+                            {filteredExpensesInPeriod.length} ចំណាយ
+                          </text>
+                        </svg>
                       </div>
-                      <div className="w-full h-1.5 bg-gray-200 rounded-full overflow-hidden">
-                        <div className="h-full bg-amber-500 rounded-full transition-all duration-500" style={{ width: `${Math.max(4, cat.percentOfOpex)}%` }} />
-                      </div>
+                      <span className="text-[10px] text-gray-500 font-bold mt-1.5 bg-gray-50 border border-gray-100 px-2.5 py-0.5 rounded-full shadow-2xs">
+                        🍩 សមាមាត្រចំណាយសរុប
+                      </span>
                     </div>
-                  ))}
-                </div>
-              )}
+
+                    {/* Interactive Scrollable Pill Legend List */}
+                    <div className="flex-1 w-full space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                      {opexByCategory.map((cat, idx) => {
+                        const sliceColor = PNL_DONUT_COLORS[idx % PNL_DONUT_COLORS.length];
+                        return (
+                          <div
+                            key={cat.id}
+                            onClick={() => {
+                              setExpenseFilterCategory(cat.id);
+                              setActiveTab('expenses');
+                            }}
+                            title={`ចុចដើម្បីមើលបញ្ជី ${cat.label}`}
+                            className="flex items-center justify-between text-xs py-1.5 px-3 rounded-xl bg-gray-50/70 hover:bg-emerald-50/50 border border-gray-100/80 transition cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="w-2.5 h-2.5 rounded-full flex-shrink-0 shadow-2xs" style={{ backgroundColor: sliceColor }} />
+                              <span className="font-bold text-gray-800 truncate text-[11px]">
+                                {cat.label.split('(')[0].trim()}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 flex-shrink-0 font-mono">
+                              <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-100 px-1.5 py-0.5 rounded-md">
+                                {cat.percentOfOpex.toFixed(0)}%
+                              </span>
+                              <span className="font-black text-gray-900 text-xs">${cat.amount.toFixed(2)}</span>
+                              <span className="text-[10px] text-gray-500 bg-white border border-gray-200 px-1.5 py-0.5 rounded-md">
+                                {cat.count}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="lg:col-span-5 bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
