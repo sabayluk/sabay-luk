@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import * as XLSX from 'xlsx';
 
 export default function WorldStandardFinanceView({
   realOrders = [],
@@ -896,107 +895,408 @@ export default function WorldStandardFinanceView({
     printWin.document.close();
   };
 
-  // Export Financial Statements to Multi-Sheet Excel (6 Synchronized IFRS Sheets)
-  const handleExportFullFinancialAudit = () => {
-    const wb = XLSX.utils.book_new();
+  // Export Financial Statements to Multi-Sheet Excel (6 Print-Quality Styled IFRS Sheets via ExcelJS)
+  const handleExportFullFinancialAudit = async () => {
+    try {
+      const ExcelJSModule = await import('exceljs');
+      const ExcelJS = ExcelJSModule.default || ExcelJSModule;
+      const wb = new ExcelJS.Workbook();
+      wb.creator = 'Sabay Luk IFRS & Financial Suite';
+      wb.created = new Date();
 
-    // 1. P&L Sheet
-    const pnlData = [
-      { 'Standard IFRS Code': '4000', 'Financial Line Item': 'GROSS SALES REVENUE (ចំណូលដុល)', 'Amount ($)': metrics.grossSales.toFixed(2) },
-      { 'Standard IFRS Code': '4090', 'Financial Line Item': 'Less: Sales Discounts & Coupons (ការបញ្ចុះតម្លៃ)', 'Amount ($)': (-metrics.totalDiscounts).toFixed(2) },
-      { 'Standard IFRS Code': '4095', 'Financial Line Item': 'Less: Sales Returns & Refunds (ការបង្វិលសងប្រាក់ & ទំនិញត្រឡប់)', 'Amount ($)': (-metrics.totalRefunds).toFixed(2) },
-      { 'Standard IFRS Code': '2200', 'Financial Line Item': 'Less: Output VAT / Sales Tax Payable (ពន្ធអាករត្រូវបង់)', 'Amount ($)': (-metrics.totalTax).toFixed(2) },
-      { 'Standard IFRS Code': '4100', 'Financial Line Item': 'NET REVENUE EXCL. TAX (ចំណូលលក់សុទ្ធមិនរាប់ពន្ធ)', 'Amount ($)': metrics.netRevenue.toFixed(2) },
-      { 'Standard IFRS Code': '5000', 'Financial Line Item': 'COST OF GOODS SOLD - COGS (ថ្លៃដើមទំនិញលក់)', 'Amount ($)': (-metrics.totalCOGS).toFixed(2) },
-      { 'Standard IFRS Code': '5900', 'Financial Line Item': 'GROSS PROFIT (ប្រាក់ចំណេញដុល)', 'Amount ($)': metrics.grossProfit.toFixed(2) },
-      { 'Standard IFRS Code': '6100', 'Financial Line Item': 'Rent Expense (ថ្លៃជួលទីតាំង)', 'Amount ($)': (-metrics.opexBreakdown.rent).toFixed(2) },
-      { 'Standard IFRS Code': '6200', 'Financial Line Item': 'Salaries & Staff Wages (ប្រាក់ខែបុគ្គលិក)', 'Amount ($)': (-metrics.opexBreakdown.salaries).toFixed(2) },
-      { 'Standard IFRS Code': '6300', 'Financial Line Item': 'Marketing & Advertising (ទីផ្សារ)', 'Amount ($)': (-metrics.opexBreakdown.marketing).toFixed(2) },
-      { 'Standard IFRS Code': '6400', 'Financial Line Item': 'Utilities (Electricity/Water/Net) (ទឹក ភ្លើង)', 'Amount ($)': (-metrics.opexBreakdown.utilities).toFixed(2) },
-      { 'Standard IFRS Code': '6500', 'Financial Line Item': 'Delivery & Shipping Packaging (ការដឹកជញ្ជូន)', 'Amount ($)': (-metrics.opexBreakdown.delivery).toFixed(2) },
-      { 'Standard IFRS Code': '6600', 'Financial Line Item': 'Software, Hosting & POS Cloud (ប្រព័ន្ធ)', 'Amount ($)': (-metrics.opexBreakdown.software).toFixed(2) },
-      { 'Standard IFRS Code': '6700', 'Financial Line Item': 'Maintenance & Supplies (ថែទាំ)', 'Amount ($)': (-metrics.opexBreakdown.maintenance).toFixed(2) },
-      { 'Standard IFRS Code': '6900', 'Financial Line Item': 'Other Operating Expenses (ចំណាយផ្សេងៗ)', 'Amount ($)': (-metrics.opexBreakdown.other).toFixed(2) },
-      { 'Standard IFRS Code': '6999', 'Financial Line Item': 'TOTAL OPERATING EXPENSES - OPEX (ចំណាយប្រតិបត្តិការសរុប)', 'Amount ($)': (-metrics.totalOPEX).toFixed(2) },
-      { 'Standard IFRS Code': '7000', 'Financial Line Item': 'NET OPERATING PROFIT / NET INCOME (ប្រាក់ចំណេញសុទ្ធពិតប្រាកដ)', 'Amount ($)': metrics.netProfit.toFixed(2) }
-    ];
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(pnlData), 'Income_Statement_PnL');
+      const storeName = activeStore?.name || storeSettings?.storeName || 'Sabay Luk Store';
+      const periodLabel = getPeriodLabel();
+      const fontKh = 'Battambang';
+      const thinBorder = {
+        top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+      };
 
-    // 2. Balance Sheet (Synchronized with live effective balances & A/R)
-    const balanceData = [
-      { 'Category': 'CURRENT ASSETS', 'Account Name': 'Cash in POS Drawer (Effective)', 'Amount ($)': metrics.effectiveCashInDrawer.toFixed(2) },
-      { 'Category': 'CURRENT ASSETS', 'Account Name': 'ABA Bank USD & KHR (Effective)', 'Amount ($)': metrics.effectiveAbaBank.toFixed(2) },
-      { 'Category': 'CURRENT ASSETS', 'Account Name': 'ACLEDA Bank USD & KHR (Effective)', 'Amount ($)': metrics.effectiveAcledaBank.toFixed(2) },
-      { 'Category': 'CURRENT ASSETS', 'Account Name': 'Petty Cash Reserve', 'Amount ($)': metrics.effectivePettyCash.toFixed(2) },
-      { 'Category': 'CURRENT ASSETS', 'Account Name': 'Inventory Valuation (Stock at Cost)', 'Amount ($)': metrics.totalInventoryCostValue.toFixed(2) },
-      { 'Category': 'CURRENT ASSETS', 'Account Name': 'Accounts Receivable (CRM / Credit / COD)', 'Amount ($)': metrics.autoAccountsReceivable.toFixed(2) },
-      { 'Category': 'NON-CURRENT ASSETS', 'Account Name': 'Store Fixtures & POS Equipment', 'Amount ($)': Number(bankBalances.storeEquipment).toFixed(2) },
-      { 'Category': 'TOTAL ASSETS', 'Account Name': 'TOTAL ASSETS (ទ្រព្យសកម្មសរុប)', 'Amount ($)': metrics.totalAssets.toFixed(2) },
-      { 'Category': 'LIABILITIES', 'Account Name': 'Accounts Payable (Supplier Debts)', 'Amount ($)': Number(bankBalances.accountsPayable).toFixed(2) },
-      { 'Category': 'LIABILITIES', 'Account Name': 'Sales Tax / VAT Payable', 'Amount ($)': metrics.totalTax.toFixed(2) },
-      { 'Category': 'TOTAL LIABILITIES', 'Account Name': 'TOTAL LIABILITIES (បំណុលសរុប)', 'Amount ($)': metrics.totalLiabilities.toFixed(2) },
-      { 'Category': 'EQUITY', 'Account Name': 'Initial Capital Investment', 'Amount ($)': Number(bankBalances.initialCapital).toFixed(2) },
-      { 'Category': 'EQUITY', 'Account Name': 'Retained Earnings & Current Period Profit', 'Amount ($)': metrics.retainedEarnings.toFixed(2) },
-      { 'Category': 'TOTAL EQUITY', 'Account Name': 'TOTAL LIABILITIES & EQUITY', 'Amount ($)': (metrics.totalLiabilities + metrics.totalEquity).toFixed(2) }
-    ];
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(balanceData), 'Balance_Sheet');
+      const styleBanner = (ws, colCount, titleText, subtitleText, accentArgb = 'FF0F172A') => {
+        const lastCol = String.fromCharCode(64 + colCount);
+        ws.mergeCells(`A1:${lastCol}1`);
+        const r1 = ws.getCell('A1');
+        r1.value = titleText;
+        r1.font = { name: fontKh, size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
+        r1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: accentArgb } };
+        r1.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+        ws.getRow(1).height = 30;
 
-    // 3. Cash Flow Statement
-    const cashFlowData = [
-      { 'Section': 'CFO - Operating', 'Description': 'Cash Collected from Customers (Cash & Bank)', 'Amount ($)': metrics.cashCollectedFromSales.toFixed(2) },
-      { 'Section': 'CFO - Operating', 'Description': 'Cash Paid for Operating Expenses (OPEX)', 'Amount ($)': (-metrics.totalOPEX).toFixed(2) },
-      { 'Section': 'CFO - Subtotal', 'Description': 'Net Cash from Operating Activities', 'Amount ($)': metrics.netCashFromOperations.toFixed(2) },
-      { 'Section': 'CFI - Investing', 'Description': 'Store Fixtures & POS Equipment (CAPEX)', 'Amount ($)': metrics.netCashFromInvesting.toFixed(2) },
-      { 'Section': 'CFI - Memo', 'Description': 'Period Stock Purchases Inflow Recorded', 'Amount ($)': metrics.periodStockPurchasesCost.toFixed(2) },
-      { 'Section': 'CFF - Financing', 'Description': 'Owner Initial Capital Contribution', 'Amount ($)': metrics.netCashFromFinancing.toFixed(2) },
-      { 'Section': 'Cash Summary', 'Description': 'Opening Bank & Cash Balances', 'Amount ($)': metrics.openingCashTotal.toFixed(2) },
-      { 'Section': 'Cash Summary', 'Description': 'Current Liquid Cash & Bank Position', 'Amount ($)': metrics.totalCashBank.toFixed(2) }
-    ];
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cashFlowData), 'Cash_Flow_Statement');
+        ws.mergeCells(`A2:${lastCol}2`);
+        const r2 = ws.getCell('A2');
+        r2.value = subtitleText;
+        r2.font = { name: fontKh, size: 10, italic: true, color: { argb: 'FF475569' } };
+        r2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+        r2.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+        ws.getRow(2).height = 20;
+        ws.getRow(3).height = 10;
+      };
 
-    // 4. Trial Balance (Double-Entry Verification)
-    const trialRows = [
-      { 'Code': '1100', 'Account': 'Cash in POS Drawer', 'Debit ($)': metrics.effectiveCashInDrawer >= 0 ? metrics.effectiveCashInDrawer.toFixed(2) : '0.00', 'Credit ($)': metrics.effectiveCashInDrawer < 0 ? Math.abs(metrics.effectiveCashInDrawer).toFixed(2) : '0.00' },
-      { 'Code': '1200', 'Account': 'ABA Bank Account', 'Debit ($)': metrics.effectiveAbaBank >= 0 ? metrics.effectiveAbaBank.toFixed(2) : '0.00', 'Credit ($)': metrics.effectiveAbaBank < 0 ? Math.abs(metrics.effectiveAbaBank).toFixed(2) : '0.00' },
-      { 'Code': '1210', 'Account': 'ACLEDA Bank & Petty Cash', 'Debit ($)': (metrics.effectiveAcledaBank + metrics.effectivePettyCash).toFixed(2), 'Credit ($)': '0.00' },
-      { 'Code': '1300', 'Account': 'Inventory at Cost', 'Debit ($)': metrics.totalInventoryCostValue.toFixed(2), 'Credit ($)': '0.00' },
-      { 'Code': '1400', 'Account': 'Accounts Receivable (A/R)', 'Debit ($)': metrics.autoAccountsReceivable.toFixed(2), 'Credit ($)': '0.00' },
-      { 'Code': '1500', 'Account': 'Store Equipment & Fixtures', 'Debit ($)': Number(bankBalances.storeEquipment || 0).toFixed(2), 'Credit ($)': '0.00' },
-      { 'Code': '2100', 'Account': 'Accounts Payable', 'Debit ($)': '0.00', 'Credit ($)': Number(bankBalances.accountsPayable || 0).toFixed(2) },
-      { 'Code': '2200', 'Account': 'Sales Tax / VAT Payable', 'Debit ($)': '0.00', 'Credit ($)': metrics.totalTax.toFixed(2) },
-      { 'Code': '3100', 'Account': 'Initial Capital', 'Debit ($)': '0.00', 'Credit ($)': Number(bankBalances.initialCapital || 0).toFixed(2) },
-      { 'Code': '3200', 'Account': 'Retained & Balancing Equity Reserve', 'Debit ($)': metrics.retainedEarnings < 0 ? Math.abs(metrics.retainedEarnings).toFixed(2) : '0.00', 'Credit ($)': metrics.retainedEarnings >= 0 ? metrics.retainedEarnings.toFixed(2) : '0.00' }
-    ];
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(trialRows), 'Trial_Balance');
+      // ================= 1. P&L STATEMENT SHEET (ដូចក្រដាសព្រីន IAS 1 ១០០%) =================
+      const wsPnl = wb.addWorksheet('Income_Statement_PnL', {
+        pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1 }
+      });
+      wsPnl.columns = [
+        { width: 12 }, // Code
+        { width: 56 }, // Account Line Item
+        { width: 18 }, // USD
+        { width: 22 }, // KHR
+        { width: 14 }, // %
+      ];
+      styleBanner(
+        wsPnl,
+        5,
+        `${storeName} — របាយការណ៍លទ្ធផលចំណេញ និងខាត (IFRS P&L STATEMENT)`,
+        `គ្រាគណនេយ្យ: ${periodLabel}  •  អត្រាប្តូរប្រាក់: 1 USD = ${exchangeRate.toLocaleString()} KHR  •  Export: ${new Date().toLocaleString()}`,
+        'FF0F172A'
+      );
 
-    // 5. Inventory Valuation
-    const invData = (products || []).map(p => ({
-      'SKU': p.sku || p.barcode || p.id,
-      'Product Name': p.name || p.title || '',
-      'Category': p.category || '',
-      'Stock Qty': Number(p.stock || 0),
-      'Unit Cost ($)': Number(p.cost_price || 0).toFixed(2),
-      'Retail Price ($)': Number(p.price || 0).toFixed(2),
-      'Total Cost Value ($)': (Number(p.stock || 0) * Number(p.cost_price || 0)).toFixed(2),
-      'Total Retail Value ($)': (Number(p.stock || 0) * Number(p.price || 0)).toFixed(2)
-    }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(invData), 'Inventory_Valuation');
+      const pnlHdr = wsPnl.addRow(['កូដ (Code)', 'បរិយាយគណនេយ្យ (IFRS Line Item)', 'ទឹកប្រាក់ ($)', 'ប្រាក់រៀល (KHR)', 'ភាគរយ %']);
+      pnlHdr.height = 24;
+      pnlHdr.eachCell((cell, colNum) => {
+        cell.font = { name: fontKh, size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+        cell.alignment = { vertical: 'middle', horizontal: colNum === 1 ? 'center' : (colNum === 2 ? 'left' : 'right'), indent: colNum === 2 ? 1 : 0 };
+        cell.border = thinBorder;
+      });
 
-    // 6. Raw Expenses
-    const rawExpData = filteredExpenses.map((e, idx) => ({
-      'No': idx + 1,
-      'ID': e.id,
-      'Date': e.date,
-      'Title': e.title,
-      'Category': e.category,
-      'Amount ($)': Number(e.amount || 0).toFixed(2),
-      'Payment Method': e.paymentMethod || 'Cash',
-      'Payee': e.recipient || '',
-      'Notes': e.note || ''
-    }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rawExpData), 'OPEX_Expenses_Log');
+      const pctOfGross = (v) => (metrics.grossSales > 0 ? `${((v / metrics.grossSales) * 100).toFixed(1)}%` : '0.0%');
+      const pctOfNet = (v) => (metrics.netRevenue > 0 ? `${((v / metrics.netRevenue) * 100).toFixed(1)}%` : '0.0%');
 
-    XLSX.writeFile(wb, `Financial_Statement_IFRS_${activeStore?.slug || 'SabayLuk'}_${toLocalDateKey(new Date())}.xlsx`);
+      const pnlRows = [
+        { code: '4000', name: 'ចំណូលដុលពីការលក់ (Gross Sales Revenue)', usd: Number(metrics.grossSales.toFixed(2)), pct: '100.0%', bg: 'FFF8FAFC', color: 'FF0F172A', bold: true },
+        { code: '4090', name: 'ដក៖ ការបញ្ចុះតម្លៃ & ប័ណ្ណ Promotion (Discounts)', usd: -Number(metrics.totalDiscounts.toFixed(2)), pct: pctOfGross(metrics.totalDiscounts), bg: 'FFFFFFFF', color: 'FFDC2626', bold: false },
+        { code: '4095', name: 'ដក៖ ការបង្វិលសងប្រាក់ & ទំនិញត្រឡប់ (Returns & Refunds)', usd: -Number(metrics.totalRefunds.toFixed(2)), pct: pctOfGross(metrics.totalRefunds), bg: 'FFFFFFFF', color: 'FFDC2626', bold: false },
+        { code: '2200', name: 'ដក៖ ពន្ធអាករលើតម្លៃបន្ថែម (Output VAT Payable)', usd: -Number(metrics.totalTax.toFixed(2)), pct: pctOfGross(metrics.totalTax), bg: 'FFFFFFFF', color: 'FFB45309', bold: false },
+        { code: '4100', name: 'ចំណូលលក់សុទ្ធ មិនរាប់ពន្ធ (NET SALES REVENUE EXCL. TAX)', usd: Number(metrics.netRevenue.toFixed(2)), pct: pctOfGross(metrics.netRevenue), bg: 'FFECFDF5', color: 'FF047857', bold: true, topMed: 'FF10B981' },
+        { code: '5000', name: 'ដក៖ ថ្លៃដើមទំនិញលក់ចេញ (Cost of Goods Sold - COGS)', usd: -Number(metrics.totalCOGS.toFixed(2)), pct: pctOfNet(metrics.totalCOGS), bg: 'FFFFFFFF', color: 'FFB45309', bold: true },
+        { code: '5900', name: 'ប្រាក់ចំណេញដុល (GROSS PROFIT)', usd: Number(metrics.grossProfit.toFixed(2)), pct: `${metrics.grossMarginPercent.toFixed(1)}%`, bg: 'FFEFF6FF', color: 'FF1D4ED8', bold: true, topMed: 'FF3B82F6', botMed: 'FF3B82F6' },
+        { code: '6000', name: 'ដក៖ ចំណាយប្រតិបត្តិការទូទៅ (OPERATING EXPENSES - OPEX)', usd: null, pct: '', bg: 'FFF8FAFC', color: 'FF0F172A', bold: true },
+        { code: '6100', name: '   ថ្លៃជួលទីតាំង & តូបលក់ (Store Rent)', usd: -Number(metrics.opexBreakdown.rent.toFixed(2)), pct: pctOfNet(metrics.opexBreakdown.rent), bg: 'FFFFFFFF', color: 'FF475569', bold: false },
+        { code: '6200', name: '   ប្រាក់ខែបុគ្គលិក & បេឡាករ (Salaries & Wages)', usd: -Number(metrics.opexBreakdown.salaries.toFixed(2)), pct: pctOfNet(metrics.opexBreakdown.salaries), bg: 'FFFFFFFF', color: 'FF475569', bold: false },
+        { code: '6300', name: '   ផ្សព្វផ្សាយ & ទីផ្សារ (Marketing & Ads)', usd: -Number(metrics.opexBreakdown.marketing.toFixed(2)), pct: pctOfNet(metrics.opexBreakdown.marketing), bg: 'FFFFFFFF', color: 'FF475569', bold: false },
+        { code: '6400', name: '   ទឹក ភ្លើង & អ៊ីនធឺណិត (Utilities)', usd: -Number(metrics.opexBreakdown.utilities.toFixed(2)), pct: pctOfNet(metrics.opexBreakdown.utilities), bg: 'FFFFFFFF', color: 'FF475569', bold: false },
+        { code: '6500', name: '   សេវាដឹកជញ្ជូន & វេចខ្ចប់ (Delivery & Packaging)', usd: -Number(metrics.opexBreakdown.delivery.toFixed(2)), pct: pctOfNet(metrics.opexBreakdown.delivery), bg: 'FFFFFFFF', color: 'FF475569', bold: false },
+        { code: '6600', name: '   សេវាប្រព័ន្ធ POS Cloud & Software', usd: -Number(metrics.opexBreakdown.software.toFixed(2)), pct: pctOfNet(metrics.opexBreakdown.software), bg: 'FFFFFFFF', color: 'FF475569', bold: false },
+        { code: '6700', name: '   ជួសជុល & សម្ភារៈប្រើប្រាស់ (Maintenance & Supplies)', usd: -Number(metrics.opexBreakdown.maintenance.toFixed(2)), pct: pctOfNet(metrics.opexBreakdown.maintenance), bg: 'FFFFFFFF', color: 'FF475569', bold: false },
+        { code: '6900', name: '   ចំណាយប្រតិបត្តិការផ្សេងៗ (Other OPEX)', usd: -Number(metrics.opexBreakdown.other.toFixed(2)), pct: pctOfNet(metrics.opexBreakdown.other), bg: 'FFFFFFFF', color: 'FF475569', bold: false },
+        { code: '6999', name: 'សរុបចំណាយប្រតិបត្តិការ (TOTAL OPEX)', usd: -Number(metrics.totalOPEX.toFixed(2)), pct: pctOfNet(metrics.totalOPEX), bg: 'FFFFF1F2', color: 'FFBE123C', bold: true, topMed: 'FFF43F5E' },
+        { code: '7000', name: 'ប្រាក់ចំណេញសុទ្ធពិតប្រាកដ (NET OPERATING PROFIT / NET INCOME)', usd: Number(metrics.netProfit.toFixed(2)), pct: `${metrics.netProfitMarginPercent.toFixed(1)}%`, bg: metrics.netProfit >= 0 ? 'FFDCFCE7' : 'FFFEE2E2', color: metrics.netProfit >= 0 ? 'FF16A34A' : 'FFDC2626', bold: true, topThick: metrics.netProfit >= 0 ? 'FF16A34A' : 'FFDC2626', isTotal: true }
+      ];
+
+      pnlRows.forEach(item => {
+        const khrVal = item.usd !== null ? Math.round(item.usd * exchangeRate) : '';
+        const row = wsPnl.addRow([item.code, item.name, item.usd !== null ? item.usd : '', khrVal, item.pct]);
+        row.height = item.isTotal ? 26 : 21;
+        row.eachCell((cell, colNum) => {
+          cell.font = {
+            name: colNum === 2 ? fontKh : 'Consolas',
+            size: item.isTotal ? 11 : 10,
+            bold: item.bold,
+            color: { argb: item.color }
+          };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: item.bg } };
+          cell.border = {
+            top: item.topThick ? { style: 'medium', color: { argb: item.topThick } } : (item.topMed ? { style: 'thin', color: { argb: item.topMed } } : thinBorder.top),
+            bottom: item.isTotal ? { style: 'double', color: { argb: item.topThick } } : (item.botMed ? { style: 'thin', color: { argb: item.botMed } } : thinBorder.bottom),
+            left: thinBorder.left,
+            right: thinBorder.right
+          };
+          cell.alignment = { vertical: 'middle', horizontal: colNum === 1 ? 'center' : (colNum === 2 ? 'left' : 'right'), indent: colNum === 2 ? 1 : 0 };
+          if (colNum === 3 && item.usd !== null) cell.numFmt = '$#,##0.00;-$#,##0.00;"$0.00"';
+          if (colNum === 4 && item.usd !== null) cell.numFmt = '#,##0" ៛";-#,##0" ៛";"0 ៛"';
+        });
+      });
+
+      // ================= 2. BALANCE SHEET (Statement of Financial Position) =================
+      const wsBal = wb.addWorksheet('Balance_Sheet', {
+        pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1 }
+      });
+      wsBal.columns = [
+        { width: 24 },
+        { width: 10 },
+        { width: 48 },
+        { width: 18 },
+        { width: 22 },
+      ];
+      styleBanner(
+        wsBal,
+        5,
+        `${storeName} — តារាងតុល្យការហិរញ្ញវត្ថុ (IFRS BALANCE SHEET)`,
+        `ស្ថានភាពគណនេយ្យបច្ចុប្បន្ន • Assets = Liabilities + Equity ($${metrics.totalAssets.toFixed(2)} = $${(metrics.totalLiabilities + metrics.totalEquity).toFixed(2)})`,
+        'FF047857'
+      );
+      const balHdr = wsBal.addRow(['ផ្នែក (Section)', 'កូដ', 'ឈ្មោះគណនី (Account Name)', 'ទឹកប្រាក់ ($)', 'ប្រាក់រៀល (KHR)']);
+      balHdr.height = 24;
+      balHdr.eachCell((cell, colNum) => {
+        cell.font = { name: fontKh, size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF065F46' } };
+        cell.alignment = { vertical: 'middle', horizontal: colNum === 2 ? 'center' : (colNum >= 4 ? 'right' : 'left'), indent: colNum === 1 || colNum === 3 ? 1 : 0 };
+        cell.border = thinBorder;
+      });
+
+      const balRows = [
+        { sec: 'CURRENT ASSETS', code: '1100', name: 'សាច់ប្រាក់ក្នុងថតបេឡា (Cash in POS Drawer)', amt: metrics.effectiveCashInDrawer, bg: 'FFFFFFFF', color: 'FF0F172A' },
+        { sec: 'CURRENT ASSETS', code: '1200', name: 'សាច់ប្រាក់ធនាគារ ABA Bank (USD & KHR)', amt: metrics.effectiveAbaBank, bg: 'FFF8FAFC', color: 'FF0F172A' },
+        { sec: 'CURRENT ASSETS', code: '1210', name: 'សាច់ប្រាក់ធនាគារ ACLEDA Bank', amt: metrics.effectiveAcledaBank, bg: 'FFFFFFFF', color: 'FF0F172A' },
+        { sec: 'CURRENT ASSETS', code: '1220', name: 'សាច់ប្រាក់បម្រុងបន្ទាន់ (Petty Cash Reserve)', amt: metrics.effectivePettyCash, bg: 'FFF8FAFC', color: 'FF0F172A' },
+        { sec: 'CURRENT ASSETS', code: '1300', name: 'តម្លៃស្តុកទំនិញក្នុងឃ្លាំង (Inventory at Cost)', amt: metrics.totalInventoryCostValue, bg: 'FFFFFFFF', color: 'FF1D4ED8', bold: true },
+        { sec: 'CURRENT ASSETS', code: '1400', name: 'បំណុលត្រូវទារ (A/R: CRM + Credit + COD)', amt: metrics.autoAccountsReceivable, bg: 'FFF8FAFC', color: 'FF0F172A' },
+        { sec: 'CURRENT ASSETS', code: '1499', name: 'សរុបទ្រព្យសកម្មចរន្ត (Total Current Assets)', amt: metrics.totalCurrentAssets, bg: 'FFECFDF5', color: 'FF047857', bold: true },
+        { sec: 'NON-CURRENT ASSETS', code: '1500', name: 'គ្រឿងតុបតែងហាង & ឧបករណ៍ POS Equipment', amt: Number(bankBalances.storeEquipment || 0), bg: 'FFFFFFFF', color: 'FF0F172A' },
+        { sec: 'TOTAL ASSETS', code: '1999', name: 'ទ្រព្យសកម្មសរុប (TOTAL ASSETS)', amt: metrics.totalAssets, bg: 'FFDCFCE7', color: 'FF065F46', bold: true, isTotal: true },
+        { sec: 'LIABILITIES', code: '2100', name: 'បំណុលត្រូវសងអ្នកផ្គត់ផ្គង់ (Accounts Payable)', amt: Number(bankBalances.accountsPayable || 0), bg: 'FFFFFFFF', color: 'FFBE123C' },
+        { sec: 'LIABILITIES', code: '2200', name: 'ពន្ធអាករត្រូវបង់ (Sales Tax / VAT Payable)', amt: metrics.totalTax, bg: 'FFF8FAFC', color: 'FF0F172A' },
+        { sec: 'TOTAL LIABILITIES', code: '2999', name: 'សរុបបំណុល (TOTAL LIABILITIES)', amt: metrics.totalLiabilities, bg: 'FFFFF1F2', color: 'FFBE123C', bold: true },
+        { sec: 'EQUITY', code: '3100', name: 'ដើមទុនវិនិយោគដំបូង (Initial Capital Investment)', amt: Number(bankBalances.initialCapital || 0), bg: 'FFFFFFFF', color: 'FF0F172A' },
+        { sec: 'EQUITY', code: '3200', name: 'ប្រាក់ចំណេញរក្សាទុក & គ្រានេះ (Retained Earnings)', amt: metrics.retainedEarnings, bg: 'FFF8FAFC', color: 'FF047857', bold: true },
+        { sec: 'TOTAL EQUITY', code: '3999', name: 'សរុបមូលធនម្ចាស់ (TOTAL EQUITY)', amt: metrics.totalEquity, bg: 'FFEFF6FF', color: 'FF1D4ED8', bold: true },
+        { sec: 'BALANCED MATCH', code: '2+3', name: 'សរុបបំណុល និងមូលធន (TOTAL LIABILITIES & EQUITY)', amt: metrics.totalLiabilities + metrics.totalEquity, bg: 'FFDBEAFE', color: 'FF1E3A8A', bold: true, isTotal: true }
+      ];
+
+      balRows.forEach(item => {
+        const val = Number(item.amt || 0);
+        const row = wsBal.addRow([item.sec, item.code, item.name, Number(val.toFixed(2)), Math.round(val * exchangeRate)]);
+        row.height = item.isTotal ? 25 : 21;
+        row.eachCell((cell, colNum) => {
+          cell.font = { name: colNum <= 3 ? fontKh : 'Consolas', size: item.isTotal ? 11 : 10, bold: Boolean(item.bold), color: { argb: item.color } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: item.bg } };
+          cell.border = item.isTotal
+            ? { top: { style: 'medium', color: { argb: item.color } }, bottom: { style: 'double', color: { argb: item.color } }, left: thinBorder.left, right: thinBorder.right }
+            : thinBorder;
+          cell.alignment = { vertical: 'middle', horizontal: colNum === 2 ? 'center' : (colNum >= 4 ? 'right' : 'left'), indent: colNum === 1 || colNum === 3 ? 1 : 0 };
+          if (colNum === 4) cell.numFmt = '$#,##0.00;-$#,##0.00;"$0.00"';
+          if (colNum === 5) cell.numFmt = '#,##0" ៛";-#,##0" ៛";"0 ៛"';
+        });
+      });
+
+      // ================= 3. CASH FLOW STATEMENT (IFRS IAS 7 Direct Method) =================
+      const wsCf = wb.addWorksheet('Cash_Flow_Statement', {
+        pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1 }
+      });
+      wsCf.columns = [{ width: 24 }, { width: 54 }, { width: 18 }, { width: 22 }];
+      styleBanner(
+        wsCf,
+        4,
+        `${storeName} — របាយការណ៍លំហូរសាច់ប្រាក់ ៣ ផ្នែក (STATEMENT OF CASH FLOWS - IAS 7)`,
+        `គ្រា: ${periodLabel} • តាមដានលំហូរចូល-ចេញនៃសាច់ប្រាក់ជាក់ស្តែង (Direct Method)`,
+        'FF1D4ED8'
+      );
+      const cfHdr = wsCf.addRow(['ផ្នែក (Activity)', 'បរិយាយ (Cash Flow Description)', 'ទឹកប្រាក់ ($)', 'ប្រាក់រៀល (KHR)']);
+      cfHdr.height = 24;
+      cfHdr.eachCell((cell, colNum) => {
+        cell.font = { name: fontKh, size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+        cell.alignment = { vertical: 'middle', horizontal: colNum >= 3 ? 'right' : 'left', indent: colNum <= 2 ? 1 : 0 };
+        cell.border = thinBorder;
+      });
+
+      const cfRows = [
+        { sec: '១. CFO - Operating', desc: '(+) សាច់ប្រាក់ប្រមូលបានពិតពីការលក់ (Cash + Bank Collected)', amt: metrics.cashCollectedFromSales, bg: 'FFFFFFFF', color: 'FF047857', bold: false },
+        { sec: '១. CFO - Operating', desc: '(-) ចំណាយប្រតិបត្តិការ OPEX សុទ្ធ (Cash Paid for OPEX)', amt: -metrics.totalOPEX, bg: 'FFF8FAFC', color: 'FFDC2626', bold: false },
+        { sec: '១. CFO - Subtotal', desc: 'សាច់ប្រាក់សុទ្ធពីប្រតិបត្តិការ (Net CFO)', amt: metrics.netCashFromOperations, bg: 'FFECFDF5', color: 'FF047857', bold: true },
+        { sec: '២. CFI - Investing', desc: '(-) ទិញគ្រឿងបរិក្ខារ & ឧបករណ៍ POS (CAPEX / Equipment)', amt: metrics.netCashFromInvesting, bg: 'FFFFFFFF', color: 'FFDC2626', bold: false },
+        { sec: '២. CFI - Memo', desc: '• កំណត់ចំណាំ៖ ការនាំចូលស្តុកទំនិញក្នុងគ្រា (Stock Inflows)', amt: metrics.periodStockPurchasesCost, bg: 'FFF8FAFC', color: 'FF64748B', bold: false },
+        { sec: '៣. CFF - Financing', desc: '(+) ដើមទុនវិនិយោគរបស់ម្ចាស់ហាង (Owner Capital Injection)', amt: metrics.netCashFromFinancing, bg: 'FFF5F3FF', color: 'FF6D28D9', bold: true },
+        { sec: 'Cash Bridge', desc: 'សាច់ប្រាក់ & ធនាគារដើមគ្រា (Opening Cash & Bank)', amt: metrics.openingCashTotal, bg: 'FFF1F5F9', color: 'FF0F172A', bold: true },
+        { sec: 'Closing Position', desc: 'សមតុល្យសាច់ប្រាក់ & ធនាគារបច្ចុប្បន្ន (Current Liquid Position)', amt: metrics.totalCashBank, bg: 'FF0F172A', color: 'FFFCD34D', bold: true, isDarkTotal: true }
+      ];
+
+      cfRows.forEach(item => {
+        const val = Number(item.amt || 0);
+        const row = wsCf.addRow([item.sec, item.desc, Number(val.toFixed(2)), Math.round(val * exchangeRate)]);
+        row.height = item.isDarkTotal ? 26 : 21;
+        row.eachCell((cell, colNum) => {
+          cell.font = { name: colNum <= 2 ? fontKh : 'Consolas', size: item.isDarkTotal ? 11 : 10, bold: item.bold, color: { argb: item.color } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: item.bg } };
+          cell.border = thinBorder;
+          cell.alignment = { vertical: 'middle', horizontal: colNum >= 3 ? 'right' : 'left', indent: colNum <= 2 ? 1 : 0 };
+          if (colNum === 3) cell.numFmt = '$#,##0.00;-$#,##0.00;"$0.00"';
+          if (colNum === 4) cell.numFmt = '#,##0" ៛";-#,##0" ៛";"0 ៛"';
+        });
+      });
+
+      // ================= 4. TRIAL BALANCE (Double-Entry Verification) =================
+      const wsTb = wb.addWorksheet('Trial_Balance');
+      wsTb.columns = [{ width: 12 }, { width: 50 }, { width: 18 }, { width: 18 }];
+      styleBanner(
+        wsTb,
+        4,
+        `${storeName} — តារាងសមតុល្យសាកល្បងទ្វេភាគី (IFRS TRIAL BALANCE)`,
+        `ផ្ទៀងផ្ទាត់តុល្យភាព Debit = Credit ១០០% • គ្រា: ${periodLabel}`,
+        'FF4338CA'
+      );
+      const tbHdr = wsTb.addRow(['កូដ (Code)', 'ឈ្មោះគណនីគណនេយ្យ (Account Name)', 'ឥណពន្ធ Debit ($)', 'ឥណទាន Credit ($)']);
+      tbHdr.height = 24;
+      tbHdr.eachCell((cell, colNum) => {
+        cell.font = { name: fontKh, size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF312E81' } };
+        cell.alignment = { vertical: 'middle', horizontal: colNum === 1 ? 'center' : (colNum >= 3 ? 'right' : 'left'), indent: colNum === 2 ? 1 : 0 };
+        cell.border = thinBorder;
+      });
+
+      const tbRows = [
+        { code: '1100', name: 'សាច់ប្រាក់ក្នុងថត (Cash in POS Drawer)', dr: Math.max(0, metrics.effectiveCashInDrawer), cr: Math.max(0, -metrics.effectiveCashInDrawer) },
+        { code: '1200', name: 'ធនាគារ ABA (USD + KHR + Live QR)', dr: Math.max(0, metrics.effectiveAbaBank), cr: Math.max(0, -metrics.effectiveAbaBank) },
+        { code: '1210', name: 'ធនាគារ ACLEDA & Petty Cash', dr: metrics.effectiveAcledaBank + metrics.effectivePettyCash, cr: 0 },
+        { code: '1300', name: 'ស្តុកទំនិញជាក់ស្តែង (Inventory Valuation at Cost)', dr: metrics.totalInventoryCostValue, cr: 0 },
+        { code: '1400', name: 'បំណុលត្រូវទារអតិថិជន (Accounts Receivable / CRM / COD)', dr: metrics.autoAccountsReceivable, cr: 0 },
+        { code: '1500', name: 'ឧបករណ៍ POS & គ្រឿងតុបតែងហាង (Non-Current Assets)', dr: Number(bankBalances.storeEquipment || 0), cr: 0 },
+        { code: '2100', name: 'បំណុលត្រូវសងអ្នកផ្គត់ផ្គង់ (Accounts Payable)', dr: 0, cr: Number(bankBalances.accountsPayable || 0) },
+        { code: '2200', name: 'ពន្ធអាករត្រូវបង់ (Sales Tax / VAT Payable)', dr: 0, cr: metrics.totalTax },
+        { code: '3100', name: 'ដើមទុនវិនិយោគដំបូង (Owner Initial Capital)', dr: 0, cr: Number(bankBalances.initialCapital || 0) },
+        { code: '3200', name: 'ប្រាក់ចំណេញរក្សាទុក & គ្រាបច្ចុប្បន្ន (Retained Earnings)', dr: Math.max(0, -metrics.retainedEarnings), cr: Math.max(0, metrics.retainedEarnings) }
+      ];
+      let sumDr = 0;
+      let sumCr = 0;
+      tbRows.forEach((r, idx) => {
+        sumDr += r.dr;
+        sumCr += r.cr;
+        const row = wsTb.addRow([r.code, r.name, Number(r.dr.toFixed(2)), Number(r.cr.toFixed(2))]);
+        row.height = 21;
+        row.eachCell((cell, colNum) => {
+          cell.font = {
+            name: colNum === 2 ? fontKh : 'Consolas',
+            size: 10,
+            bold: (colNum === 3 && r.dr > 0) || (colNum === 4 && r.cr > 0),
+            color: { argb: colNum === 3 && r.dr > 0 ? 'FF047857' : (colNum === 4 && r.cr > 0 ? 'FF1D4ED8' : 'FF0F172A') }
+          };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF' } };
+          cell.border = thinBorder;
+          cell.alignment = { vertical: 'middle', horizontal: colNum === 1 ? 'center' : (colNum >= 3 ? 'right' : 'left'), indent: colNum === 2 ? 1 : 0 };
+          if (colNum >= 3) cell.numFmt = '$#,##0.00';
+        });
+      });
+      const tbTotRow = wsTb.addRow(['TOTAL', 'សរុបតារាងសមតុល្យ (TOTAL TRIAL BALANCE)', Number(sumDr.toFixed(2)), Number(sumCr.toFixed(2))]);
+      tbTotRow.height = 25;
+      tbTotRow.eachCell((cell, colNum) => {
+        cell.font = { name: colNum === 2 ? fontKh : 'Consolas', size: 11, bold: true, color: { argb: colNum === 3 ? 'FF6EE7B7' : (colNum === 4 ? 'FFFCD34D' : 'FFFFFFFF') } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+        cell.border = thinBorder;
+        cell.alignment = { vertical: 'middle', horizontal: colNum === 1 ? 'center' : (colNum >= 3 ? 'right' : 'left'), indent: colNum === 2 ? 1 : 0 };
+        if (colNum >= 3) cell.numFmt = '$#,##0.00';
+      });
+
+      // ================= 5. INVENTORY VALUATION =================
+      const wsInv = wb.addWorksheet('Inventory_Valuation');
+      wsInv.columns = [
+        { width: 16 },
+        { width: 34 },
+        { width: 18 },
+        { width: 12 },
+        { width: 15 },
+        { width: 15 },
+        { width: 18 },
+        { width: 18 },
+      ];
+      styleBanner(
+        wsInv,
+        8,
+        `${storeName} — តារាងវាយតម្លៃស្តុកទំនិញក្នុងឃ្លាំង (INVENTORY VALUATION)`,
+        `តម្លៃដើមសរុប: $${metrics.totalInventoryCostValue.toFixed(2)} • តម្លៃលក់រាយប៉ាន់ស្មាន: $${metrics.totalInventoryRetailValue.toFixed(2)}`,
+        'FF0F766E'
+      );
+      const invHdr = wsInv.addRow(['SKU', 'ឈ្មោះទំនិញ (Product Name)', 'ប្រភេទ', 'ស្តុក (Qty)', 'ថ្លៃដើម ($)', 'តម្លៃលក់ ($)', 'សរុបថ្លៃដើម ($)', 'សរុបតម្លៃលក់ ($)']);
+      invHdr.height = 24;
+      invHdr.eachCell((cell, colNum) => {
+        cell.font = { name: fontKh, size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF115E59' } };
+        cell.alignment = { vertical: 'middle', horizontal: colNum >= 4 ? 'right' : 'left' };
+        cell.border = thinBorder;
+      });
+      (products || []).forEach((p, idx) => {
+        const qty = Number(p.stock_qty ?? p.stock ?? 0);
+        const unitCost = Number(p.cost_price || 0);
+        const unitPrice = Number(p.price || 0);
+        const r = wsInv.addRow([
+          p.sku || p.barcode || p.id,
+          p.name || p.title || '',
+          p.category || '',
+          qty,
+          Number(unitCost.toFixed(2)),
+          Number(unitPrice.toFixed(2)),
+          Number((qty * unitCost).toFixed(2)),
+          Number((qty * unitPrice).toFixed(2))
+        ]);
+        r.height = 20;
+        r.eachCell((cell, colNum) => {
+          cell.font = { name: colNum <= 3 ? fontKh : 'Consolas', size: 10, bold: colNum === 7, color: { argb: colNum === 7 ? 'FF1D4ED8' : 'FF0F172A' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF' } };
+          cell.border = thinBorder;
+          cell.alignment = { vertical: 'middle', horizontal: colNum >= 4 ? 'right' : 'left' };
+          if (colNum >= 5) cell.numFmt = '$#,##0.00';
+        });
+      });
+
+      // ================= 6. OPEX EXPENSES LOG =================
+      const wsExp = wb.addWorksheet('OPEX_Expenses_Log');
+      wsExp.columns = [
+        { width: 8 },
+        { width: 16 },
+        { width: 14 },
+        { width: 32 },
+        { width: 18 },
+        { width: 15 },
+        { width: 18 },
+        { width: 14 },
+        { width: 20 },
+        { width: 28 },
+      ];
+      styleBanner(
+        wsExp,
+        10,
+        `${storeName} — កំណត់ត្រាចំណាយប្រតិបត្តិការលម្អិត (OPEX EXPENSES LOG)`,
+        `គ្រា: ${periodLabel} • សរុបចំណាយ: $${metrics.totalOPEX.toFixed(2)} (${filteredExpenses.length} ប្រតិបត្តិការ)`,
+        'FFB45309'
+      );
+      const expHdr = wsExp.addRow(['ល.រ', 'ID', 'កាលបរិច្ឆេទ', 'បរិយាយចំណាយ', 'ប្រភេទ', 'ទឹកប្រាក់ ($)', 'ប្រាក់រៀល (KHR)', 'វិធីទូទាត់', 'អ្នកទទួល', 'កំណត់ចំណាំ']);
+      expHdr.height = 24;
+      expHdr.eachCell((cell, colNum) => {
+        cell.font = { name: fontKh, size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF92400E' } };
+        cell.alignment = { vertical: 'middle', horizontal: colNum === 6 || colNum === 7 ? 'right' : 'left' };
+        cell.border = thinBorder;
+      });
+      filteredExpenses.forEach((e, idx) => {
+        const amt = Number(e.amount || 0);
+        const r = wsExp.addRow([
+          idx + 1,
+          e.id,
+          e.date,
+          e.title,
+          e.category,
+          Number(amt.toFixed(2)),
+          Math.round(amt * exchangeRate),
+          e.paymentMethod || 'Cash',
+          e.recipient || '',
+          e.note || ''
+        ]);
+        r.height = 20;
+        r.eachCell((cell, colNum) => {
+          cell.font = { name: colNum === 6 || colNum === 7 ? 'Consolas' : fontKh, size: 10, bold: colNum === 6, color: { argb: colNum === 6 ? 'FFB45309' : 'FF0F172A' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF' } };
+          cell.border = thinBorder;
+          cell.alignment = { vertical: 'middle', horizontal: colNum === 6 || colNum === 7 ? 'right' : 'left' };
+          if (colNum === 6) cell.numFmt = '$#,##0.00';
+          if (colNum === 7) cell.numFmt = '#,##0" ៛"';
+        });
+      });
+
+      const buffer = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Financial_Statement_IFRS_${activeStore?.slug || 'SabayLuk'}_${toLocalDateKey(new Date())}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert('❌ មិនអាច Export IFRS Excel បានទេ: ' + err.message);
+    }
   };
 
   return (
