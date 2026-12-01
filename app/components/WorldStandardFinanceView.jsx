@@ -2027,95 +2027,33 @@ export default function WorldStandardFinanceView({
         </div>
       </div>
 
-      {/* ⭐️ Navigation Sub-tabs (All 8 IFRS Tabs clearly visible without hiding) */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveFinanceTab('pnl')}
-          className={`px-4 py-2.5 rounded-2xl font-black text-xs transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeFinanceTab === 'pnl' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <span>📊</span>
-          <span>របាយការណ៍ចំណេញ-ខាត (P&L Income Statement)</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveFinanceTab('balance_sheet')}
-          className={`px-4 py-2.5 rounded-2xl font-black text-xs transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeFinanceTab === 'balance_sheet' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <span>⚖️</span>
-          <span>តារាងតុល្យការ (Balance Sheet - IFRS)</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveFinanceTab('cash_flow')}
-          className={`px-4 py-2.5 rounded-2xl font-black text-xs transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeFinanceTab === 'cash_flow' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <span>🌊</span>
-          <span>លំហូរសាច់ប្រាក់ (Cash Flow Statement)</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveFinanceTab('kpis')}
-          className={`px-4 py-2.5 rounded-2xl font-black text-xs transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeFinanceTab === 'kpis' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <span>📈</span>
-          <span>សូចនាករហិរញ្ញវត្ថុ & ចំណុចរួចដើម (Financial KPIs)</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveFinanceTab('banks')}
-          className={`px-4 py-2.5 rounded-2xl font-black text-xs transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeFinanceTab === 'banks' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <span>🏦</span>
-          <span>ធនាគារ & ថតសាច់ប្រាក់ (Cash & Bank Accounts)</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveFinanceTab('capital')}
-          className={`px-4 py-2.5 rounded-2xl font-black text-xs transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeFinanceTab === 'capital' ? 'bg-purple-700 text-white shadow-sm' : 'text-purple-700 hover:text-purple-900 hover:bg-purple-50'
-          }`}
-        >
-          <span>💎</span>
-          <span>ដើមទុន & ភាគហ៊ុន (Capital & Equity)</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveFinanceTab('trial_balance')}
-          className={`px-4 py-2.5 rounded-2xl font-black text-xs transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeFinanceTab === 'trial_balance' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <span>🧾</span>
-          <span>សមតុល្យសាកល្បង (Trial Balance)</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveFinanceTab('coa')}
-          className={`px-4 py-2.5 rounded-2xl font-black text-xs transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeFinanceTab === 'coa' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <span>🗂️</span>
-          <span>តារាងកូដគណនេយ្យ (Chart of Accounts - COA)</span>
-        </button>
+      {/* ⭐️ Navigation Sub-tabs (Compact Single-Row Bar for all 8 IFRS Tabs) */}
+      <div className="flex items-center gap-1 bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
+        {[
+          { id: 'pnl', icon: '📊', label: 'ចំណេញ-ខាត (P&L)', title: 'របាយការណ៍ចំណេញ-ខាត (P&L Income Statement)' },
+          { id: 'balance_sheet', icon: '⚖️', label: 'តារាងតុល្យការ', title: 'តារាងតុល្យការ (Balance Sheet - IFRS)' },
+          { id: 'cash_flow', icon: '🌊', label: 'លំហូរសាច់ប្រាក់', title: 'លំហូរសាច់ប្រាក់ (Cash Flow Statement)' },
+          { id: 'kpis', icon: '📈', label: 'សូចនាករ KPIs', title: 'សូចនាករហិរញ្ញវត្ថុ & ចំណុចរួចដើម (Financial KPIs)' },
+          { id: 'banks', icon: '🏦', label: 'ធនាគារ & សាច់ប្រាក់', title: 'ធនាគារ & ថតសាច់ប្រាក់ (Cash & Bank Accounts)' },
+          { id: 'capital', icon: '💎', label: 'ដើមទុន & ភាគហ៊ុន', title: 'ដើមទុន & ភាគហ៊ុន (Capital & Equity)', isAccent: true },
+          { id: 'trial_balance', icon: '🧾', label: 'Trial Balance', title: 'សមតុល្យសាកល្បង (Trial Balance)' },
+          { id: 'coa', icon: '🗂️', label: 'កូដគណនេយ្យ COA', title: 'តារាងកូដគណនេយ្យ (Chart of Accounts - COA)' }
+        ].map(t => (
+          <button
+            key={t.id}
+            type="button"
+            title={t.title}
+            onClick={() => setActiveFinanceTab(t.id)}
+            className={`flex-1 min-w-fit px-2.5 py-2 rounded-xl font-black text-[11px] transition flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeFinanceTab === t.id
+                ? (t.isAccent ? 'bg-purple-700 text-white shadow-xs' : 'bg-slate-900 text-white shadow-xs')
+                : (t.isAccent ? 'text-purple-700 hover:text-purple-900 hover:bg-purple-50' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100')
+            }`}
+          >
+            <span>{t.icon}</span>
+            <span>{t.label}</span>
+          </button>
+        ))}
       </div>
 
       {/* ================= TAB 1: P&L (INCOME STATEMENT - IFRS MULTI-STEP) ================= */}
