@@ -40270,8 +40270,18 @@ export default function UnifiedAdminDashboard() {
             realOrders={currentStoreOrders}
             products={currentStoreProducts}
             expenses={currentStoreExpenses}
+            customers={currentStoreCustomers}
+            stockMovements={stockMovements}
             storeSettings={storeSettings}
             activeStore={activeStore}
+            onRefreshData={() => {
+              fetchRealOrders();
+              fetchProducts();
+              fetchExpenses();
+              fetchCustomers();
+              fetchStockMovements();
+            }}
+            onNavigateTab={(tabId) => setActiveTab(tabId)}
           />
         )}
         {activeTab === 'analytics' && AnalyticsView()}
