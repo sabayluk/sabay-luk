@@ -1463,7 +1463,22 @@ export default function UnifiedAdminDashboard() {
     return [];
   };
 
+  const getStoreScopedHiddenDefaultExpenseCatIds = () => {
+    if (typeof window === 'undefined') return [];
+    const st = getActiveStore();
+    const stId = st?.id || 'store_default_sabayluk';
+    try {
+      const saved = localStorage.getItem(`sabay_hidden_default_exp_cats_${stId}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (_) {}
+    return [];
+  };
+
   const [customExpenseCategories, setCustomExpenseCategories] = useState(() => getStoreScopedCustomExpenseCategories());
+  const [hiddenDefaultExpenseCatIds, setHiddenDefaultExpenseCatIds] = useState(() => getStoreScopedHiddenDefaultExpenseCatIds());
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -1471,15 +1486,21 @@ export default function UnifiedAdminDashboard() {
         const st = getActiveStore();
         const stId = st?.id || 'store_default_sabayluk';
         localStorage.setItem(`sabay_custom_expense_cats_${stId}`, JSON.stringify(customExpenseCategories));
+        localStorage.setItem(`sabay_hidden_default_exp_cats_${stId}`, JSON.stringify(hiddenDefaultExpenseCatIds));
       } catch (err) {
         console.warn('⚠️ Unable to persist custom expense categories:', err);
       }
     }
-  }, [customExpenseCategories]);
+  }, [customExpenseCategories, hiddenDefaultExpenseCatIds]);
+
+  const activeDefaultExpenseCategories = useMemo(
+    () => DEFAULT_EXPENSE_CATEGORIES.filter(c => !hiddenDefaultExpenseCatIds.includes(c.id)),
+    [hiddenDefaultExpenseCatIds]
+  );
 
   const EXPENSE_CATEGORIES = useMemo(
-    () => [...DEFAULT_EXPENSE_CATEGORIES, ...customExpenseCategories],
-    [customExpenseCategories]
+    () => [...activeDefaultExpenseCategories, ...customExpenseCategories],
+    [activeDefaultExpenseCategories, customExpenseCategories]
   );
 
   const DEFAULT_FLAGSHIP_EXPENSES = [
@@ -1568,6 +1589,7 @@ export default function UnifiedAdminDashboard() {
   // Try loading from Supabase expenses table & reload custom categories when switching stores
   useEffect(() => {
     setCustomExpenseCategories(getStoreScopedCustomExpenseCategories());
+    setHiddenDefaultExpenseCatIds(getStoreScopedHiddenDefaultExpenseCatIds());
     const fetchExpensesDB = async () => {
       const stId = activeStore?.id || 'store_default_sabayluk';
       try {
@@ -19022,10 +19044,12 @@ export default function UnifiedAdminDashboard() {
     };
 
     // Reset all fields cleanly whenever opening Add New Expense or closing Modal
-    const openAddExpenseModal = (defaultCatId = 'rent') => {
+    const openAddExpenseModal = (defaultCatId) => {
+      const fallbackCat = EXPENSE_CATEGORIES[0]?.id || 'other';
+      const targetCat = (defaultCatId && EXPENSE_CATEGORIES.some(c => c.id === defaultCatId)) ? defaultCatId : fallbackCat;
       setEditingExpense(null);
       setExpTitle('');
-      setExpCategory(defaultCatId || 'rent');
+      setExpCategory(targetCat);
       setExpCurrency('USD');
       setExpAmount('');
       setExpAmountKhr('');
@@ -19046,7 +19070,7 @@ export default function UnifiedAdminDashboard() {
       setExpenseModalOpen(false);
       setEditingExpense(null);
       setExpTitle('');
-      setExpCategory('rent');
+      setExpCategory(EXPENSE_CATEGORIES[0]?.id || 'other');
       setExpCurrency('USD');
       setExpAmount('');
       setExpAmountKhr('');
@@ -19112,16 +19136,33 @@ export default function UnifiedAdminDashboard() {
       setTimeout(() => setToastNotification(null), 2500);
     };
 
-    const handleDeleteCustomCategory = (cat) => {
+    const handleDeleteExpenseCategory = (cat) => {
       const usedCount = currentStoreExpenses.filter(e => e.category === cat.id).length;
-      const msg = usedCount > 0
-        ? `ប្រភេទ "${cat.label}" មានប្រតិបត្តិការចំនួន ${usedCount}។ តើបងពិតជាចង់លុបប្រភេទនេះមែនទេ?`
-        : `តើបងពិតជាចង់លុបប្រភេទ "${cat.label}" មែនទេ?`;
-      if (!confirm(msg)) return;
-      setCustomExpenseCategories(prev => prev.filter(c => c.id !== cat.id));
-      if (expCategory === cat.id) setExpCategory('rent');
+      if (usedCount > 0) {
+        alert(
+          `⛔ មិនអាចលុបប្រភេទ "${cat.label}" បានទេ!\n\nប្រភេទនេះកំពុងមានទិន្នន័យចំណាយចំនួន ${usedCount} ប្រតិបត្តិការ។\nលុះត្រាតែបងលុបទិន្នន័យចំណាយក្នុងប្រភេទនេះចេញអស់សិន ទើបអាចលុបបាន!`
+        );
+        return;
+      }
+
+      if (!confirm(`តើបងពិតជាចង់លុបប្រភេទ "${cat.label}" ចេញមែនទេ?`)) return;
+
+      if (cat.isCustom) {
+        setCustomExpenseCategories(prev => prev.filter(c => c.id !== cat.id));
+      } else {
+        setHiddenDefaultExpenseCatIds(prev => (prev.includes(cat.id) ? prev : [...prev, cat.id]));
+      }
+
+      const nextFallback = EXPENSE_CATEGORIES.find(c => c.id !== cat.id)?.id || 'other';
+      if (expCategory === cat.id) setExpCategory(nextFallback);
       if (expenseFilterCategory === cat.id) setExpenseFilterCategory('all');
-      setToastNotification(`🗑️ បានលុបប្រភេទចំណាយ "${cat.label}"!`);
+      setToastNotification(`🗑️ បានលុបប្រភេទចំណាយ "${cat.label}" រួចរាល់!`);
+      setTimeout(() => setToastNotification(null), 2500);
+    };
+
+    const handleRestoreDefaultCategories = () => {
+      setHiddenDefaultExpenseCatIds([]);
+      setToastNotification(`🔄 បានស្តារប្រភេទចំណាយស្តង់ដារទាំង ${DEFAULT_EXPENSE_CATEGORIES.length} ឡើងវិញ!`);
       setTimeout(() => setToastNotification(null), 2500);
     };
 
@@ -20069,7 +20110,7 @@ export default function UnifiedAdminDashboard() {
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 font-bold text-gray-800 outline-none cursor-pointer"
                     >
                       <optgroup label="📌 ប្រភេទចំណាយស្តង់ដារ (Standard)">
-                        {DEFAULT_EXPENSE_CATEGORIES.map(c => (
+                        {activeDefaultExpenseCategories.map(c => (
                           <option key={c.id} value={c.id}>{c.icon} {c.label}</option>
                         ))}
                       </optgroup>
@@ -20333,7 +20374,7 @@ export default function UnifiedAdminDashboard() {
                       <span className="text-[9px] bg-indigo-100 text-indigo-800 font-black px-1.5 py-0.5 rounded-md uppercase">Full Option</span>
                     </h3>
                     <p className="text-[11px] text-gray-400">
-                      មានប្រភេទស្តង់ដារ {DEFAULT_EXPENSE_CATEGORIES.length} និងប្រភេទបង្កើតផ្ទាល់ខ្លួន {customExpenseCategories.length}
+                      មានប្រភេទស្តង់ដារ {activeDefaultExpenseCategories.length} និងប្រភេទបង្កើតផ្ទាល់ខ្លួន {customExpenseCategories.length} • ប្រភេទដែលមានទិន្នន័យមិនអាចលុបបានទេ
                     </p>
                   </div>
                 </div>
@@ -20476,11 +20517,19 @@ export default function UnifiedAdminDashboard() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleDeleteCustomCategory(cat)}
-                              className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[10px] cursor-pointer"
-                              title="លុប"
+                              onClick={() => handleDeleteExpenseCategory(cat)}
+                              className={`px-2 py-1 rounded-lg font-bold text-[10px] transition ${
+                                catExps.length > 0
+                                  ? 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed opacity-75'
+                                  : 'bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer'
+                              }`}
+                              title={
+                                catExps.length > 0
+                                  ? `មិនអាចលុបបានទេ (មាន ${catExps.length} ប្រតិបត្តិការ — សូមលុបទិន្នន័យចេញអស់សិន)`
+                                  : 'លុបប្រភេទចំណាយនេះ'
+                              }
                             >
-                              🗑️
+                              {catExps.length > 0 ? '🔒🗑️' : '🗑️'}
                             </button>
                           </div>
                         </div>
@@ -20496,38 +20545,74 @@ export default function UnifiedAdminDashboard() {
 
               {/* Built-in Standard Categories List */}
               <div className="space-y-2 text-xs">
-                <h4 className="font-black text-gray-800">
-                  📌 ប្រភេទចំណាយស្តង់ដារហាង ({DEFAULT_EXPENSE_CATEGORIES.length})
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {DEFAULT_EXPENSE_CATEGORIES.map(cat => {
-                    const catExps = currentStoreExpenses.filter(e => e.category === cat.id);
-                    const catSum = catExps.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
-                    return (
-                      <div key={cat.id} className="flex items-center justify-between p-2.5 rounded-2xl border border-gray-100 bg-gray-50/70">
-                        <div className="min-w-0 pr-2">
-                          <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-0.5 rounded-lg border ${cat.badge}`}>
-                            <span>{cat.icon}</span>
-                            <span className="truncate max-w-[165px]">{cat.label}</span>
-                          </span>
-                          <p className="text-[10px] text-gray-400 mt-1 font-mono">
-                            {catExps.length} ប្រតិបត្តិការ • ${catSum.toFixed(2)}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setExpenseCategoryModalOpen(false);
-                            openAddExpenseModal(cat.id);
-                          }}
-                          className="px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 font-black text-[10px] cursor-pointer shrink-0"
-                        >
-                          + ចំណាយ
-                        </button>
-                      </div>
-                    );
-                  })}
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-black text-gray-800">
+                    📌 ប្រភេទចំណាយស្តង់ដារហាង ({activeDefaultExpenseCategories.length})
+                  </h4>
+                  {hiddenDefaultExpenseCatIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleRestoreDefaultCategories}
+                      className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-black text-[10px] cursor-pointer transition"
+                    >
+                      🔄 ស្តារប្រភេទដើម ({hiddenDefaultExpenseCatIds.length})
+                    </button>
+                  )}
                 </div>
+                {activeDefaultExpenseCategories.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {activeDefaultExpenseCategories.map(cat => {
+                      const catExps = currentStoreExpenses.filter(e => e.category === cat.id);
+                      const catSum = catExps.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+                      const hasData = catExps.length > 0;
+                      return (
+                        <div key={cat.id} className="flex items-center justify-between p-2.5 rounded-2xl border border-gray-100 bg-gray-50/70">
+                          <div className="min-w-0 pr-2">
+                            <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-0.5 rounded-lg border ${cat.badge}`}>
+                              <span>{cat.icon}</span>
+                              <span className="truncate max-w-[140px]">{cat.label}</span>
+                            </span>
+                            <p className="text-[10px] text-gray-400 mt-1 font-mono">
+                              {catExps.length} ប្រតិបត្តិការ • ${catSum.toFixed(2)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExpenseCategoryModalOpen(false);
+                                openAddExpenseModal(cat.id);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 font-black text-[10px] cursor-pointer"
+                            >
+                              + ចំណាយ
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteExpenseCategory(cat)}
+                              className={`px-2 py-1 rounded-lg font-bold text-[10px] transition ${
+                                hasData
+                                  ? 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed opacity-75'
+                                  : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer'
+                              }`}
+                              title={
+                                hasData
+                                  ? `មិនអាចលុបបានទេ (មាន ${catExps.length} ប្រតិបត្តិការ — សូមលុបទិន្នន័យចេញអស់សិន)`
+                                  : 'លុបប្រភេទចំណាយនេះ'
+                              }
+                            >
+                              {hasData ? '🔒🗑️' : '🗑️'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-gray-400 italic bg-gray-50 p-3 rounded-xl border border-dashed border-gray-200">
+                    ប្រភេទស្តង់ដារទាំងអស់ត្រូវបានលុប — ចុច &quot;🔄 ស្តារប្រភេទដើម&quot; ដើម្បីនាំមកវិញ!
+                  </p>
+                )}
               </div>
             </div>
           </div>
