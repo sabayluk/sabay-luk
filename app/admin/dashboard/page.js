@@ -14311,59 +14311,382 @@ export default function UnifiedAdminDashboard() {
 
     const exportFullPnLExcel = async () => {
       try {
-        const XLSX = await getXlsx();
-        const wb = XLSX.utils.book_new();
+        const ExcelJSModule = await import('exceljs');
+        const ExcelJS = ExcelJSModule.default || ExcelJSModule;
+        const wb = new ExcelJS.Workbook();
+        wb.creator = 'Sabay Luk IFRS & P&L';
+        wb.created = new Date();
 
-        const pnlSummaryRows = [
-          { 'បរិយាយ (Line Item)': '១. ចំណូលលក់ដុល (Gross Sales)', 'ចំនួន ($ USD)': Number(grossRevenue.toFixed(2)), 'ប្រាក់រៀល (KHR)': Math.round(grossRevenue * exchangeRate), 'ភាគរយ (%)': '100.0%' },
-          { 'បរិយាយ (Line Item)': '២. បញ្ចុះតម្លៃ (Discounts & Coupons)', 'ចំនួន ($ USD)': -Number(totalDiscounts.toFixed(2)), 'ប្រាក់រៀល (KHR)': -Math.round(totalDiscounts * exchangeRate), 'ភាគរយ (%)': '-' },
-          { 'បរិយាយ (Line Item)': '៣. បង្វិលសងប្រាក់ (Refunds & Returns)', 'ចំនួន ($ USD)': -Number(totalRefunds.toFixed(2)), 'ប្រាក់រៀល (KHR)': -Math.round(totalRefunds * exchangeRate), 'ភាគរយ (%)': grossRevenue > 0 ? `${((totalRefunds / grossRevenue) * 100).toFixed(1)}%` : '0%' },
-          { 'បរិយាយ (Line Item)': '៤. ចំណូលលក់សុទ្ធ (Net Revenue)', 'ចំនួន ($ USD)': Number(totalRevenue.toFixed(2)), 'ប្រាក់រៀល (KHR)': Math.round(totalRevenue * exchangeRate), 'ភាគរយ (%)': '100.0%' },
-          { 'បរិយាយ (Line Item)': '៥. ពន្ធអាករ VAT Collected', 'ចំនួន ($ USD)': -Number(totalTaxCollected.toFixed(2)), 'ប្រាក់រៀល (KHR)': -Math.round(totalTaxCollected * exchangeRate), 'ភាគរយ (%)': totalRevenue > 0 ? `${((totalTaxCollected / totalRevenue) * 100).toFixed(1)}%` : '0%' },
-          { 'បរិយាយ (Line Item)': '៦. ចំណូលសុទ្ធមិនរាប់ពន្ធ (Excl. Tax)', 'ចំនួន ($ USD)': Number(netRevenueExclTax.toFixed(2)), 'ប្រាក់រៀល (KHR)': Math.round(netRevenueExclTax * exchangeRate), 'ភាគរយ (%)': '-' },
-          { 'បរិយាយ (Line Item)': '៧. ថ្លៃដើមទំនិញលក់ចេញ (Net COGS)', 'ចំនួន ($ USD)': -Number(totalCost.toFixed(2)), 'ប្រាក់រៀល (KHR)': -Math.round(totalCost * exchangeRate), 'ភាគរយ (%)': totalRevenue > 0 ? `${((totalCost / totalRevenue) * 100).toFixed(1)}%` : '0%' },
-          { 'បរិយាយ (Line Item)': '៨. ប្រាក់ចំណេញដុល (Gross Profit)', 'ចំនួន ($ USD)': Number(grossProfit.toFixed(2)), 'ប្រាក់រៀល (KHR)': Math.round(grossProfit * exchangeRate), 'ភាគរយ (%)': `${profitMargin.toFixed(1)}%` },
-          { 'បរិយាយ (Line Item)': '៩. ចំណាយប្រតិបត្តិការទូទៅ (Total OpEx)', 'ចំនួន ($ USD)': -Number(totalOperatingExpenses.toFixed(2)), 'ប្រាក់រៀល (KHR)': -Math.round(totalOperatingExpenses * exchangeRate), 'ភាគរយ (%)': totalRevenue > 0 ? `${((totalOperatingExpenses / totalRevenue) * 100).toFixed(1)}%` : '0%' },
-          { 'បរិយាយ (Line Item)': '១០. ប្រាក់ចំណេញសុទ្ធពិត (True Net Profit / EBIT)', 'ចំនួន ($ USD)': Number(realNetProfit.toFixed(2)), 'ប្រាក់រៀល (KHR)': Math.round(realNetProfit * exchangeRate), 'ភាគរយ (%)': `${realNetMargin.toFixed(1)}%` }
+        const storeTitle = activeStore?.name || storeSettings.storeName || 'SABAY LUK';
+        const periodTitle = getAnalyticsPeriodLabel();
+        const fontKh = 'Battambang';
+        const thinBorder = {
+          top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+          bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+          left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+          right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        };
+
+        const styleTitleBanner = (ws, colsCount, titleText, subtitleText, accentArgb = 'FF0F172A') => {
+          const lastColLetter = String.fromCharCode(64 + colsCount);
+          ws.mergeCells(`A1:${lastColLetter}1`);
+          const r1 = ws.getCell('A1');
+          r1.value = titleText;
+          r1.font = { name: fontKh, size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
+          r1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: accentArgb } };
+          r1.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+          ws.getRow(1).height = 30;
+
+          ws.mergeCells(`A2:${lastColLetter}2`);
+          const r2 = ws.getCell('A2');
+          r2.value = subtitleText;
+          r2.font = { name: fontKh, size: 10, italic: true, color: { argb: 'FF475569' } };
+          r2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+          r2.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+          ws.getRow(2).height = 20;
+          ws.getRow(3).height = 10;
+        };
+
+        // ================= SHEET 1: P&L SUMMARY (ស្អាតដូចក្រដាសព្រីន ១០០%) =================
+        const wsPnl = wb.addWorksheet('P&L Summary', {
+          views: [{ showGridLines: true }],
+          pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1 }
+        });
+        wsPnl.columns = [
+          { width: 54 }, // Col A: Line Item
+          { width: 18 }, // Col B: USD
+          { width: 22 }, // Col C: KHR
+          { width: 14 }, // Col D: %
         ];
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(pnlSummaryRows), 'P&L Summary');
 
-        const opexRows = opexByCategory.map(c => ({
-          'ប្រភេទចំណាយ': c.label,
-          'ចំនួនលើក': c.count,
-          'ទឹកប្រាក់ ($ USD)': Number(c.amount.toFixed(2)),
-          'ប្រាក់រៀល (KHR)': Math.round(c.amount * exchangeRate),
-          '% នៃចំណាយសរុប': `${c.percentOfOpex.toFixed(1)}%`,
-          '% ធៀបចំណូល': `${c.percentOfRev.toFixed(1)}%`
-        }));
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(opexRows.length ? opexRows : [{ 'ព័ត៌មាន': 'គ្មានចំណាយក្នុងកាលបរិច្ឆេទនេះ' }]), 'OpEx Breakdown');
+        styleTitleBanner(
+          wsPnl,
+          4,
+          `${storeTitle} — របាយការណ៍ចំណូល-ចំណាយ & ចំណេញខាត (P&L STATEMENT)`,
+          `កាលបរិច្ឆេទ: ${periodTitle}  •  ប៉ុស្តិ៍: ${analyticsChannel}  •  កាលបរិច្ឆេទ Export: ${new Date().toLocaleString()}`,
+          'FF0F172A'
+        );
 
-        const prodRows = sortedTopProducts.map(p => ({
-          'SKU': p.sku,
-          'ឈ្មោះទំនិញ': p.name,
-          'ប្រភេទ': p.category,
-          'លក់បាន (Net Qty)': p.qty,
-          'ចំណូល ($)': Number(p.revenue.toFixed(2)),
-          'ថ្លៃដើម ($)': Number(p.cost.toFixed(2)),
-          'ចំណេញដុល ($)': Number(p.profit.toFixed(2)),
-          'Margin %': `${p.margin.toFixed(1)}%`
-        }));
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(prodRows.length ? prodRows : [{ 'ព័ត៌មាន': 'គ្មានទិន្នន័យលក់' }]), 'Product P&L');
+        const hdrRow = wsPnl.addRow(['ធាតុគណនេយ្យ (P&L Line Item)', 'USD ($)', 'KHR (៛)', 'ភាគរយ (%)']);
+        hdrRow.height = 24;
+        hdrRow.eachCell((cell, colNum) => {
+          cell.font = { name: fontKh, size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+          cell.alignment = { vertical: 'middle', horizontal: colNum === 1 ? 'left' : 'right', indent: colNum === 1 ? 1 : 0 };
+          cell.border = thinBorder;
+        });
 
-        const invRows = finalFilteredOrders.map(o => ({
-          'Order ID': o.order_id || o.id,
-          'កាលបរិច្ឆេទ': o.created_at ? new Date(o.created_at).toLocaleString() : '',
-          'ប៉ុស្តិ៍': o.order_type || 'POS',
-          'អតិថិជន': o.customer || 'អតិថិជនទូទៅ',
-          'វិធីទូទាត់': o.payment || 'Cash',
-          'ស្ថានភាព': o.status || 'Completed',
-          'ចំណូលសុទ្ធ ($)': Number(getOrderNetTotal(o).toFixed(2)),
-          'COGS ($)': Number(getOrderCost(o).toFixed(2))
-        }));
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(invRows.length ? invRows : [{ 'ព័ត៌មាន': 'គ្មានវិក្កយបត្រ' }]), 'Sales Invoices');
+        const pnlLines = [
+          {
+            label: `១. ចំណូលលក់ដុល (Gross Sales - ${totalOrdersCount} វិក្កយបត្រ)`,
+            usd: Number(grossRevenue.toFixed(2)),
+            khr: Math.round(grossRevenue * exchangeRate),
+            pct: '100.0%',
+            bg: 'FFFFFFFF',
+            textColor: 'FF0F172A',
+            bold: false
+          },
+          {
+            label: '២. ដក បញ្ចុះតម្លៃ & ប័ណ្ណ Promotion (Discounts)',
+            usd: -Number(totalDiscounts.toFixed(2)),
+            khr: -Math.round(totalDiscounts * exchangeRate),
+            pct: grossRevenue > 0 ? `${((totalDiscounts / grossRevenue) * 100).toFixed(1)}%` : '0.0%',
+            bg: 'FFF8FAFC',
+            textColor: 'FFBE123C',
+            bold: false
+          },
+          {
+            label: '៣. ដក បង្វិលសងប្រាក់ (Refunds & Returns)',
+            usd: -Number(totalRefunds.toFixed(2)),
+            khr: -Math.round(totalRefunds * exchangeRate),
+            pct: grossRevenue > 0 ? `${((totalRefunds / grossRevenue) * 100).toFixed(1)}%` : '0.0%',
+            bg: 'FFFFFFFF',
+            textColor: 'FFBE123C',
+            bold: false
+          },
+          {
+            label: '៤. ចំណូលលក់សុទ្ធ (Net Sales Revenue)',
+            usd: Number(totalRevenue.toFixed(2)),
+            khr: Math.round(totalRevenue * exchangeRate),
+            pct: '100.0%',
+            bg: 'FFF0FDF4',
+            textColor: 'FF065F46',
+            bold: true
+          },
+          {
+            label: '៥. ដក ពន្ធអាករ (Tax / VAT Collected)',
+            usd: -Number(totalTaxCollected.toFixed(2)),
+            khr: -Math.round(totalTaxCollected * exchangeRate),
+            pct: totalRevenue > 0 ? `${((totalTaxCollected / totalRevenue) * 100).toFixed(1)}%` : '0.0%',
+            bg: 'FFFFFFFF',
+            textColor: 'FF92400E',
+            bold: false
+          },
+          {
+            label: '៦. ចំណូលសុទ្ធមិនរាប់ពន្ធ (Net Revenue Excl. Tax)',
+            usd: Number(netRevenueExclTax.toFixed(2)),
+            khr: Math.round(netRevenueExclTax * exchangeRate),
+            pct: totalRevenue > 0 ? `${((netRevenueExclTax / totalRevenue) * 100).toFixed(1)}%` : '100.0%',
+            bg: 'FFF8FAFC',
+            textColor: 'FF0F172A',
+            bold: true
+          },
+          {
+            label: `៧. ដក ថ្លៃដើមទំនិញលក់ចេញ (Net COGS - ${totalItemsSold} ឯកតា)`,
+            usd: -Number(totalCost.toFixed(2)),
+            khr: -Math.round(totalCost * exchangeRate),
+            pct: netRevenueExclTax > 0 ? `${((totalCost / netRevenueExclTax) * 100).toFixed(1)}%` : '0.0%',
+            bg: 'FFFFFFFF',
+            textColor: 'FFDC2626',
+            bold: false
+          },
+          {
+            label: `៨. ប្រាក់ចំណេញដុល (Gross Profit • Margin ${profitMargin.toFixed(1)}%)`,
+            usd: Number(grossProfit.toFixed(2)),
+            khr: Math.round(grossProfit * exchangeRate),
+            pct: `${profitMargin.toFixed(1)}%`,
+            bg: 'FFEFF6FF',
+            textColor: 'FF1D4ED8',
+            bold: true
+          },
+          {
+            label: `៩. ដក ចំណាយប្រតិបត្តិការទូទៅ (Total OpEx - ${filteredExpensesInPeriod.length} លើក)`,
+            usd: -Number(totalOperatingExpenses.toFixed(2)),
+            khr: -Math.round(totalOperatingExpenses * exchangeRate),
+            pct: netRevenueExclTax > 0 ? `${((totalOperatingExpenses / netRevenueExclTax) * 100).toFixed(1)}%` : '0.0%',
+            bg: 'FFFFFFFF',
+            textColor: 'FFB45309',
+            bold: false
+          },
+          {
+            label: `១០. ប្រាក់ចំណេញសុទ្ធពិតប្រាកដ (True Net Profit / EBIT • ${realNetMargin.toFixed(1)}%)`,
+            usd: Number(realNetProfit.toFixed(2)),
+            khr: Math.round(realNetProfit * exchangeRate),
+            pct: `${realNetMargin.toFixed(1)}%`,
+            bg: realNetProfit >= 0 ? 'FFDCFCE7' : 'FFFFE4E6',
+            textColor: realNetProfit >= 0 ? 'FF047857' : 'FFBE123C',
+            bold: true,
+            isTotal: true
+          }
+        ];
 
-        XLSX.writeFile(wb, `SabayLuk_PnL_FullReport_${analyticsPeriod}_${todayStr}.xlsx`);
-        setToastNotification('📊 បានទាញយករបាយការណ៍ P&L Full Option (.xlsx) ៤ តារាងជោគជ័យ!');
+        pnlLines.forEach(item => {
+          const row = wsPnl.addRow([item.label, item.usd, item.khr, item.pct]);
+          row.height = item.isTotal ? 26 : 22;
+          row.eachCell((cell, colNum) => {
+            cell.font = {
+              name: colNum === 1 ? fontKh : 'Consolas',
+              size: item.isTotal ? 11 : 10,
+              bold: item.bold,
+              color: { argb: item.textColor }
+            };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: item.bg } };
+            cell.border = item.isTotal
+              ? {
+                  top: { style: 'medium', color: { argb: realNetProfit >= 0 ? 'FF10B981' : 'FFF43F5E' } },
+                  bottom: { style: 'double', color: { argb: realNetProfit >= 0 ? 'FF10B981' : 'FFF43F5E' } },
+                  left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+                  right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+                }
+              : thinBorder;
+            if (colNum === 1) {
+              cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+            } else {
+              cell.alignment = { vertical: 'middle', horizontal: 'right' };
+            }
+            if (colNum === 2) cell.numFmt = '$#,##0.00;-$#,##0.00;"$0.00"';
+            if (colNum === 3) cell.numFmt = '#,##0" ៛";-#,##0" ៛";"0 ៛"';
+          });
+        });
+
+        // Sub-section on Sheet 1: Operating Expenses Breakdown (ដូចក្រដាសព្រីន ១០០%)
+        if (opexByCategory.length > 0) {
+          wsPnl.addRow([]).height = 12;
+          const secRow = wsPnl.addRow(['បែងចែកចំណាយប្រតិបត្តិការ (OPERATING EXPENSES BREAKDOWN)', '', '', '']);
+          wsPnl.mergeCells(`A${secRow.number}:D${secRow.number}`);
+          secRow.height = 24;
+          const secCell = wsPnl.getCell(`A${secRow.number}`);
+          secCell.font = { name: fontKh, size: 11, bold: true, color: { argb: 'FF92400E' } };
+          secCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+          secCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+
+          const opexHdr = wsPnl.addRow(['ប្រភេទចំណាយ (OpEx Category)', 'ទឹកប្រាក់ ($ USD)', 'ប្រាក់រៀល (KHR)', '% នៃ OpEx']);
+          opexHdr.height = 22;
+          opexHdr.eachCell((cell, colNum) => {
+            cell.font = { name: fontKh, size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF334155' } };
+            cell.alignment = { vertical: 'middle', horizontal: colNum === 1 ? 'left' : 'right', indent: colNum === 1 ? 1 : 0 };
+            cell.border = thinBorder;
+          });
+
+          opexByCategory.forEach((c, idx) => {
+            const r = wsPnl.addRow([
+              `${c.icon || '🏷️'} ${c.label} (${c.count} លើក)`,
+              -Number(c.amount.toFixed(2)),
+              -Math.round(c.amount * exchangeRate),
+              `${c.percentOfOpex.toFixed(1)}%`
+            ]);
+            r.height = 20;
+            r.eachCell((cell, colNum) => {
+              cell.font = {
+                name: colNum === 1 ? fontKh : 'Consolas',
+                size: 10,
+                bold: false,
+                color: { argb: colNum >= 2 && colNum <= 3 ? 'FFB45309' : 'FF1E293B' }
+              };
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF' } };
+              cell.border = thinBorder;
+              cell.alignment = { vertical: 'middle', horizontal: colNum === 1 ? 'left' : 'right', indent: colNum === 1 ? 1 : 0 };
+              if (colNum === 2) cell.numFmt = '$#,##0.00;-$#,##0.00;"$0.00"';
+              if (colNum === 3) cell.numFmt = '#,##0" ៛";-#,##0" ៛";"0 ៛"';
+            });
+          });
+        }
+
+        // ================= SHEET 2: OPEX BREAKDOWN =================
+        const wsOpex = wb.addWorksheet('OpEx Breakdown');
+        wsOpex.columns = [
+          { width: 40 },
+          { width: 12 },
+          { width: 16 },
+          { width: 20 },
+          { width: 15 },
+          { width: 15 },
+        ];
+        styleTitleBanner(wsOpex, 6, `${storeTitle} — បែងចែកចំណាយតាមប្រភេទ (OPEX BREAKDOWN)`, `កាលបរិច្ឆេទ: ${periodTitle}`, 'FFB45309');
+        const opexS2Hdr = wsOpex.addRow(['ប្រភេទចំណាយ', 'ចំនួនលើក', 'ទឹកប្រាក់ ($ USD)', 'ប្រាក់រៀល (KHR)', '% នៃចំណាយសរុប', '% ធៀបចំណូល']);
+        opexS2Hdr.height = 24;
+        opexS2Hdr.eachCell((cell, colNum) => {
+          cell.font = { name: fontKh, size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+          cell.alignment = { vertical: 'middle', horizontal: colNum === 1 ? 'left' : 'right' };
+          cell.border = thinBorder;
+        });
+        if (opexByCategory.length > 0) {
+          opexByCategory.forEach((c, idx) => {
+            const r = wsOpex.addRow([
+              `${c.icon || '🏷️'} ${c.label}`,
+              c.count,
+              Number(c.amount.toFixed(2)),
+              Math.round(c.amount * exchangeRate),
+              `${c.percentOfOpex.toFixed(1)}%`,
+              `${c.percentOfRev.toFixed(1)}%`
+            ]);
+            r.height = 20;
+            r.eachCell((cell, colNum) => {
+              cell.font = { name: colNum === 1 ? fontKh : 'Consolas', size: 10, color: { argb: 'FF0F172A' } };
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF' } };
+              cell.border = thinBorder;
+              cell.alignment = { vertical: 'middle', horizontal: colNum === 1 ? 'left' : 'right' };
+              if (colNum === 3) cell.numFmt = '$#,##0.00';
+              if (colNum === 4) cell.numFmt = '#,##0" ៛"';
+            });
+          });
+        } else {
+          wsOpex.addRow(['គ្មានចំណាយក្នុងកាលបរិច្ឆេទនេះ', 0, 0, 0, '0%', '0%']);
+        }
+
+        // ================= SHEET 3: PRODUCT P&L =================
+        const wsProd = wb.addWorksheet('Product P&L');
+        wsProd.columns = [
+          { width: 16 },
+          { width: 34 },
+          { width: 18 },
+          { width: 14 },
+          { width: 16 },
+          { width: 16 },
+          { width: 16 },
+          { width: 12 },
+        ];
+        styleTitleBanner(wsProd, 8, `${storeTitle} — ប្រាក់ចំណេញតាមមុខទំនិញ (PRODUCT PROFITABILITY)`, `កាលបរិច្ឆេទ: ${periodTitle}`, 'FF047857');
+        const prodHdr = wsProd.addRow(['SKU', 'ឈ្មោះទំនិញ', 'ប្រភេទ', 'លក់បាន (Net Qty)', 'ចំណូល ($)', 'ថ្លៃដើម ($)', 'ចំណេញដុល ($)', 'Margin %']);
+        prodHdr.height = 24;
+        prodHdr.eachCell((cell, colNum) => {
+          cell.font = { name: fontKh, size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF065F46' } };
+          cell.alignment = { vertical: 'middle', horizontal: colNum <= 3 ? 'left' : 'right' };
+          cell.border = thinBorder;
+        });
+        sortedTopProducts.forEach((p, idx) => {
+          const r = wsProd.addRow([
+            p.sku,
+            p.name,
+            p.category,
+            p.qty,
+            Number(p.revenue.toFixed(2)),
+            Number(p.cost.toFixed(2)),
+            Number(p.profit.toFixed(2)),
+            `${p.margin.toFixed(1)}%`
+          ]);
+          r.height = 20;
+          r.eachCell((cell, colNum) => {
+            cell.font = {
+              name: colNum <= 3 ? fontKh : 'Consolas',
+              size: 10,
+              bold: colNum === 7,
+              color: { argb: colNum === 7 ? (p.profit >= 0 ? 'FF047857' : 'FFBE123C') : 'FF0F172A' }
+            };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF' } };
+            cell.border = thinBorder;
+            cell.alignment = { vertical: 'middle', horizontal: colNum <= 3 ? 'left' : 'right' };
+            if (colNum >= 5 && colNum <= 7) cell.numFmt = '$#,##0.00';
+          });
+        });
+
+        // ================= SHEET 4: SALES INVOICES =================
+        const wsInv = wb.addWorksheet('Sales Invoices');
+        wsInv.columns = [
+          { width: 16 },
+          { width: 22 },
+          { width: 10 },
+          { width: 24 },
+          { width: 16 },
+          { width: 14 },
+          { width: 16 },
+          { width: 16 },
+        ];
+        styleTitleBanner(wsInv, 8, `${storeTitle} — បញ្ជីវិក្កយបត្រលក់ (SALES INVOICES LOG)`, `កាលបរិច្ឆេទ: ${periodTitle}`, 'FF1D4ED8');
+        const invHdr = wsInv.addRow(['Order ID', 'កាលបរិច្ឆេទ', 'ប៉ុស្តិ៍', 'អតិថិជន', 'វិធីទូទាត់', 'ស្ថានភាព', 'ចំណូលសុទ្ធ ($)', 'COGS ($)']);
+        invHdr.height = 24;
+        invHdr.eachCell((cell, colNum) => {
+          cell.font = { name: fontKh, size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+          cell.alignment = { vertical: 'middle', horizontal: colNum >= 7 ? 'right' : 'left' };
+          cell.border = thinBorder;
+        });
+        finalFilteredOrders.forEach((o, idx) => {
+          const r = wsInv.addRow([
+            o.order_id || o.id,
+            o.created_at ? new Date(o.created_at).toLocaleString() : '',
+            o.order_type || 'POS',
+            o.customer || 'អតិថិជនទូទៅ',
+            o.payment || 'Cash',
+            o.status || 'Completed',
+            Number(getOrderNetTotal(o).toFixed(2)),
+            Number(getOrderCost(o).toFixed(2))
+          ]);
+          r.height = 20;
+          r.eachCell((cell, colNum) => {
+            cell.font = { name: colNum <= 6 ? fontKh : 'Consolas', size: 10, color: { argb: 'FF0F172A' } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF' } };
+            cell.border = thinBorder;
+            cell.alignment = { vertical: 'middle', horizontal: colNum >= 7 ? 'right' : 'left' };
+            if (colNum >= 7) cell.numFmt = '$#,##0.00';
+          });
+        });
+
+        const buffer = await wb.xlsx.writeBuffer();
+        const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `SabayLuk_PnL_FullReport_${analyticsPeriod}_${todayStr}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+
+        setToastNotification('📊 បានទាញយករបាយការណ៍ Excel P&L ស្អាតដូចក្រដាសព្រីន (មានពណ៌ & ៤ តារាង) ជោគជ័យ!');
         setTimeout(() => setToastNotification(null), 3500);
       } catch (err) {
         alert('❌ មិនអាច Export Excel បានទេ: ' + err.message);
