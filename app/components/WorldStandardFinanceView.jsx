@@ -89,11 +89,196 @@ export default function WorldStandardFinanceView({
   const [showBalanceModal, setShowBalanceModal] = useState(false);
   const [balanceForm, setBalanceForm] = useState({ ...EMPTY_BALANCES });
 
+  // ⭐️ FULL OPTION CAPITAL & SHAREHOLDERS LEDGER (Single Owner & Multi-Partner Scoped Per Store) ⭐️
+  const getDefaultCapitalLedger = () => ({
+    mode: 'single', // 'single' | 'multi'
+    ownerName: activeStore?.name || 'ម្ចាស់អាជីវកម្ម (Owner)',
+    partners: [
+      { id: 'partner_main', name: activeStore?.name ? `ម្ចាស់ហាង (${activeStore.name})` : 'ម្ចាស់ហាង (Main Owner)', role: 'Founder / ម្ចាស់ភាគហ៊ុនធំ', phone: activeStore?.phone || '' }
+    ],
+    transactions: []
+  });
+
+  const getCleanCapitalLedger = (storeId) => {
+    if (typeof window === 'undefined') return getDefaultCapitalLedger();
+    const curId = storeId || 'store_default_sabayluk';
+    try {
+      const saved = localStorage.getItem(`sabay_capital_ledger_${curId}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            mode: parsed.mode === 'multi' ? 'multi' : 'single',
+            ownerName: parsed.ownerName || activeStore?.name || 'ម្ចាស់អាជីវកម្ម (Owner)',
+            partners: Array.isArray(parsed.partners) && parsed.partners.length > 0 ? parsed.partners : getDefaultCapitalLedger().partners,
+            transactions: Array.isArray(parsed.transactions) ? parsed.transactions : []
+          };
+        }
+      }
+    } catch (_) {}
+    return getDefaultCapitalLedger();
+  };
+
+  const [capitalLedger, setCapitalLedger] = useState(() => getCleanCapitalLedger(activeStore?.id));
+  const [showCapitalTxModal, setShowCapitalTxModal] = useState(false);
+  const [capitalModalKey, setCapitalModalKey] = useState(0);
+  const [capForm, setCapForm] = useState({
+    type: 'INJECT',
+    partnerId: 'partner_main',
+    currency: 'USD',
+    amountUsd: '',
+    amountKhr: '',
+    account: 'aba',
+    date: new Date().toLocaleDateString('en-CA'),
+    note: '',
+    slipImage: null
+  });
+  const [showPartnerModal, setShowPartnerModal] = useState(false);
+  const [editingPartner, setEditingPartner] = useState(null);
+  const [partnerForm, setPartnerForm] = useState({ name: '', role: 'Co-Founder / ដៃគូភាគហ៊ុន', phone: '' });
+  const [viewingCapitalSlip, setViewingCapitalSlip] = useState(null);
+
   // ⭐️ Realtime sync when activeStore changes ⭐️
   React.useEffect(() => {
     const clean = getCleanBalances(activeStore?.id);
     setBankBalances(clean);
+    setCapitalLedger(getCleanCapitalLedger(activeStore?.id));
   }, [activeStore?.id]);
+
+  const persistCapitalLedger = (nextLedger) => {
+    setCapitalLedger(nextLedger);
+    if (typeof window !== 'undefined') {
+      const curId = activeStore?.id || 'store_default_sabayluk';
+      try {
+        localStorage.setItem(`sabay_capital_ledger_${curId}`, JSON.stringify(nextLedger));
+      } catch (err) {
+        console.warn('⚠️ Unable to save capital ledger:', err);
+      }
+    }
+  };
+
+  const handleSwitchCapitalMode = (newMode) => {
+    persistCapitalLedger({ ...capitalLedger, mode: newMode });
+  };
+
+  const openCapitalTxModal = (type = 'INJECT', presetPartnerId = null) => {
+    const defaultPid = presetPartnerId || capitalLedger.partners[0]?.id || 'partner_main';
+    setCapForm({
+      type,
+      partnerId: defaultPid,
+      currency: 'USD',
+      amountUsd: '',
+      amountKhr: '',
+      account: 'aba',
+      date: new Date().toLocaleDateString('en-CA'),
+      note: '',
+      slipImage: null
+    });
+    setCapitalModalKey(k => k + 1);
+    setShowCapitalTxModal(true);
+  };
+
+  const closeCapitalTxModal = () => {
+    setShowCapitalTxModal(false);
+    setCapForm(prev => ({ ...prev, amountUsd: '', amountKhr: '', note: '', slipImage: null }));
+    setCapitalModalKey(k => k + 1);
+  };
+
+  const handleSaveCapitalTx = (e) => {
+    if (e) e.preventDefault();
+    const ex = Number(storeSettings?.exchangeRate) || 4100;
+    let amtUsd = 0;
+    let origAmt = 0;
+    if (capForm.currency === 'KHR') {
+      const khr = parseFloat(capForm.amountKhr);
+      if (isNaN(khr) || khr <= 0) return alert('សូមបញ្ចូលចំនួនទឹកប្រាក់ជារៀលឱ្យបានត្រឹមត្រូវ!');
+      origAmt = khr;
+      amtUsd = parseFloat((khr / ex).toFixed(2));
+    } else {
+      amtUsd = parseFloat(capForm.amountUsd);
+      if (isNaN(amtUsd) || amtUsd <= 0) return alert('សូមបញ្ចូលចំនួនទឹកប្រាក់ ($) ឱ្យបានត្រឹមត្រូវ!');
+      origAmt = amtUsd;
+    }
+
+    const matchedPartner = capitalLedger.mode === 'multi'
+      ? capitalLedger.partners.find(p => p.id === capForm.partnerId)
+      : null;
+    const actorName = capitalLedger.mode === 'multi'
+      ? (matchedPartner?.name || 'ម្ចាស់ភាគហ៊ុន')
+      : (capitalLedger.ownerName || activeStore?.name || 'ម្ចាស់ហាង (Sole Owner)');
+
+    const tx = {
+      id: `CAP-${Date.now().toString().slice(-6)}-${Math.random().toString(36).slice(2, 4).toUpperCase()}`,
+      type: capForm.type === 'DRAW' ? 'DRAW' : 'INJECT',
+      partnerId: capitalLedger.mode === 'multi' ? (matchedPartner?.id || 'partner_main') : 'sole_owner',
+      partnerName: actorName,
+      amountUsd: amtUsd,
+      currency: capForm.currency,
+      originalAmount: origAmt,
+      account: capForm.account || 'aba',
+      date: capForm.date || new Date().toLocaleDateString('en-CA'),
+      note: (capForm.note || '').trim(),
+      slipImage: capForm.slipImage || null,
+      createdAt: new Date().toISOString()
+    };
+
+    persistCapitalLedger({
+      ...capitalLedger,
+      transactions: [tx, ...capitalLedger.transactions]
+    });
+    closeCapitalTxModal();
+  };
+
+  const handleDeleteCapitalTx = (tx) => {
+    if (!window.confirm(`តើបងពិតជាចង់លុបប្រតិបត្តិការដើមទុន ${tx.id} ($${Number(tx.amountUsd || 0).toFixed(2)}) មែនទេ?`)) return;
+    persistCapitalLedger({
+      ...capitalLedger,
+      transactions: capitalLedger.transactions.filter(t => t.id !== tx.id)
+    });
+  };
+
+  const openPartnerModal = (partner = null) => {
+    setEditingPartner(partner);
+    setPartnerForm(partner ? { name: partner.name || '', role: partner.role || '', phone: partner.phone || '' } : { name: '', role: 'Co-Founder / ដៃគូភាគហ៊ុន', phone: '' });
+    setShowPartnerModal(true);
+  };
+
+  const handleSavePartner = (e) => {
+    if (e) e.preventDefault();
+    const nm = (partnerForm.name || '').trim();
+    if (!nm) return alert('សូមបញ្ចូលឈ្មោះម្ចាស់ភាគហ៊ុន!');
+    if (editingPartner) {
+      persistCapitalLedger({
+        ...capitalLedger,
+        partners: capitalLedger.partners.map(p => p.id === editingPartner.id ? { ...p, name: nm, role: partnerForm.role.trim(), phone: partnerForm.phone.trim() } : p),
+        transactions: capitalLedger.transactions.map(t => t.partnerId === editingPartner.id ? { ...t, partnerName: nm } : t)
+      });
+    } else {
+      const newP = {
+        id: `partner_${Date.now().toString(36)}`,
+        name: nm,
+        role: partnerForm.role.trim() || 'ដៃគូភាគហ៊ុន',
+        phone: partnerForm.phone.trim()
+      };
+      persistCapitalLedger({
+        ...capitalLedger,
+        partners: [...capitalLedger.partners, newP]
+      });
+    }
+    setShowPartnerModal(false);
+    setEditingPartner(null);
+  };
+
+  const handleDeletePartner = (partner) => {
+    if (capitalLedger.partners.length <= 1) return alert('ហាងត្រូវមានម្ចាស់ភាគហ៊ុនយ៉ាងតិច ១ នាក់!');
+    const used = capitalLedger.transactions.filter(t => t.partnerId === partner.id).length;
+    if (used > 0) return alert(`⛔ មិនអាចលុប "${partner.name}" បានទេ! មានប្រតិបត្តិការដើមទុនចំនួន ${used}។ សូមលុបប្រតិបត្តិការចេញជាមុនសិន!`);
+    if (!window.confirm(`តើបងពិតជាចង់លុបម្ចាស់ភាគហ៊ុន "${partner.name}" មែនទេ?`)) return;
+    persistCapitalLedger({
+      ...capitalLedger,
+      partners: capitalLedger.partners.filter(p => p.id !== partner.id)
+    });
+  };
 
   const openBalanceModal = () => {
     setBalanceForm({ ...bankBalances });
@@ -408,34 +593,73 @@ export default function WorldStandardFinanceView({
         return s + (unitCost * Math.abs(Number(m.qty_change) || 0));
       }, 0);
 
-    // Effective balances = Opening configured balance + Real-time sales collections
+    // ⭐️ Capital Injection & Owner Drawing Ledger Sync ⭐️
+    const capTxs = Array.isArray(capitalLedger?.transactions) ? capitalLedger.transactions : [];
+    const capitalInjectionsTotal = capTxs.filter(t => t.type !== 'DRAW').reduce((s, t) => s + (Number(t.amountUsd) || 0), 0);
+    const capitalDrawingsTotal = capTxs.filter(t => t.type === 'DRAW').reduce((s, t) => s + (Number(t.amountUsd) || 0), 0);
+    const netLedgerCapital = capitalInjectionsTotal - capitalDrawingsTotal;
+    const capitalFlowByAcc = { aba: 0, acleda: 0, pos_cash: 0, petty_cash: 0, equipment: 0, other: 0 };
+    capTxs.forEach(t => {
+      const sign = t.type === 'DRAW' ? -1 : 1;
+      const acc = t.account || 'aba';
+      if (capitalFlowByAcc[acc] !== undefined) {
+        capitalFlowByAcc[acc] += sign * (Number(t.amountUsd) || 0);
+      } else {
+        capitalFlowByAcc.other += sign * (Number(t.amountUsd) || 0);
+      }
+    });
+
+    // Effective balances = Opening configured balance + Real-time sales collections + Capital Ledger Flows
     const openingCashTotal = Number(bankBalances.posDrawerCash || 0) + Number(bankBalances.abaUsd || 0) + (Number(bankBalances.abaKhr || 0) / exchangeRate) + Number(bankBalances.acledaUsd || 0) + (Number(bankBalances.acledaKhr || 0) / exchangeRate) + Number(bankBalances.pettyCash || 0);
-    const effectiveCashInDrawer = Number(bankBalances.posDrawerCash || 0) + orderCashCollected;
-    const effectiveAbaBank = Number(bankBalances.abaUsd || 0) + (Number(bankBalances.abaKhr || 0) / exchangeRate) + orderBankCollected;
-    const effectiveAcledaBank = Number(bankBalances.acledaUsd || 0) + (Number(bankBalances.acledaKhr || 0) / exchangeRate);
-    const effectivePettyCash = Number(bankBalances.pettyCash || 0);
+    const effectiveCashInDrawer = Number(bankBalances.posDrawerCash || 0) + orderCashCollected + capitalFlowByAcc.pos_cash;
+    const effectiveAbaBank = Number(bankBalances.abaUsd || 0) + (Number(bankBalances.abaKhr || 0) / exchangeRate) + orderBankCollected + capitalFlowByAcc.aba;
+    const effectiveAcledaBank = Number(bankBalances.acledaUsd || 0) + (Number(bankBalances.acledaKhr || 0) / exchangeRate) + capitalFlowByAcc.acleda;
+    const effectivePettyCash = Number(bankBalances.pettyCash || 0) + capitalFlowByAcc.petty_cash;
+    const effectiveStoreEquipment = Number(bankBalances.storeEquipment || 0) + capitalFlowByAcc.equipment;
 
     // Total Liquid Cash in Hand & Bank Accounts
     const totalCashBank = effectiveCashInDrawer + effectiveAbaBank + effectiveAcledaBank + effectivePettyCash;
 
+    // Paid-in Capital & Net Capital (Opening Initial Capital + Ledger Injections - Owner Drawings)
+    const initialCapitalOpening = Number(bankBalances.initialCapital || 0);
+    const paidInCapitalTotal = initialCapitalOpening + capitalInjectionsTotal;
+    const effectiveNetCapital = paidInCapitalTotal - capitalDrawingsTotal;
+
     // Cash Flow 3 Sections (Direct Method)
     const cashCollectedFromSales = Math.max(0, orderCashCollected + orderBankCollected);
     const netCashFromOperations = cashCollectedFromSales - totalOPEX;
-    const netCashFromInvesting = -(Number(bankBalances.storeEquipment || 0));
-    const netCashFromFinancing = Number(bankBalances.initialCapital || 0);
+    const netCashFromInvesting = -effectiveStoreEquipment;
+    const netCashFromFinancing = effectiveNetCapital;
     const netCashIncrease = netCashFromOperations + netCashFromInvesting + netCashFromFinancing;
 
     // Balance Sheet totals (100% Double-Entry Match)
     const totalCurrentAssets = totalCashBank + totalInventoryCostValue + autoAccountsReceivable;
-    const totalNonCurrentAssets = Number(bankBalances.storeEquipment || 0);
+    const totalNonCurrentAssets = effectiveStoreEquipment;
     const totalAssets = totalCurrentAssets + totalNonCurrentAssets;
 
     const totalCurrentLiabilities = Number(bankBalances.accountsPayable || 0) + totalTax;
     const totalLiabilities = totalCurrentLiabilities;
 
-    const initialCapital = Number(bankBalances.initialCapital || 0);
-    const retainedEarnings = totalAssets - totalLiabilities - initialCapital;
-    const totalEquity = initialCapital + retainedEarnings;
+    const retainedEarnings = totalAssets - totalLiabilities - effectiveNetCapital;
+    const totalEquity = effectiveNetCapital + retainedEarnings;
+    const roiPercent = effectiveNetCapital > 0 ? ((netProfit / effectiveNetCapital) * 100) : 0;
+
+    // Multi-Partner Equity & Shareholding Breakdown
+    const partnerStats = (capitalLedger?.partners || []).map(p => {
+      const pTxs = capTxs.filter(t => t.partnerId === p.id);
+      const injected = pTxs.filter(t => t.type !== 'DRAW').reduce((s, t) => s + (Number(t.amountUsd) || 0), 0);
+      const withdrawn = pTxs.filter(t => t.type === 'DRAW').reduce((s, t) => s + (Number(t.amountUsd) || 0), 0);
+      const netCapital = injected - withdrawn;
+      return { ...p, injected, withdrawn, netCapital, txCount: pTxs.length };
+    });
+    const totalPartnerPositive = partnerStats.reduce((s, p) => s + Math.max(0, p.netCapital), 0);
+    const partnerEquityRows = partnerStats.map(p => {
+      const sharePercent = totalPartnerPositive > 0
+        ? (Math.max(0, p.netCapital) / totalPartnerPositive) * 100
+        : (100 / Math.max(1, partnerStats.length));
+      const estimatedProfitShare = netProfit * (sharePercent / 100);
+      return { ...p, sharePercent, estimatedProfitShare };
+    });
 
     // Period-normalized Financial Ratios
     const periodDaysMap = {
@@ -498,6 +722,16 @@ export default function WorldStandardFinanceView({
       effectiveAbaBank,
       effectiveAcledaBank,
       effectivePettyCash,
+      effectiveStoreEquipment,
+      capitalInjectionsTotal,
+      capitalDrawingsTotal,
+      netLedgerCapital,
+      initialCapitalOpening,
+      paidInCapitalTotal,
+      effectiveNetCapital,
+      capitalFlowByAcc,
+      roiPercent,
+      partnerEquityRows,
       totalAssets,
       totalCurrentAssets,
       totalNonCurrentAssets,
@@ -512,7 +746,7 @@ export default function WorldStandardFinanceView({
       quickRatio,
       opexRatio
     };
-  }, [filteredOrders, filteredExpenses, products, customers, stockMovements, bankBalances, exchangeRate, period, customStartDate, customEndDate]);
+  }, [filteredOrders, filteredExpenses, products, customers, stockMovements, bankBalances, capitalLedger, exchangeRate, period, customStartDate, customEndDate]);
 
   // Print Official A4 Statement of Profit or Loss (IFRS Format)
   const handlePrintPnLStatement = () => {
@@ -757,7 +991,7 @@ export default function WorldStandardFinanceView({
               <div style="font-weight: 900; text-transform: uppercase; font-size: 10px; color: #334155; margin-bottom: 8px;">ទ្រព្យសកម្មអចល័ត (Non-Current Assets)</div>
               <div style="display: flex; justify-content: space-between; padding: 4px 0;">
                 <span>• គ្រឿងតុបតែង & ឧបករណ៍ POS</span>
-                <span style="font-family: monospace; font-weight: bold;">${formatMoney(bankBalances.storeEquipment)}</span>
+                <span style="font-family: monospace; font-weight: bold;">${formatMoney(metrics.effectiveStoreEquipment)}</span>
               </div>
             </div>
           </div>
@@ -788,11 +1022,15 @@ export default function WorldStandardFinanceView({
 
             <!-- Equity -->
             <div style="background: #f8fafc; padding: 12px; border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 10px;">
-              <div style="font-weight: 900; text-transform: uppercase; font-size: 10px; color: #047857; margin-bottom: 8px;">មូលធនម្ចាស់ (Owner's Equity)</div>
+              <div style="font-weight: 900; text-transform: uppercase; font-size: 10px; color: #047857; margin-bottom: 8px;">មូលធនម្ចាស់ (Owner's Equity • ${capitalLedger.mode === 'multi' ? 'ភាគហ៊ុន' : 'ម្ចាស់តែម្នាក់'})</div>
               <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dotted #cbd5e1;">
-                <span>• ដើមទុនវិនិយោគដំបូង</span>
-                <span style="font-family: monospace; font-weight: bold;">${formatMoney(bankBalances.initialCapital)}</span>
+                <span>• ដើមទុនវិនិយោគសរុប (Paid-in Capital)</span>
+                <span style="font-family: monospace; font-weight: bold;">${formatMoney(metrics.paidInCapitalTotal)}</span>
               </div>
+              ${metrics.capitalDrawingsTotal > 0 ? `<div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dotted #cbd5e1; color: #be123c;">
+                <span>• ដក៖ ការដកទុន / ដកចំណេញម្ចាស់ (Drawings)</span>
+                <span style="font-family: monospace; font-weight: bold;">-${formatMoney(metrics.capitalDrawingsTotal)}</span>
+              </div>` : ''}
               <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dotted #cbd5e1;">
                 <span>• ប្រាក់ចំណេញរក្សាទុក & គ្រានេះ</span>
                 <span style="font-family: monospace; font-weight: bold; color: #047857;">${formatMoney(metrics.retainedEarnings)}</span>
@@ -879,7 +1117,9 @@ export default function WorldStandardFinanceView({
           <tr><td style="padding:6px 8px 6px 24px;color:#64748b">• កំណត់ចំណាំ៖ ការនាំចូលស្តុកទំនិញក្នុងគ្រា (Inventory Inflows)</td><td style="padding:6px 8px;text-align:right;font-family:monospace;color:#64748b">${formatMoney(metrics.periodStockPurchasesCost)}</td></tr>
 
           <tr style="background:#f5f3ff;font-weight:900"><td colspan="2" style="padding:8px;color:#6d28d9">៣. លំហូរសាច់ប្រាក់ពីការផ្តល់ហិរញ្ញប្បទាន (Financing Activities - CFF)</td></tr>
-          <tr><td style="padding:6px 8px 6px 24px">(+) ដើមទុនវិនិយោគរបស់ម្ចាស់ហាង (Owner Capital Injection)</td><td style="padding:6px 8px;text-align:right;font-family:monospace;color:#6d28d9">${formatMoney(metrics.netCashFromFinancing)}</td></tr>
+          <tr><td style="padding:6px 8px 6px 24px">(+) ដើមទុនវិនិយោគសរុប (Initial + Capital Injections)</td><td style="padding:6px 8px;text-align:right;font-family:monospace;color:#047857;font-weight:bold">+${formatMoney(metrics.paidInCapitalTotal)}</td></tr>
+          <tr><td style="padding:6px 8px 6px 24px">(-) ការដកទុន / ដកប្រាក់ចំណេញម្ចាស់ (Owner Drawings)</td><td style="padding:6px 8px;text-align:right;font-family:monospace;color:#dc2626">-${formatMoney(metrics.capitalDrawingsTotal)}</td></tr>
+          <tr style="border-top:1px solid #cbd5e1;font-weight:900;background:#faf5ff"><td style="padding:7px 8px">សាច់ប្រាក់សុទ្ធពីហិរញ្ញប្បទាន (Net CFF)</td><td style="padding:7px 8px;text-align:right;font-family:monospace;color:#6d28d9">${formatMoney(metrics.netCashFromFinancing)}</td></tr>
 
           <tr style="border-top:2px solid #0f172a;background:#f1f5f9;font-weight:900"><td style="padding:8px">សាច់ប្រាក់ដើមគ្រា (Opening Cash & Bank)</td><td style="padding:8px;text-align:right;font-family:monospace">${formatMoney(metrics.openingCashTotal)}</td></tr>
           <tr style="background:#0f172a;color:#fcd34d;font-weight:900;font-size:13px"><td style="padding:10px 8px">សមតុល្យសាច់ប្រាក់ & ធនាគារបច្ចុប្បន្ន (Current Liquid Position)</td><td style="padding:10px 8px;text-align:right;font-family:monospace">${formatMoney(metrics.totalCashBank)}</td></tr>
@@ -1045,13 +1285,14 @@ export default function WorldStandardFinanceView({
         { sec: 'CURRENT ASSETS', code: '1300', name: 'តម្លៃស្តុកទំនិញក្នុងឃ្លាំង (Inventory at Cost)', amt: metrics.totalInventoryCostValue, bg: 'FFFFFFFF', color: 'FF1D4ED8', bold: true },
         { sec: 'CURRENT ASSETS', code: '1400', name: 'បំណុលត្រូវទារ (A/R: CRM + Credit + COD)', amt: metrics.autoAccountsReceivable, bg: 'FFF8FAFC', color: 'FF0F172A' },
         { sec: 'CURRENT ASSETS', code: '1499', name: 'សរុបទ្រព្យសកម្មចរន្ត (Total Current Assets)', amt: metrics.totalCurrentAssets, bg: 'FFECFDF5', color: 'FF047857', bold: true },
-        { sec: 'NON-CURRENT ASSETS', code: '1500', name: 'គ្រឿងតុបតែងហាង & ឧបករណ៍ POS Equipment', amt: Number(bankBalances.storeEquipment || 0), bg: 'FFFFFFFF', color: 'FF0F172A' },
+        { sec: 'NON-CURRENT ASSETS', code: '1500', name: 'គ្រឿងតុបតែងហាង & ឧបករណ៍ POS Equipment', amt: metrics.effectiveStoreEquipment, bg: 'FFFFFFFF', color: 'FF0F172A' },
         { sec: 'TOTAL ASSETS', code: '1999', name: 'ទ្រព្យសកម្មសរុប (TOTAL ASSETS)', amt: metrics.totalAssets, bg: 'FFDCFCE7', color: 'FF065F46', bold: true, isTotal: true },
         { sec: 'LIABILITIES', code: '2100', name: 'បំណុលត្រូវសងអ្នកផ្គត់ផ្គង់ (Accounts Payable)', amt: Number(bankBalances.accountsPayable || 0), bg: 'FFFFFFFF', color: 'FFBE123C' },
         { sec: 'LIABILITIES', code: '2200', name: 'ពន្ធអាករត្រូវបង់ (Sales Tax / VAT Payable)', amt: metrics.totalTax, bg: 'FFF8FAFC', color: 'FF0F172A' },
         { sec: 'TOTAL LIABILITIES', code: '2999', name: 'សរុបបំណុល (TOTAL LIABILITIES)', amt: metrics.totalLiabilities, bg: 'FFFFF1F2', color: 'FFBE123C', bold: true },
-        { sec: 'EQUITY', code: '3100', name: 'ដើមទុនវិនិយោគដំបូង (Initial Capital Investment)', amt: Number(bankBalances.initialCapital || 0), bg: 'FFFFFFFF', color: 'FF0F172A' },
-        { sec: 'EQUITY', code: '3200', name: 'ប្រាក់ចំណេញរក្សាទុក & គ្រានេះ (Retained Earnings)', amt: metrics.retainedEarnings, bg: 'FFF8FAFC', color: 'FF047857', bold: true },
+        { sec: 'EQUITY', code: '3100', name: 'ដើមទុនវិនិយោគសរុប (Paid-in Capital)', amt: metrics.paidInCapitalTotal, bg: 'FFFFFFFF', color: 'FF0F172A' },
+        { sec: 'EQUITY', code: '3150', name: 'ដក៖ ការដកទុន / ដកចំណេញម្ចាស់ (Owner Drawings)', amt: -metrics.capitalDrawingsTotal, bg: 'FFF8FAFC', color: 'FFBE123C' },
+        { sec: 'EQUITY', code: '3200', name: 'ប្រាក់ចំណេញរក្សាទុក & គ្រានេះ (Retained Earnings)', amt: metrics.retainedEarnings, bg: 'FFFFFFFF', color: 'FF047857', bold: true },
         { sec: 'TOTAL EQUITY', code: '3999', name: 'សរុបមូលធនម្ចាស់ (TOTAL EQUITY)', amt: metrics.totalEquity, bg: 'FFEFF6FF', color: 'FF1D4ED8', bold: true },
         { sec: 'BALANCED MATCH', code: '2+3', name: 'សរុបបំណុល និងមូលធន (TOTAL LIABILITIES & EQUITY)', amt: metrics.totalLiabilities + metrics.totalEquity, bg: 'FFDBEAFE', color: 'FF1E3A8A', bold: true, isTotal: true }
       ];
@@ -1099,7 +1340,9 @@ export default function WorldStandardFinanceView({
         { sec: '១. CFO - Subtotal', desc: 'សាច់ប្រាក់សុទ្ធពីប្រតិបត្តិការ (Net CFO)', amt: metrics.netCashFromOperations, bg: 'FFECFDF5', color: 'FF047857', bold: true },
         { sec: '២. CFI - Investing', desc: '(-) ទិញគ្រឿងបរិក្ខារ & ឧបករណ៍ POS (CAPEX / Equipment)', amt: metrics.netCashFromInvesting, bg: 'FFFFFFFF', color: 'FFDC2626', bold: false },
         { sec: '២. CFI - Memo', desc: '• កំណត់ចំណាំ៖ ការនាំចូលស្តុកទំនិញក្នុងគ្រា (Stock Inflows)', amt: metrics.periodStockPurchasesCost, bg: 'FFF8FAFC', color: 'FF64748B', bold: false },
-        { sec: '៣. CFF - Financing', desc: '(+) ដើមទុនវិនិយោគរបស់ម្ចាស់ហាង (Owner Capital Injection)', amt: metrics.netCashFromFinancing, bg: 'FFF5F3FF', color: 'FF6D28D9', bold: true },
+        { sec: '៣. CFF - Financing', desc: '(+) ដើមទុនវិនិយោគសរុប (Initial + Capital Injections)', amt: metrics.paidInCapitalTotal, bg: 'FFFFFFFF', color: 'FF047857', bold: false },
+        { sec: '៣. CFF - Financing', desc: '(-) ការដកទុន / ដកប្រាក់ចំណេញម្ចាស់ (Owner Drawings)', amt: -metrics.capitalDrawingsTotal, bg: 'FFF8FAFC', color: 'FFDC2626', bold: false },
+        { sec: '៣. CFF - Subtotal', desc: 'សាច់ប្រាក់សុទ្ធពីហិរញ្ញប្បទាន (Net CFF)', amt: metrics.netCashFromFinancing, bg: 'FFF5F3FF', color: 'FF6D28D9', bold: true },
         { sec: 'Cash Bridge', desc: 'សាច់ប្រាក់ & ធនាគារដើមគ្រា (Opening Cash & Bank)', amt: metrics.openingCashTotal, bg: 'FFF1F5F9', color: 'FF0F172A', bold: true },
         { sec: 'Closing Position', desc: 'សមតុល្យសាច់ប្រាក់ & ធនាគារបច្ចុប្បន្ន (Current Liquid Position)', amt: metrics.totalCashBank, bg: 'FF0F172A', color: 'FFFCD34D', bold: true, isDarkTotal: true }
       ];
@@ -1143,10 +1386,10 @@ export default function WorldStandardFinanceView({
         { code: '1210', name: 'ធនាគារ ACLEDA & Petty Cash', dr: metrics.effectiveAcledaBank + metrics.effectivePettyCash, cr: 0 },
         { code: '1300', name: 'ស្តុកទំនិញជាក់ស្តែង (Inventory Valuation at Cost)', dr: metrics.totalInventoryCostValue, cr: 0 },
         { code: '1400', name: 'បំណុលត្រូវទារអតិថិជន (Accounts Receivable / CRM / COD)', dr: metrics.autoAccountsReceivable, cr: 0 },
-        { code: '1500', name: 'ឧបករណ៍ POS & គ្រឿងតុបតែងហាង (Non-Current Assets)', dr: Number(bankBalances.storeEquipment || 0), cr: 0 },
+        { code: '1500', name: 'ឧបករណ៍ POS & គ្រឿងតុបតែងហាង (Non-Current Assets)', dr: metrics.effectiveStoreEquipment, cr: 0 },
         { code: '2100', name: 'បំណុលត្រូវសងអ្នកផ្គត់ផ្គង់ (Accounts Payable)', dr: 0, cr: Number(bankBalances.accountsPayable || 0) },
         { code: '2200', name: 'ពន្ធអាករត្រូវបង់ (Sales Tax / VAT Payable)', dr: 0, cr: metrics.totalTax },
-        { code: '3100', name: 'ដើមទុនវិនិយោគដំបូង (Owner Initial Capital)', dr: 0, cr: Number(bankBalances.initialCapital || 0) },
+        { code: '3100', name: 'ដើមទុនវិនិយោគសុទ្ធ (Paid-in Capital Net of Drawings)', dr: Math.max(0, -metrics.effectiveNetCapital), cr: Math.max(0, metrics.effectiveNetCapital) },
         { code: '3200', name: 'ប្រាក់ចំណេញរក្សាទុក & គ្រាបច្ចុប្បន្ន (Retained Earnings)', dr: Math.max(0, -metrics.retainedEarnings), cr: Math.max(0, metrics.retainedEarnings) }
       ];
       let sumDr = 0;
@@ -1281,6 +1524,62 @@ export default function WorldStandardFinanceView({
           cell.alignment = { vertical: 'middle', horizontal: colNum === 6 || colNum === 7 ? 'right' : 'left' };
           if (colNum === 6) cell.numFmt = '$#,##0.00';
           if (colNum === 7) cell.numFmt = '#,##0" ៛"';
+        });
+      });
+
+      // ================= 7. CAPITAL & SHAREHOLDERS LEDGER =================
+      const wsCap = wb.addWorksheet('Capital_&_Shareholders');
+      wsCap.columns = [
+        { width: 14 },
+        { width: 12 },
+        { width: 28 },
+        { width: 16 },
+        { width: 18 },
+        { width: 20 },
+        { width: 16 },
+        { width: 28 },
+      ];
+      styleBanner(
+        wsCap,
+        8,
+        `${storeName} — តារាងគ្រប់គ្រងដើមទុន & ភាគហ៊ុន (CAPITAL & EQUITY LEDGER)`,
+        `របៀបគ្រប់គ្រង: ${capitalLedger.mode === 'multi' ? 'ភាគហ៊ុនច្រើននាក់ (Multi-Partner)' : 'ម្ចាស់តែម្នាក់ (Sole Owner)'} • ទុនសុទ្ធបច្ចុប្បន្ន: $${metrics.effectiveNetCapital.toFixed(2)} • ROI: ${metrics.roiPercent.toFixed(1)}%`,
+        'FF6D28D9'
+      );
+      const capHdr = wsCap.addRow(['លេខសម្គាល់', 'កាលបរិច្ឆេទ', 'ម្ចាស់ទុន / ភាគហ៊ុន', 'ប្រភេទ', 'ទឹកប្រាក់ ($)', 'ប្រាក់រៀល (KHR)', 'ចូល/ចេញគណនី', 'កំណត់ចំណាំ']);
+      capHdr.height = 24;
+      capHdr.eachCell((cell, colNum) => {
+        cell.font = { name: fontKh, size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF5B21B6' } };
+        cell.alignment = { vertical: 'middle', horizontal: colNum === 5 || colNum === 6 ? 'right' : 'left' };
+        cell.border = thinBorder;
+      });
+      const accNamesMap = { aba: 'ABA Bank', acleda: 'ACLEDA Bank', pos_cash: 'POS Drawer', petty_cash: 'Petty Cash', equipment: 'Equipment', other: 'Other/Stock' };
+      (capitalLedger.transactions || []).forEach((t, idx) => {
+        const signAmt = t.type === 'DRAW' ? -Number(t.amountUsd || 0) : Number(t.amountUsd || 0);
+        const r = wsCap.addRow([
+          t.id,
+          t.date,
+          t.partnerName,
+          t.type === 'DRAW' ? 'ដកទុន / ចំណេញ' : 'ដាក់ទុនបន្ថែម',
+          Number(signAmt.toFixed(2)),
+          Math.round(signAmt * exchangeRate),
+          accNamesMap[t.account] || t.account,
+          t.note || ''
+        ]);
+        r.height = 20;
+        r.eachCell((cell, colNum) => {
+          cell.font = {
+            name: colNum === 5 || colNum === 6 ? 'Consolas' : fontKh,
+            size: 10,
+            bold: colNum === 5,
+            color: { argb: colNum === 5 ? (t.type === 'DRAW' ? 'FFBE123C' : 'FF047857') : 'FF0F172A' }
+          };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF' } };
+          cell.border = thinBorder;
+          cell.alignment = { vertical: 'middle', horizontal: colNum === 5 || colNum === 6 ? 'right' : 'left' };
+          if (colNum === 5) cell.numFmt = '+$#,##0.00;-$#,##0.00;"$0.00"';
+          if (colNum === 6) cell.numFmt = '#,##0" ៛";-#,##0" ៛";"0 ៛"';
         });
       });
 
@@ -1596,15 +1895,26 @@ export default function WorldStandardFinanceView({
             <span>ព្រីន P&L</span>
           </button>
 
+          {/* Quick Add Capital Button */}
+          <button
+            type="button"
+            onClick={() => openCapitalTxModal('INJECT')}
+            className="bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 px-3.5 py-2 rounded-2xl font-black text-xs transition shadow-xs flex items-center gap-1.5 cursor-pointer active:scale-95"
+            title="ដាក់ទុនបន្ថែម ឬគ្រប់គ្រងដើមទុនហាង"
+          >
+            <span>💎</span>
+            <span>+ ដើមទុន</span>
+          </button>
+
           {/* Export Full Financial Audit */}
           <button
             type="button"
             onClick={handleExportFullFinancialAudit}
             className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 px-4 py-2 rounded-2xl font-black text-xs transition shadow-xs flex items-center gap-1.5 cursor-pointer active:scale-95"
-            title="ទាញយករបាយការណ៍ហិរញ្ញវត្ថុ IFRS ៦ សន្លឹកពេញលេញជា Excel"
+            title="ទាញយករបាយការណ៍ហិរញ្ញវត្ថុ IFRS ៧ សន្លឹកពេញលេញជា Excel"
           >
             <span>📥</span>
-            <span>Export 6-Sheet Audit (.xlsx)</span>
+            <span>Export 7-Sheet Audit (.xlsx)</span>
           </button>
         </div>
       </div>
@@ -1767,6 +2077,17 @@ export default function WorldStandardFinanceView({
         >
           <span>🏦</span>
           <span>ធនាគារ & ថតសាច់ប្រាក់ (Cash & Bank Accounts)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveFinanceTab('capital')}
+          className={`px-4 py-2.5 rounded-2xl font-black text-xs transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+            activeFinanceTab === 'capital' ? 'bg-purple-700 text-white shadow-sm' : 'text-purple-700 hover:text-purple-900 hover:bg-purple-50'
+          }`}
+        >
+          <span>💎</span>
+          <span>ដើមទុន & ភាគហ៊ុន (Capital & Equity)</span>
         </button>
 
         <button
@@ -2068,7 +2389,7 @@ export default function WorldStandardFinanceView({
                 <p className="font-black text-slate-700 uppercase tracking-wider text-[11px]">ទ្រព្យសកម្មអចល័ត (Non-Current Assets)</p>
                 <div className="flex justify-between py-1.5 text-slate-600">
                   <span>• គ្រឿងតុបតែងហាង & ឧបករណ៍ POS Hardware</span>
-                  <span className="font-mono font-bold text-slate-900">{formatMoney(bankBalances.storeEquipment)}</span>
+                  <span className="font-mono font-bold text-slate-900">{formatMoney(metrics.effectiveStoreEquipment)}</span>
                 </div>
               </div>
             </div>
@@ -2102,12 +2423,30 @@ export default function WorldStandardFinanceView({
 
               {/* Owner's Equity */}
               <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-3 text-xs">
-                <p className="font-black text-emerald-700 uppercase tracking-wider text-[11px]">មូលធនម្ចាស់ (Owner's Equity)</p>
+                <div className="flex items-center justify-between">
+                  <p className="font-black text-emerald-700 uppercase tracking-wider text-[11px]">
+                    មូលធនម្ចាស់ (Owner&apos;s Equity • {capitalLedger.mode === 'multi' ? 'ភាគហ៊ុន' : 'ម្ចាស់តែម្នាក់'})
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveFinanceTab('capital')}
+                    className="text-[10px] font-black text-purple-700 hover:underline cursor-pointer"
+                  >
+                    គ្រប់គ្រងដើមទុន ➔
+                  </button>
+                </div>
 
                 <div className="flex justify-between py-1.5 border-b border-slate-200 text-slate-600">
-                  <span>• ដើមទុនវិនិយោគដំបូង (Initial Capital Investment)</span>
-                  <span className="font-mono font-bold text-slate-900">{formatMoney(bankBalances.initialCapital)}</span>
+                  <span>• ដើមទុនវិនិយោគសរុប (Paid-in Capital)</span>
+                  <span className="font-mono font-bold text-slate-900">{formatMoney(metrics.paidInCapitalTotal)}</span>
                 </div>
+
+                {metrics.capitalDrawingsTotal > 0 && (
+                  <div className="flex justify-between py-1.5 border-b border-slate-200 text-rose-600">
+                    <span>• ដក៖ ការដកទុន / ដកចំណេញម្ចាស់ (Owner Drawings)</span>
+                    <span className="font-mono font-bold">-{formatMoney(metrics.capitalDrawingsTotal)}</span>
+                  </div>
+                )}
 
                 <div className="flex justify-between py-1.5 border-b border-slate-200 text-slate-600">
                   <span>• ប្រាក់ចំណេញរក្សាទុក & ចំណេញគ្រានេះ (Retained Earnings)</span>
@@ -2212,8 +2551,12 @@ export default function WorldStandardFinanceView({
                 ៣. លំហូរសាច់ប្រាក់ពីការផ្តល់ហិរញ្ញប្បទាន (Cash Flow from Financing Activities - CFF)
               </h4>
               <div className="flex justify-between text-slate-600">
-                <span>(+) ដើមទុនវិនិយោគដំបូងរបស់ម្ចាស់អាជីវកម្ម (Owner Capital Injection)</span>
-                <span className="font-mono font-bold text-purple-700">+{formatMoney(metrics.netCashFromFinancing)}</span>
+                <span>(+) ដើមទុនវិនិយោគសរុប (Initial + Capital Injections)</span>
+                <span className="font-mono font-bold text-emerald-700">+{formatMoney(metrics.paidInCapitalTotal)}</span>
+              </div>
+              <div className="flex justify-between text-slate-600">
+                <span>(-) ការដកទុន / ដកប្រាក់ចំណេញម្ចាស់ (Owner Drawings)</span>
+                <span className="font-mono font-bold text-rose-600">-{formatMoney(metrics.capitalDrawingsTotal)}</span>
               </div>
               <div className="flex justify-between pt-2 border-t border-slate-200 font-black text-slate-900">
                 <span>លំហូរសាច់ប្រាក់សុទ្ធពីហិរញ្ញប្បទាន (Net Cash from Financing - CFF)</span>
@@ -2230,6 +2573,12 @@ export default function WorldStandardFinanceView({
               <div className="flex justify-between text-emerald-300">
                 <span>(+) លំហូរសាច់ប្រាក់ចូលសុទ្ធពីការលក់ (Order Cash & Bank Net Inflow)</span>
                 <span className="font-mono font-bold">+{formatMoney(metrics.orderCashCollected + metrics.orderBankCollected)}</span>
+              </div>
+              <div className="flex justify-between text-purple-300">
+                <span>(+/-) លំហូរសាច់ប្រាក់ដាក់/ដកដើមទុនចូលគណនី (Capital Cash Flows)</span>
+                <span className="font-mono font-bold">
+                  {formatMoney(metrics.capitalFlowByAcc.aba + metrics.capitalFlowByAcc.acleda + metrics.capitalFlowByAcc.pos_cash + metrics.capitalFlowByAcc.petty_cash)}
+                </span>
               </div>
               <div className="flex justify-between items-center pt-2 border-t border-slate-700 text-sm font-black">
                 <span>សមតុល្យសាច់ប្រាក់រាវបច្ចុប្បន្ន (Closing Cash & Bank Position)</span>
@@ -2479,10 +2828,10 @@ export default function WorldStandardFinanceView({
           { code: '1210', name: 'ធនាគារ ACLEDA & Petty Cash', debit: metrics.effectiveAcledaBank + metrics.effectivePettyCash, credit: 0 },
           { code: '1300', name: 'ស្តុកទំនិញជាក់ស្តែង (Inventory Valuation at Cost)', debit: metrics.totalInventoryCostValue, credit: 0 },
           { code: '1400', name: 'បំណុលត្រូវទារអតិថិជន (Accounts Receivable / CRM / COD)', debit: metrics.autoAccountsReceivable, credit: 0 },
-          { code: '1500', name: 'ឧបករណ៍ POS & គ្រឿងតុបតែងហាង (Non-Current Assets)', debit: Number(bankBalances.storeEquipment || 0), credit: 0 },
+          { code: '1500', name: 'ឧបករណ៍ POS & គ្រឿងតុបតែងហាង (Non-Current Assets)', debit: metrics.effectiveStoreEquipment, credit: 0 },
           { code: '2100', name: 'បំណុលត្រូវសងអ្នកផ្គត់ផ្គង់ (Accounts Payable)', debit: 0, credit: Number(bankBalances.accountsPayable || 0) },
           { code: '2200', name: 'ពន្ធអាករត្រូវបង់ (Sales Tax / VAT Payable)', debit: 0, credit: metrics.totalTax },
-          { code: '3100', name: 'ដើមទុនវិនិយោគដំបូង (Owner Initial Capital)', debit: 0, credit: Number(bankBalances.initialCapital || 0) },
+          { code: '3100', name: 'ដើមទុនវិនិយោគសុទ្ធ (Paid-in Capital Net of Drawings)', debit: Math.max(0, -metrics.effectiveNetCapital), credit: Math.max(0, metrics.effectiveNetCapital) },
           { code: '3200', name: 'ប្រាក់ចំណេញរក្សាទុក & គ្រាបច្ចុប្បន្ន (Retained Earnings)', debit: Math.max(0, -metrics.retainedEarnings), credit: Math.max(0, metrics.retainedEarnings) }
         ];
         const totalDebit = tbRows.reduce((s, r) => s + r.debit, 0);
@@ -2536,6 +2885,360 @@ export default function WorldStandardFinanceView({
                   </tr>
                 </tbody>
               </table>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ================= TAB 8: FULL OPTION CAPITAL & SHAREHOLDERS MANAGEMENT ================= */}
+      {activeFinanceTab === 'capital' && (() => {
+        const totalAllocatedBase = Math.max(1, metrics.totalAssets);
+        const cashSharePct = Math.round((metrics.totalCashBank / totalAllocatedBase) * 100);
+        const invSharePct = Math.round((metrics.totalInventoryCostValue / totalAllocatedBase) * 100);
+        const otherSharePct = Math.max(0, 100 - cashSharePct - invSharePct);
+        const accLabels = {
+          aba: '🏦 ធនាគារ ABA Bank',
+          acleda: '🏛️ ធនាគារ ACLEDA',
+          pos_cash: '💵 ថតបេឡា POS',
+          petty_cash: '👛 Petty Cash',
+          equipment: '🖥️ ឧបករណ៍ហាង (CAPEX)',
+          other: '📦 ស្តុក / ដើមទុនផ្សេងទៀត'
+        };
+
+        return (
+          <div className="bg-white rounded-3xl p-6 md:p-8 border border-slate-200 shadow-sm space-y-6">
+            {/* Header + 2-Option Mode Switcher */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between pb-4 border-b border-slate-200 gap-4">
+              <div>
+                <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                  <span>💎</span>
+                  <span>គ្រប់គ្រងដើមទុន & ភាគហ៊ុន (Capital & Equity Ledger)</span>
+                  <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200">
+                    IFRS Equity 3100
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  ភ្ជាប់ស្វ័យប្រវត្តិទៅ Balance Sheet, Cash Flow (CFF), Trial Balance និងគណនីធនាគារ/ថតបេឡា ១០០%
+                </p>
+              </div>
+
+              {/* 2-Option Mode Switcher: Sole Owner vs Multi-Partner */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center p-1 rounded-2xl bg-slate-100 border border-slate-200 text-xs font-black">
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchCapitalMode('single')}
+                    className={`px-3.5 py-1.5 rounded-xl transition cursor-pointer flex items-center gap-1.5 ${
+                      capitalLedger.mode === 'single' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <span>👤</span>
+                    <span>ម្ចាស់តែម្នាក់ (Sole Owner)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchCapitalMode('multi')}
+                    className={`px-3.5 py-1.5 rounded-xl transition cursor-pointer flex items-center gap-1.5 ${
+                      capitalLedger.mode === 'multi' ? 'bg-purple-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <span>🤝</span>
+                    <span>ភាគហ៊ុនច្រើននាក់ (Multi-Partner)</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openCapitalTxModal('INJECT')}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>➕</span>
+                  <span>ដាក់ទុនបន្ថែម</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openCapitalTxModal('DRAW')}
+                  className="px-4 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-black transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>➖</span>
+                  <span>ដកទុន / ដកចំណេញ</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 4 Executive Capital Summary Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="p-4 rounded-2xl bg-purple-50/70 border border-purple-200">
+                <p className="text-[11px] font-black text-purple-800 uppercase">ទុនវិនិយោគសរុប (Paid-in Capital)</p>
+                <p className="text-2xl font-black text-purple-950 font-mono mt-1">{formatMoney(metrics.paidInCapitalTotal)}</p>
+                <p className="text-[10px] text-purple-700 mt-1">
+                  ដើមគ្រា {formatMoney(metrics.initialCapitalOpening)} + ដាក់ថ្មី {formatMoney(metrics.capitalInjectionsTotal)}
+                </p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-rose-50/70 border border-rose-200">
+                <p className="text-[11px] font-black text-rose-800 uppercase">ដកទុន / ចំណេញ (Owner Drawings)</p>
+                <p className="text-2xl font-black text-rose-700 font-mono mt-1">-{formatMoney(metrics.capitalDrawingsTotal)}</p>
+                <p className="text-[10px] text-rose-600 mt-1">
+                  ដកប្រើផ្ទាល់ខ្លួន ឬបែងចែកភាគលាភ
+                </p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200">
+                <p className="text-[11px] font-black text-emerald-800 uppercase">មូលធនសុទ្ធក្នុងហាង (Net Capital)</p>
+                <p className="text-2xl font-black text-emerald-700 font-mono mt-1">{formatMoney(metrics.effectiveNetCapital)}</p>
+                <p className="text-[10px] text-emerald-700 font-bold mt-1">
+                  Balance Sheet Equity 3100+3150
+                </p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-slate-900 text-white border border-slate-800">
+                <p className="text-[11px] font-black text-slate-400 uppercase">ROI (ចំណេញធៀបទុនសុទ្ធ)</p>
+                <p className={`text-2xl font-black font-mono mt-1 ${metrics.roiPercent >= 0 ? 'text-amber-300' : 'text-rose-400'}`}>
+                  {metrics.roiPercent.toFixed(1)}%
+                </p>
+                <p className="text-[10px] text-slate-400 mt-1">
+                  ចំណេញសុទ្ធគ្រា: {formatMoney(metrics.netProfit)}
+                </p>
+              </div>
+            </div>
+
+            {/* Capital Allocation Bar (Where is our business capital sitting?) */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-black text-slate-800">🧭 ស្ថានភាពទីតាំងទុនបច្ចុប្បន្ន (Capital Allocation Breakdown)</span>
+                <span className="font-mono font-bold text-slate-600">ទ្រព្យសកម្មសរុប: {formatMoney(metrics.totalAssets)}</span>
+              </div>
+              <div className="w-full h-3 rounded-full bg-slate-200 overflow-hidden flex">
+                <div className="bg-emerald-500 h-full transition-all" style={{ width: `${Math.min(100, cashSharePct)}%` }} title="សាច់ប្រាក់ & ធនាគារ" />
+                <div className="bg-blue-500 h-full transition-all" style={{ width: `${Math.min(100 - Math.min(100, cashSharePct), invSharePct)}%` }} title="ស្តុកទំនិញ" />
+                <div className="bg-amber-500 h-full transition-all" style={{ width: `${otherSharePct}%` }} title="បំណុល A/R & ឧបករណ៍ហាង" />
+              </div>
+              <div className="flex flex-wrap gap-4 text-[11px] font-bold text-slate-600">
+                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> សាច់ប្រាក់ &amp; ធនាគារ: {formatMoney(metrics.totalCashBank)} ({cashSharePct}%)</span>
+                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-blue-500" /> ស្តុកទំនិញក្នុងឃ្លាំង: {formatMoney(metrics.totalInventoryCostValue)} ({invSharePct}%)</span>
+                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> A/R &amp; ឧបករណ៍ហាង: {formatMoney(metrics.autoAccountsReceivable + metrics.effectiveStoreEquipment)} ({otherSharePct}%)</span>
+              </div>
+            </div>
+
+            {/* Option 1 View: Sole Owner Card OR Option 2 View: Multi-Partner Shareholders */}
+            {capitalLedger.mode === 'single' ? (
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-slate-50 to-purple-50/40 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-3">
+                  <span className="w-10 h-10 rounded-2xl bg-slate-900 text-white flex items-center justify-center text-lg">👤</span>
+                  <div>
+                    <div className="font-black text-slate-900 flex items-center gap-2">
+                      <span>ម្ចាស់ហាងតែម្នាក់ (100% Ownership)</span>
+                      <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">Sole Proprietor</span>
+                    </div>
+                    <div className="flex items-center gap-2 mt-1">
+                      <span className="text-slate-500">ឈ្មោះម្ចាស់កម្មសិទ្ធិ:</span>
+                      <input
+                        type="text"
+                        value={capitalLedger.ownerName}
+                        onChange={(e) => persistCapitalLedger({ ...capitalLedger, ownerName: e.target.value })}
+                        className="bg-white border border-slate-300 focus:border-purple-500 rounded-lg px-2.5 py-1 font-bold text-slate-800 outline-none text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchCapitalMode('multi')}
+                  className="px-3.5 py-2 bg-white hover:bg-purple-50 text-purple-700 border border-purple-200 rounded-xl font-black text-xs cursor-pointer transition shrink-0"
+                >
+                  🤝 ប្តូរទៅរបៀបភាគហ៊ុនច្រើននាក់
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-black text-slate-900">
+                      🤝 បញ្ជីម្ចាស់ភាគហ៊ុន &amp; សមាមាត្រភាគហ៊ុន ({metrics.partnerEquityRows.length} នាក់)
+                    </h4>
+                    <p className="text-[11px] text-slate-500">គណនា % ភាគហ៊ុន និងចំណែកប្រាក់ចំណេញស្វ័យប្រវត្តិតាមទឹកប្រាក់ដាក់ទុនពិតប្រាកដ</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openPartnerModal(null)}
+                    className="px-3.5 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-black shadow-xs transition cursor-pointer flex items-center gap-1.5"
+                  >
+                    <span>➕</span>
+                    <span>បន្ថែមម្ចាស់ភាគហ៊ុនថ្មី</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  {metrics.partnerEquityRows.map(p => (
+                    <div key={p.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-black text-slate-900 text-sm flex items-center gap-1.5">
+                            <span>👤</span>
+                            <span>{p.name}</span>
+                          </div>
+                          <p className="text-[11px] text-slate-500">{p.role || 'ដៃគូភាគហ៊ុន'} {p.phone ? `• ${p.phone}` : ''}</p>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-full bg-purple-100 text-purple-800 font-mono font-black text-xs border border-purple-200">
+                          {p.sharePercent.toFixed(1)}%
+                        </span>
+                      </div>
+
+                      <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                        <div className="h-full bg-purple-600 rounded-full transition-all" style={{ width: `${Math.min(100, Math.max(2, p.sharePercent))}%` }} />
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 text-[11px] bg-white p-2.5 rounded-xl border border-slate-100 font-mono">
+                        <div>
+                          <span className="text-[10px] text-slate-400 font-sans block">ដាក់ទុន</span>
+                          <span className="font-bold text-emerald-700">+${p.injected.toFixed(2)}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 font-sans block">ដកចេញ</span>
+                          <span className="font-bold text-rose-600">-${p.withdrawn.toFixed(2)}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 font-sans block">ចំណែកចំណេញ</span>
+                          <span className={`font-black ${p.estimatedProfitShare >= 0 ? 'text-blue-700' : 'text-rose-600'}`}>
+                            {formatMoney(p.estimatedProfitShare)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1 gap-1.5">
+                        <span className="font-mono font-black text-slate-800">ទុនសុទ្ធ: {formatMoney(p.netCapital)}</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openCapitalTxModal('INJECT', p.id)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-black text-[10px] cursor-pointer border border-emerald-200"
+                          >
+                            + ទុន
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openCapitalTxModal('DRAW', p.id)}
+                            className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-black text-[10px] cursor-pointer border border-rose-200"
+                          >
+                            - ដក
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openPartnerModal(p)}
+                            className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[10px] cursor-pointer"
+                            title="កែប្រែព័ត៌មាន"
+                          >
+                            ✏️
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePartner(p)}
+                            className="px-2 py-1 rounded-lg bg-gray-100 hover:bg-rose-100 text-gray-600 hover:text-rose-700 font-bold text-[10px] cursor-pointer"
+                            title="លុបភាគហ៊ុន"
+                          >
+                            🗑️
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Capital Ledger Transaction History Table */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-black text-slate-900">
+                  📜 ប្រវត្តិដាក់ទុន &amp; ដកទុន / ដកចំណេញ ({capitalLedger.transactions.length})
+                </h4>
+                <button
+                  type="button"
+                  onClick={openBalanceModal}
+                  className="text-xs font-bold text-blue-700 hover:underline cursor-pointer"
+                >
+                  ⚙️ កែប្រែទុនដើមគ្រាដំបូង ({formatMoney(metrics.initialCapitalOpening)})
+                </button>
+              </div>
+
+              {capitalLedger.transactions.length === 0 ? (
+                <div className="p-6 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-400 space-y-2">
+                  <p className="font-bold">មិនទាន់មានប្រតិបត្តិការដាក់ទុន ឬដកទុនបន្ថែមនៅឡើយទេ</p>
+                  <button
+                    type="button"
+                    onClick={() => openCapitalTxModal('INJECT')}
+                    className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl font-black text-xs cursor-pointer transition"
+                  >
+                    ➕ កត់ត្រាការដាក់ទុនដំបូងឥឡូវនេះ
+                  </button>
+                </div>
+              ) : (
+                <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase text-slate-500">
+                      <tr>
+                        <th className="p-3">លេខ / កាលបរិច្ឆេទ</th>
+                        <th className="p-3">ម្ចាស់ទុន / ភាគហ៊ុន</th>
+                        <th className="p-3">ប្រភេទ</th>
+                        <th className="p-3">ចូល/ចេញគណនី</th>
+                        <th className="p-3 text-center">Slip</th>
+                        <th className="p-3 text-right">ទឹកប្រាក់ ($)</th>
+                        <th className="p-3">សម្គាល់</th>
+                        <th className="p-3 text-right">លុប</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {capitalLedger.transactions.map(t => (
+                        <tr key={t.id} className="hover:bg-slate-50/70">
+                          <td className="p-3 whitespace-nowrap">
+                            <span className="font-bold text-slate-900 block">{t.date}</span>
+                            <span className="text-[10px] font-mono text-slate-400">{t.id}</span>
+                          </td>
+                          <td className="p-3 font-bold text-slate-800">{t.partnerName}</td>
+                          <td className="p-3 whitespace-nowrap">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                              t.type === 'DRAW'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            }`}>
+                              {t.type === 'DRAW' ? '➖ ដកទុន/ចំណេញ' : '➕ ដាក់ទុនចូល'}
+                            </span>
+                          </td>
+                          <td className="p-3 text-slate-600 font-bold">{accLabels[t.account] || t.account}</td>
+                          <td className="p-3 text-center">
+                            {t.slipImage ? (
+                              <button
+                                type="button"
+                                onClick={() => setViewingCapitalSlip(t.slipImage)}
+                                className="px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-[10px] font-black cursor-pointer"
+                              >
+                                🖼️ មើល Slip
+                              </button>
+                            ) : (
+                              <span className="text-slate-300">-</span>
+                            )}
+                          </td>
+                          <td className={`p-3 text-right font-mono font-black whitespace-nowrap ${t.type === 'DRAW' ? 'text-rose-600' : 'text-emerald-700'}`}>
+                            {t.type === 'DRAW' ? '-' : '+'}{formatMoney(t.amountUsd)}
+                          </td>
+                          <td className="p-3 text-slate-500 max-w-[180px] truncate">{t.note || '-'}</td>
+                          <td className="p-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCapitalTx(t)}
+                              className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer"
+                              title="លុបប្រតិបត្តិការ"
+                            >
+                              🗑️
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         );
@@ -2809,6 +3512,344 @@ export default function WorldStandardFinanceView({
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ⭐️ MODAL កត់ត្រាការដាក់ទុនបន្ថែម ឬដកទុន / ដកចំណេញ ⭐️ */}
+      {showCapitalTxModal && (
+        <div
+          onClick={closeCapitalTxModal}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto space-y-5"
+          >
+            <div className="flex justify-between items-center pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <span className={`w-9 h-9 rounded-2xl flex items-center justify-center text-lg font-black border ${capForm.type === 'DRAW' ? 'bg-rose-50 text-rose-600 border-rose-200' : 'bg-purple-50 text-purple-600 border-purple-200'}`}>
+                  {capForm.type === 'DRAW' ? '➖' : '💎'}
+                </span>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">
+                    {capForm.type === 'DRAW' ? 'កត់ត្រាការដកទុន / ដកប្រាក់ចំណេញម្ចាស់' : 'កត់ត្រាការដាក់ទុនវិនិយោគបន្ថែម'}
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    អាប់ដេតគណនីធនាគារ Balance Sheet &amp; Cash Flow ដោយស្វ័យប្រវត្តិ
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeCapitalTxModal}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold flex items-center justify-center cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCapitalTx} className="space-y-3.5 text-xs">
+              {/* Type Switcher */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCapForm({ ...capForm, type: 'INJECT' })}
+                  className={`py-2.5 rounded-xl font-black border transition cursor-pointer ${
+                    capForm.type === 'INJECT' ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs' : 'bg-slate-50 text-slate-600 border-slate-200'
+                  }`}
+                >
+                  ➕ ដាក់ទុនបន្ថែម (Inject)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCapForm({ ...capForm, type: 'DRAW' })}
+                  className={`py-2.5 rounded-xl font-black border transition cursor-pointer ${
+                    capForm.type === 'DRAW' ? 'bg-rose-600 text-white border-rose-600 shadow-xs' : 'bg-slate-50 text-slate-600 border-slate-200'
+                  }`}
+                >
+                  ➖ ដកទុន / ចំណេញ (Draw)
+                </button>
+              </div>
+
+              {/* Partner Picker (in Multi-Partner mode) */}
+              {capitalLedger.mode === 'multi' && (
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">ជ្រើសរើសម្ចាស់ភាគហ៊ុន (Shareholder)</label>
+                  <select
+                    value={capForm.partnerId}
+                    onChange={(e) => setCapForm({ ...capForm, partnerId: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 font-bold text-slate-900 outline-none cursor-pointer"
+                  >
+                    {capitalLedger.partners.map(p => (
+                      <option key={p.id} value={p.id}>👤 {p.name} ({p.role || 'ដៃគូ'})</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* Currency & Amount */}
+              <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700">រូបិយប័ណ្ណ:</span>
+                  <div className="inline-flex rounded-xl bg-slate-200 p-0.5 text-[11px] font-black">
+                    <button
+                      type="button"
+                      onClick={() => setCapForm({ ...capForm, currency: 'USD' })}
+                      className={`px-3 py-1 rounded-lg cursor-pointer ${capForm.currency === 'USD' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'}`}
+                    >
+                      💵 ដុល្លារ ($)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCapForm({ ...capForm, currency: 'KHR' })}
+                      className={`px-3 py-1 rounded-lg cursor-pointer ${capForm.currency === 'KHR' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600'}`}
+                    >
+                      🇰🇭 រៀល (៛)
+                    </button>
+                  </div>
+                </div>
+
+                {capForm.currency === 'USD' ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="font-bold text-slate-600 block mb-1 text-[10px]">ទឹកប្រាក់ ($ USD) *</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        required
+                        value={capForm.amountUsd}
+                        onChange={(e) => setCapForm({ ...capForm, amountUsd: e.target.value })}
+                        placeholder="0.00"
+                        className="w-full bg-white border border-slate-300 focus:border-purple-500 rounded-xl px-3 py-2 font-mono font-black text-sm text-purple-700 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold text-slate-400 block mb-1 text-[10px]">សមមូលជារៀល (KHR)</label>
+                      <div className="w-full bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-slate-600 flex items-center h-[38px]">
+                        {capForm.amountUsd && !isNaN(parseFloat(capForm.amountUsd))
+                          ? `${Math.round(parseFloat(capForm.amountUsd) * exchangeRate).toLocaleString()} ៛`
+                          : '0 ៛'}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="font-bold text-slate-600 block mb-1 text-[10px]">ទឹកប្រាក់ (៛ KHR) *</label>
+                      <input
+                        type="number"
+                        step="100"
+                        min="100"
+                        required
+                        value={capForm.amountKhr}
+                        onChange={(e) => setCapForm({ ...capForm, amountKhr: e.target.value })}
+                        placeholder="0 ៛"
+                        className="w-full bg-white border border-slate-300 focus:border-blue-500 rounded-xl px-3 py-2 font-mono font-black text-sm text-blue-700 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold text-slate-400 block mb-1 text-[10px]">សមមូលជាដុល្លារ (USD)</label>
+                      <div className="w-full bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 font-mono font-bold text-purple-700 flex items-center h-[38px]">
+                        {capForm.amountKhr && !isNaN(parseFloat(capForm.amountKhr))
+                          ? `$${(parseFloat(capForm.amountKhr) / exchangeRate).toFixed(2)}`
+                          : '$0.00'}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Account Destination / Source & Date */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">
+                    {capForm.type === 'DRAW' ? 'ដកចេញពីគណនី (Source Account)' : 'បញ្ចូលទៅគណនី (Destination Account)'}
+                  </label>
+                  <select
+                    value={capForm.account}
+                    onChange={(e) => setCapForm({ ...capForm, account: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 font-bold text-slate-800 outline-none cursor-pointer"
+                  >
+                    <option value="aba">🏦 ធនាគារ ABA Bank</option>
+                    <option value="acleda">🏛️ ធនាគារ ACLEDA Bank</option>
+                    <option value="pos_cash">💵 ថតសាច់ប្រាក់ (POS Drawer)</option>
+                    <option value="petty_cash">👛 សាច់ប្រាក់បម្រុង (Petty Cash)</option>
+                    <option value="equipment">🖥️ សម្ភារៈ/ឧបករណ៍ហាង (Equipment)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">កាលបរិច្ឆេទ</label>
+                  <input
+                    type="date"
+                    value={capForm.date}
+                    onChange={(e) => setCapForm({ ...capForm, date: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-800 outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Note */}
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">បរិយាយ / មូលហេតុ (Note)</label>
+                <input
+                  type="text"
+                  value={capForm.note}
+                  onChange={(e) => setCapForm({ ...capForm, note: e.target.value })}
+                  placeholder="ឧ. បន្ថែមទុននាំចូលស្តុកខែថ្មី ឬ ដកប្រាក់ចំណេញប្រចាំខែ..."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium outline-none"
+                />
+              </div>
+
+              {/* Slip Attachment */}
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">📸 ភ្ជាប់រូបបង្កាន់ដៃ / Slip ផ្ទេរប្រាក់ (Optional)</label>
+                {capForm.slipImage ? (
+                  <div className="relative inline-block border-2 border-purple-400 rounded-2xl overflow-hidden p-1 bg-white">
+                    <img src={capForm.slipImage} alt="Capital Slip" className="w-24 h-24 object-cover rounded-xl" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCapForm({ ...capForm, slipImage: null });
+                        setCapitalModalKey(k => k + 1);
+                      }}
+                      className="absolute top-2 right-2 w-6 h-6 rounded-full bg-rose-600 text-white font-bold text-xs flex items-center justify-center cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ) : (
+                  <label className="flex items-center justify-center gap-2 border-2 border-dashed border-slate-300 hover:border-purple-500 rounded-2xl p-3 bg-slate-50 cursor-pointer transition">
+                    <span className="text-lg">📷</span>
+                    <span className="text-slate-600 font-bold text-[11px]">ចុចដើម្បីភ្ជាប់រូបភាព Slip ផ្ទេរប្រាក់</span>
+                    <input
+                      key={`cap-slip-${capitalModalKey}`}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const reader = new FileReader();
+                          reader.onload = () => setCapForm(prev => ({ ...prev, slipImage: reader.result }));
+                          reader.readAsDataURL(file);
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                )}
+              </div>
+
+              <div className="flex gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={closeCapitalTxModal}
+                  className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold cursor-pointer"
+                >
+                  បោះបង់
+                </button>
+                <button
+                  type="submit"
+                  className={`flex-1 text-white py-2.5 rounded-xl font-black shadow-md cursor-pointer ${
+                    capForm.type === 'DRAW' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-purple-700 hover:bg-purple-800'
+                  }`}
+                >
+                  💾 រក្សាទុកប្រតិបត្តិការ
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ⭐️ MODAL បន្ថែម / កែប្រែម្ចាស់ភាគហ៊ុន (MULTI-PARTNER) ⭐️ */}
+      {showPartnerModal && (
+        <div
+          onClick={() => setShowPartnerModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+          >
+            <div className="flex justify-between items-center pb-3 border-b border-slate-100">
+              <h3 className="text-sm font-black text-slate-900">
+                {editingPartner ? '✏️ កែប្រែព័ត៌មានម្ចាស់ភាគហ៊ុន' : '🤝 បន្ថែមម្ចាស់ភាគហ៊ុនថ្មី'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowPartnerModal(false)}
+                className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold flex items-center justify-center text-xs cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleSavePartner} className="space-y-3 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">ឈ្មោះម្ចាស់ភាគហ៊ុន *</label>
+                <input
+                  type="text"
+                  required
+                  value={partnerForm.name}
+                  onChange={(e) => setPartnerForm({ ...partnerForm, name: e.target.value })}
+                  placeholder="ឧ. សុខា / Dara..."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold outline-none focus:border-purple-500"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">តួនាទី (Role)</label>
+                <input
+                  type="text"
+                  value={partnerForm.role}
+                  onChange={(e) => setPartnerForm({ ...partnerForm, role: e.target.value })}
+                  placeholder="ឧ. Co-Founder / Silent Partner..."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium outline-none focus:border-purple-500"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">លេខទូរស័ព្ទ</label>
+                <input
+                  type="text"
+                  value={partnerForm.phone}
+                  onChange={(e) => setPartnerForm({ ...partnerForm, phone: e.target.value })}
+                  placeholder="012 345 678"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-mono outline-none focus:border-purple-500"
+                />
+              </div>
+              <div className="flex gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowPartnerModal(false)}
+                  className="flex-1 bg-slate-100 text-slate-700 py-2.5 rounded-xl font-bold cursor-pointer"
+                >
+                  បោះបង់
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 bg-purple-700 hover:bg-purple-800 text-white py-2.5 rounded-xl font-black cursor-pointer"
+                >
+                  💾 រក្សាទុក
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ⭐️ CAPITAL SLIP LIGHTBOX ⭐️ */}
+      {viewingCapitalSlip && (
+        <div
+          onClick={() => setViewingCapitalSlip(null)}
+          className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer"
+        >
+          <div onClick={(e) => e.stopPropagation()} className="max-w-lg w-full bg-white rounded-3xl p-4 space-y-2 cursor-default">
+            <div className="flex justify-between items-center pb-2 border-b border-slate-100">
+              <span className="text-xs font-black text-slate-900">🧾 រូបភាព Slip ប្រតិបត្តិការដើមទុន</span>
+              <button type="button" onClick={() => setViewingCapitalSlip(null)} className="w-7 h-7 rounded-full bg-slate-100 text-slate-600 font-bold text-xs cursor-pointer">✕</button>
+            </div>
+            <img src={viewingCapitalSlip} alt="Capital Slip" className="max-w-full max-h-[70vh] mx-auto rounded-2xl object-contain" />
           </div>
         </div>
       )}
