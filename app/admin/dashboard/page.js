@@ -12478,6 +12478,9 @@ export default function UnifiedAdminDashboard() {
   const [bestSellerSortBy, setBestSellerSortBy] = useState('qty'); // 'qty' | 'revenue' | 'stock'
   const [staffCommissionRate, setStaffCommissionRate] = useState(2); // 2% commission default
   const [rewardCopiedMsg, setRewardCopiedMsg] = useState('');
+  const [stockChartTimeframe, setStockChartTimeframe] = useState('7d'); // '7d' | '30d' | '12m' | 'year'
+  const [stockChartMetric, setStockChartMetric] = useState('both'); // 'both' | 'profit' | 'revenue'
+  const [hoveredStockIdx, setHoveredStockIdx] = useState(null);
 
   // ⭐️ STATES & VIEW សម្រាប់គ្រប់គ្រង CUSTOMER FEEDBACKS (ADMIN) ⭐️
   // ⭐️ STATES & VIEW សម្រាប់គ្រប់គ្រង PROMO CODES & COUPONS (ADMIN) ⭐️
@@ -13981,29 +13984,99 @@ export default function UnifiedAdminDashboard() {
       }
     };
 
-    // ៥. គណនាចំណូល & ចំណេញប្រចាំ ៧ ថ្ងៃចុងក្រោយសម្រាប់ Bar Chart (Scoped Per Store + Deduct Refunds + OpEx)
-    const last7DaysData = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(Date.now() - (i * 86400000));
-      const dStr = d.toLocaleDateString('en-CA');
-      const dayName = d.toLocaleDateString('km-KH', { weekday: 'short' });
-      const dayOrdersList = currentStoreOrders.filter(o => {
-        const matchChannel = analyticsChannel === 'all' || (o.order_type || 'POS').toUpperCase() === analyticsChannel.toUpperCase();
-        return matchChannel && toLocalDateKey(o.created_at || o.date) === dStr;
+    // ៥. គណនាចំណូល & ចំណេញតាម ថ្ងៃ (7D / 30D) | ខែ (12M) | ឆ្នាំ (Year) សម្រាប់ Stock Market Chart
+    const channelFilteredOrders = currentStoreOrders.filter(o =>
+      analyticsChannel === 'all' || (o.order_type || 'POS').toUpperCase() === analyticsChannel.toUpperCase()
+    );
+
+    const stockChartData = (() => {
+      const points = [];
+      const monthNames = ['មករា', 'កុម្ភៈ', 'មីនា', 'មេសា', 'ឧសភា', 'មិថុនា', 'កក្កដា', 'សីហា', 'កញ្ញា', 'តុលា', 'វិច្ឆិកា', 'ធ្នូ'];
+      const nowDate = new Date();
+
+      if (stockChartTimeframe === '7d' || stockChartTimeframe === '30d') {
+        const countDays = stockChartTimeframe === '7d' ? 7 : 30;
+        for (let i = countDays - 1; i >= 0; i--) {
+          const d = new Date(Date.now() - (i * 86400000));
+          const dStr = toLocalDateKey(d);
+          const shortLabel = stockChartTimeframe === '7d'
+            ? d.toLocaleDateString('km-KH', { weekday: 'short' })
+            : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+          const fullLabel = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+          const dayOrdersList = channelFilteredOrders.filter(o => toLocalDateKey(o.created_at || o.date) === dStr);
+          const dayExpsList = currentStoreExpenses.filter(e => toLocalDateKey(e.date || e.created_at) === dStr);
+          const m = computeMetrics(dayOrdersList, dayExpsList);
+          points.push({
+            key: dStr,
+            label: shortLabel,
+            fullLabel,
+            isCurrent: dStr === todayStr,
+            revenue: m.rev,
+            cost: m.cost,
+            opex: m.opex,
+            netProfit: m.profit,
+            ordersCount: m.count
+          });
+        }
+      } else if (stockChartTimeframe === '12m') {
+        for (let i = 11; i >= 0; i--) {
+          const d = new Date(nowDate.getFullYear(), nowDate.getMonth() - i, 1);
+          const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+          const shortLabel = `${monthNames[d.getMonth()]}`;
+          const fullLabel = `ខែ ${monthNames[d.getMonth()]} ${d.getFullYear()}`;
+          const mOrdersList = channelFilteredOrders.filter(o => toLocalDateKey(o.created_at || o.date).startsWith(ym));
+          const mExpsList = currentStoreExpenses.filter(e => toLocalDateKey(e.date || e.created_at).startsWith(ym));
+          const m = computeMetrics(mOrdersList, mExpsList);
+          points.push({
+            key: ym,
+            label: shortLabel,
+            fullLabel,
+            isCurrent: i === 0,
+            revenue: m.rev,
+            cost: m.cost,
+            opex: m.opex,
+            netProfit: m.profit,
+            ordersCount: m.count
+          });
+        }
+      } else {
+        // 'year': gather all years present + at least last 3 years
+        const currYear = nowDate.getFullYear();
+        const yearSet = new Set([currYear - 2, currYear - 1, currYear]);
+        channelFilteredOrders.forEach(o => {
+          const y = parseInt(toLocalDateKey(o.created_at || o.date).slice(0, 4), 10);
+          if (!isNaN(y) && y > 2000) yearSet.add(y);
+        });
+        currentStoreExpenses.forEach(e => {
+          const y = parseInt(toLocalDateKey(e.date || e.created_at).slice(0, 4), 10);
+          if (!isNaN(y) && y > 2000) yearSet.add(y);
+        });
+        Array.from(yearSet).sort((a, b) => a - b).forEach(yr => {
+          const yStr = String(yr);
+          const yOrdersList = channelFilteredOrders.filter(o => toLocalDateKey(o.created_at || o.date).startsWith(yStr));
+          const yExpsList = currentStoreExpenses.filter(e => toLocalDateKey(e.date || e.created_at).startsWith(yStr));
+          const m = computeMetrics(yOrdersList, yExpsList);
+          points.push({
+            key: yStr,
+            label: yStr,
+            fullLabel: `ឆ្នាំ ${yStr}`,
+            isCurrent: yr === currYear,
+            revenue: m.rev,
+            cost: m.cost,
+            opex: m.opex,
+            netProfit: m.profit,
+            ordersCount: m.count
+          });
+        });
+      }
+
+      return points.map((pt, idx) => {
+        const prev = idx > 0 ? points[idx - 1] : null;
+        const deltaNet = prev ? (pt.netProfit - prev.netProfit) : 0;
+        const deltaRevPct = prev && prev.revenue > 0 ? (((pt.revenue - prev.revenue) / prev.revenue) * 100) : null;
+        return { ...pt, deltaNet, deltaRevPct };
       });
-      const dayExpsList = currentStoreExpenses.filter(e => toLocalDateKey(e.date || e.created_at) === dStr);
-      const dayM = computeMetrics(dayOrdersList, dayExpsList);
-      last7DaysData.push({
-        date: dStr,
-        label: dayName,
-        revenue: dayM.rev,
-        cost: dayM.cost,
-        opex: dayM.opex,
-        netProfit: dayM.profit,
-        ordersCount: dayM.count
-      });
-    }
-    const maxDayRevenue = Math.max(...last7DaysData.map(d => Math.max(d.revenue, Math.abs(d.netProfit))), 10);
+    })();
 
     // ⭐️ ៧. គណនាទំនិញលក់ដាច់បំផុតតាម ម៉ូដ + Size + ពណ៌ (BEST-SELLERS RANKING BY MODEL, SIZE & COLOR - ដកទំនិញ Return & ប្រើស្តុកពិត) ⭐️
     const variantSalesMap = {};
@@ -14922,64 +14995,462 @@ export default function UnifiedAdminDashboard() {
           </div>
         )}
 
-        {/* ⭐️ 7-DAY REVENUE & NET PROFIT BAR CHART ⭐️ */}
-        <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm flex flex-col justify-between">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-6">
-            <div>
-              <h4 className="text-base font-black text-gray-900 flex items-center gap-2">
-                <span>📊</span> គំនូសតាងចំណូល vs ចំណេញសុទ្ធ ៧ ថ្ងៃចុងក្រោយ
-              </h4>
-              <p className="text-xs text-gray-400 font-bold mt-0.5">ប្រៀបធៀបចំណូលលក់សុទ្ធ (ខៀវ) និងប្រាក់ចំណេញសុទ្ធក្រោយដក COGS & OpEx (បៃតង/ក្រហម)</p>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-black text-blue-700 bg-blue-50 border border-blue-100 px-3 py-1.5 rounded-xl">
-                ចំណូល ៧ ថ្ងៃ: ${last7DaysData.reduce((s, d) => s + d.revenue, 0).toFixed(2)}
-              </span>
-              <span className={`text-xs font-black px-3 py-1.5 rounded-xl border ${last7DaysData.reduce((s, d) => s + d.netProfit, 0) >= 0 ? 'text-emerald-700 bg-emerald-50 border-emerald-100' : 'text-rose-700 bg-rose-50 border-rose-100'}`}>
-                Net P&L ៧ ថ្ងៃ: {last7DaysData.reduce((s, d) => s + d.netProfit, 0) >= 0 ? '+' : ''}${last7DaysData.reduce((s, d) => s + d.netProfit, 0).toFixed(2)}
-              </span>
-            </div>
-          </div>
+        {/* ⭐️ TRADINGVIEW / STOCK-STYLE FINANCIAL TREND CHART (ថ្ងៃ / ខែ / ឆ្នាំ) ⭐️ */}
+        {(() => {
+          const tfMeta = {
+            '7d': { title: '៧ ថ្ងៃចុងក្រោយ (Daily 7D)', badge: '៧ ថ្ងៃ' },
+            '30d': { title: '៣០ ថ្ងៃចុងក្រោយ (Daily 30D)', badge: '៣០ ថ្ងៃ' },
+            '12m': { title: '១២ ខែចុងក្រោយ (Monthly)', badge: 'ប្រចាំខែ' },
+            'year': { title: 'ប្រៀបធៀបប្រចាំឆ្នាំ (Yearly)', badge: 'ប្រចាំឆ្នាំ' }
+          }[stockChartTimeframe] || { title: '៧ ថ្ងៃចុងក្រោយ', badge: '៧ ថ្ងៃ' };
 
-          {/* Bars Container */}
-          <div className="grid grid-cols-7 gap-2 items-end h-52 pt-6 border-b border-gray-100 pb-2">
-            {last7DaysData.map((d, idx) => {
-              const revHeightPct = maxDayRevenue > 0 ? Math.max(8, Math.round((d.revenue / maxDayRevenue) * 100)) : 8;
-              const profitHeightPct = maxDayRevenue > 0 ? Math.max(8, Math.round((Math.abs(d.netProfit) / maxDayRevenue) * 100)) : 8;
-              const isToday = d.date === todayStr;
+          const totalTfRev = stockChartData.reduce((s, d) => s + d.revenue, 0);
+          const totalTfNet = stockChartData.reduce((s, d) => s + d.netProfit, 0);
+          const allValues = stockChartData.flatMap(d => {
+            if (stockChartMetric === 'profit') return [d.netProfit];
+            if (stockChartMetric === 'revenue') return [d.revenue];
+            return [d.revenue, d.netProfit];
+          });
+          const rawMin = Math.min(0, ...allValues);
+          const rawMax = Math.max(10, ...allValues);
+          const span = Math.max(20, rawMax - rawMin);
+          const yMin = rawMin < 0 ? rawMin - span * 0.08 : 0;
+          const yMax = rawMax + span * 0.1;
 
-              return (
-                <div key={idx} className="flex flex-col items-center justify-end gap-1.5 h-full group">
-                  <div className="text-[9.5px] font-mono font-black text-center leading-tight opacity-85 group-hover:opacity-100 transition">
-                    <span className="text-blue-700 block">${d.revenue.toFixed(0)}</span>
-                    <span className={d.netProfit >= 0 ? 'text-emerald-600 block' : 'text-rose-600 block'}>
-                      {d.netProfit >= 0 ? '+' : ''}${d.netProfit.toFixed(0)}
+          const W = 820;
+          const H = 260;
+          const pad = { top: 22, right: 20, bottom: 32, left: 60 };
+          const plotW = W - pad.left - pad.right;
+          const plotH = H - pad.top - pad.bottom;
+
+          const toX = (idx) => {
+            if (stockChartData.length <= 1) return pad.left + plotW / 2;
+            return pad.left + (idx / (stockChartData.length - 1)) * plotW;
+          };
+          const toY = (val) => {
+            const ratio = (val - yMin) / Math.max(1, yMax - yMin);
+            return pad.top + plotH - ratio * plotH;
+          };
+          const yZero = Math.min(pad.top + plotH, Math.max(pad.top, toY(0)));
+          const zeroPct = ((yZero - pad.top) / plotH) * 100;
+
+          const buildSmoothLine = (pts) => {
+            if (pts.length === 0) return '';
+            if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+            let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+            for (let i = 0; i < pts.length - 1; i++) {
+              const p0 = pts[i === 0 ? i : i - 1];
+              const p1 = pts[i];
+              const p2 = pts[i + 1];
+              const p3 = pts[i + 2 < pts.length ? i + 2 : i + 1];
+              const cp1x = p1.x + (p2.x - p0.x) / 6;
+              const cp1y = Math.min(pad.top + plotH, Math.max(pad.top, p1.y + (p2.y - p0.y) / 6));
+              const cp2x = p2.x - (p3.x - p1.x) / 6;
+              const cp2y = Math.min(pad.top + plotH, Math.max(pad.top, p2.y - (p3.y - p1.y) / 6));
+              d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+            }
+            return d;
+          };
+
+          const revPts = stockChartData.map((d, i) => ({ x: toX(i), y: toY(d.revenue) }));
+          const netPts = stockChartData.map((d, i) => ({ x: toX(i), y: toY(d.netProfit) }));
+          const revLinePath = buildSmoothLine(revPts);
+          const netLinePath = buildSmoothLine(netPts);
+          const revAreaPath = revPts.length > 0
+            ? `${revLinePath} L ${revPts[revPts.length - 1].x.toFixed(1)} ${yZero.toFixed(1)} L ${revPts[0].x.toFixed(1)} ${yZero.toFixed(1)} Z`
+            : '';
+          const netAreaPath = netPts.length > 0
+            ? `${netLinePath} L ${netPts[netPts.length - 1].x.toFixed(1)} ${yZero.toFixed(1)} L ${netPts[0].x.toFixed(1)} ${yZero.toFixed(1)} Z`
+            : '';
+
+          const formatAxisMoney = (v) => {
+            const abs = Math.abs(v);
+            const sign = v < 0 ? '-' : '';
+            if (abs >= 1000) return `${sign}$${(abs / 1000).toFixed(1)}k`;
+            return `${sign}$${abs.toFixed(0)}`;
+          };
+
+          const gridTicks = [0, 0.25, 0.5, 0.75, 1].map(t => yMin + (yMax - yMin) * t);
+          const activeIdx = (hoveredStockIdx !== null && hoveredStockIdx >= 0 && hoveredStockIdx < stockChartData.length)
+            ? hoveredStockIdx
+            : (stockChartData.length - 1);
+          const activePt = stockChartData[activeIdx] || null;
+          const activeX = toX(activeIdx);
+
+          const peakNet = Math.max(...stockChartData.map(d => d.netProfit), 0);
+          const lowNet = Math.min(...stockChartData.map(d => d.netProfit), 0);
+
+          return (
+            <div className="bg-white p-5 sm:p-6 rounded-3xl border border-gray-100 shadow-sm space-y-4">
+              {/* Top Header & Timeframe/Series Controls */}
+              <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 pb-3 border-b border-gray-100">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="text-base font-black text-gray-900 flex items-center gap-2">
+                      <span>📈</span> ក្រាហ្វិកឡើងចុះហិរញ្ញវត្ថុ (Stock Market P&L Chart)
+                    </h4>
+                    <span className={`text-[11px] font-black px-2.5 py-0.5 rounded-full border ${
+                      totalTfNet >= 0
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-rose-50 text-rose-700 border-rose-200'
+                    }`}>
+                      {totalTfNet >= 0 ? '▲' : '▼'} {totalTfNet >= 0 ? '+' : ''}${totalTfNet.toFixed(2)} ({tfMeta.badge})
                     </span>
                   </div>
-                  <div className="w-full flex items-end justify-center gap-1 flex-1 min-h-[110px]">
-                    <div
-                      style={{ height: `${revHeightPct}%` }}
-                      title={`ចំណូលលក់: $${d.revenue.toFixed(2)} (${d.ordersCount} វិក្កយបត្រ)`}
-                      className="w-3.5 sm:w-5 rounded-t-lg bg-gradient-to-t from-blue-600 to-indigo-400 transition-all duration-300"
-                    />
-                    <div
-                      style={{ height: `${profitHeightPct}%` }}
-                      title={`ចំណេញសុទ្ធ: $${d.netProfit.toFixed(2)} | OpEx: $${d.opex.toFixed(2)}`}
-                      className={`w-3.5 sm:w-5 rounded-t-lg transition-all duration-300 ${
-                        d.netProfit >= 0
-                          ? 'bg-gradient-to-t from-emerald-600 to-emerald-400'
-                          : 'bg-gradient-to-t from-rose-600 to-rose-400'
-                      }`}
-                    />
+                  <p className="text-xs text-gray-400 font-bold mt-0.5">
+                    តាមដាននិន្នាការឡើងចុះចំណូល (ខៀវ) និងចំណេញ/ខាតសុទ្ធ (បៃតងលើសូន្យ / ក្រហមក្រោមសូន្យ) តាម {tfMeta.title}
+                  </p>
+                </div>
+
+                {/* Controls: Timeframe + Metric Selector */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Day / Month / Year Switcher */}
+                  <div className="inline-flex items-center p-1 rounded-2xl bg-slate-100 border border-slate-200 text-[11px] font-black">
+                    {[
+                      { id: '7d', label: '៧ ថ្ងៃ' },
+                      { id: '30d', label: '៣០ ថ្ងៃ' },
+                      { id: '12m', label: 'តាមខែ (12M)' },
+                      { id: 'year', label: 'តាមឆ្នាំ' },
+                    ].map(tf => (
+                      <button
+                        key={tf.id}
+                        type="button"
+                        onClick={() => {
+                          setHoveredStockIdx(null);
+                          setStockChartTimeframe(tf.id);
+                        }}
+                        className={`px-3 py-1.5 rounded-xl transition cursor-pointer ${
+                          stockChartTimeframe === tf.id
+                            ? 'bg-slate-900 text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {tf.label}
+                      </button>
+                    ))}
                   </div>
-                  <span className={`text-[11px] font-bold ${isToday ? 'text-emerald-700 font-black bg-emerald-50 px-1.5 py-0.2 rounded' : 'text-gray-500'}`}>
-                    {d.label}
+
+                  {/* Series Mode Toggle */}
+                  <div className="inline-flex items-center p-1 rounded-2xl bg-gray-100 border border-gray-200 text-[11px] font-black">
+                    {[
+                      { id: 'both', label: 'ទាំងពីរ' },
+                      { id: 'profit', label: 'ចំណេញ/ខាត' },
+                      { id: 'revenue', label: 'ចំណូល' },
+                    ].map(m => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setStockChartMetric(m.id)}
+                        className={`px-2.5 py-1.5 rounded-xl transition cursor-pointer ${
+                          stockChartMetric === m.id
+                            ? 'bg-white text-emerald-700 shadow-xs'
+                            : 'text-gray-500 hover:text-gray-800'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Stock Ticker Summary Strip (Active Point / Period Stats) */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
+                  <span className="text-[10px] font-bold text-gray-400 block">
+                    {activePt ? `📌 ${activePt.fullLabel} • ចំណូល` : `ចំណូលសរុប (${tfMeta.badge})`}
+                  </span>
+                  <div className="flex items-baseline justify-between gap-1 mt-0.5">
+                    <span className="font-mono font-black text-sm sm:text-base text-blue-700">
+                      ${(activePt ? activePt.revenue : totalTfRev).toFixed(2)}
+                    </span>
+                    {activePt?.deltaRevPct !== null && activePt?.deltaRevPct !== undefined && (
+                      <span className={`text-[10px] font-black font-mono ${activePt.deltaRevPct >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                        {activePt.deltaRevPct >= 0 ? '▲' : '▼'}{Math.abs(activePt.deltaRevPct).toFixed(0)}%
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className={`p-3 rounded-2xl border ${
+                  (activePt ? activePt.netProfit : totalTfNet) >= 0
+                    ? 'bg-emerald-50/60 border-emerald-200'
+                    : 'bg-rose-50/70 border-rose-200'
+                }`}>
+                  <span className="text-[10px] font-bold text-gray-500 block">
+                    {activePt ? `📌 ${activePt.fullLabel} • ចំណេញសុទ្ធ` : `Net P&L (${tfMeta.badge})`}
+                  </span>
+                  <div className="flex items-baseline justify-between gap-1 mt-0.5">
+                    <span className={`font-mono font-black text-sm sm:text-base ${
+                      (activePt ? activePt.netProfit : totalTfNet) >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                    }`}>
+                      {(activePt ? activePt.netProfit : totalTfNet) >= 0 ? '+' : ''}${(activePt ? activePt.netProfit : totalTfNet).toFixed(2)}
+                    </span>
+                    {activePt && (
+                      <span className="text-[10px] font-bold text-gray-500">
+                        {activePt.ordersCount} បុង
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-gray-50 border border-gray-200/70">
+                  <span className="text-[10px] font-bold text-gray-400 block">
+                    {activePt ? 'ថ្លៃដើម COGS & OpEx' : 'សរុបចំណូលគ្រា'}
+                  </span>
+                  <span className="font-mono font-black text-sm text-gray-800 block mt-0.5">
+                    ${activePt ? (activePt.cost + activePt.opex).toFixed(2) : totalTfRev.toFixed(2)}
                   </span>
                 </div>
-              );
-            })}
-          </div>
-        </div>
+
+                <div className="p-3 rounded-2xl bg-gray-50 border border-gray-200/70">
+                  <span className="text-[10px] font-bold text-gray-400 block">
+                    High / Low (Net P&amp;L)
+                  </span>
+                  <div className="font-mono font-black text-[11px] mt-1 flex items-center gap-1.5 truncate">
+                    <span className="text-emerald-600">▲+${peakNet.toFixed(0)}</span>
+                    <span className="text-gray-300">/</span>
+                    <span className={lowNet < 0 ? 'text-rose-600' : 'text-gray-600'}>
+                      {lowNet < 0 ? '▼' : ''}${lowNet.toFixed(0)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Interactive SVG Stock Area & Line Chart */}
+              <div className="relative select-none">
+                <svg
+                  viewBox={`0 0 ${W} ${H}`}
+                  className="w-full h-60 sm:h-72 overflow-visible"
+                  onMouseLeave={() => setHoveredStockIdx(null)}
+                >
+                  <defs>
+                    <linearGradient id="stockRevGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.22" />
+                      <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.01" />
+                    </linearGradient>
+
+                    <linearGradient id="stockNetStrokeGrad" gradientUnits="userSpaceOnUse" x1="0" y1={pad.top} x2="0" y2={pad.top + plotH}>
+                      <stop offset="0%" stopColor="#10b981" />
+                      <stop offset={`${Math.max(0, Math.min(100, zeroPct))}%`} stopColor="#10b981" />
+                      <stop offset={`${Math.max(0, Math.min(100, zeroPct))}%`} stopColor="#f43f5e" />
+                      <stop offset="100%" stopColor="#f43f5e" />
+                    </linearGradient>
+
+                    <linearGradient id="stockNetAreaGrad" gradientUnits="userSpaceOnUse" x1="0" y1={pad.top} x2="0" y2={pad.top + plotH}>
+                      <stop offset="0%" stopColor="#10b981" stopOpacity="0.28" />
+                      <stop offset={`${Math.max(0, Math.min(100, zeroPct))}%`} stopColor="#10b981" stopOpacity="0.03" />
+                      <stop offset={`${Math.max(0, Math.min(100, zeroPct))}%`} stopColor="#f43f5e" stopOpacity="0.04" />
+                      <stop offset="100%" stopColor="#f43f5e" stopOpacity="0.30" />
+                    </linearGradient>
+                  </defs>
+
+                  {/* Horizontal Grid Lines & Y-Axis Labels */}
+                  {gridTicks.map((val, gIdx) => {
+                    const y = toY(val);
+                    return (
+                      <g key={gIdx}>
+                        <line
+                          x1={pad.left}
+                          y1={y}
+                          x2={W - pad.right}
+                          y2={y}
+                          stroke="#e2e8f0"
+                          strokeDasharray="3 4"
+                          strokeWidth="1"
+                        />
+                        <text
+                          x={pad.left - 8}
+                          y={y + 3.5}
+                          textAnchor="end"
+                          className="fill-slate-400 font-mono font-bold"
+                          style={{ fontSize: '10px' }}
+                        >
+                          {formatAxisMoney(val)}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {/* Strong $0.00 Zero Reference Baseline */}
+                  {yMin < 0 && yMax > 0 && (
+                    <g>
+                      <line
+                        x1={pad.left}
+                        y1={yZero}
+                        x2={W - pad.right}
+                        y2={yZero}
+                        stroke="#64748b"
+                        strokeDasharray="5 4"
+                        strokeWidth="1.25"
+                      />
+                      <text
+                        x={pad.left - 8}
+                        y={yZero + 3.5}
+                        textAnchor="end"
+                        className="fill-slate-600 font-mono font-black"
+                        style={{ fontSize: '10px' }}
+                      >
+                        $0
+                      </text>
+                    </g>
+                  )}
+
+                  {/* Revenue Area + Smooth Curve */}
+                  {(stockChartMetric === 'both' || stockChartMetric === 'revenue') && (
+                    <g>
+                      <path d={revAreaPath} fill="url(#stockRevGrad)" />
+                      <path
+                        d={revLinePath}
+                        fill="none"
+                        stroke="#2563eb"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </g>
+                  )}
+
+                  {/* Net P&L Area + Split Green/Red Smooth Curve */}
+                  {(stockChartMetric === 'both' || stockChartMetric === 'profit') && (
+                    <g>
+                      <path d={netAreaPath} fill="url(#stockNetAreaGrad)" />
+                      <path
+                        d={netLinePath}
+                        fill="none"
+                        stroke="url(#stockNetStrokeGrad)"
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </g>
+                  )}
+
+                  {/* Crosshair Vertical Line at Active / Hovered Point */}
+                  {activePt && (
+                    <line
+                      x1={activeX}
+                      y1={pad.top}
+                      x2={activeX}
+                      y2={pad.top + plotH}
+                      stroke="#0f172a"
+                      strokeDasharray="3 3"
+                      strokeOpacity="0.35"
+                      strokeWidth="1.25"
+                    />
+                  )}
+
+                  {/* Data Point Dots (Visible on hover or 7d/12m/year) */}
+                  {stockChartData.map((d, i) => {
+                    const isHovered = i === activeIdx;
+                    const showStaticDot = stockChartData.length <= 14 || isHovered;
+                    if (!showStaticDot) return null;
+                    const x = toX(i);
+                    const yR = toY(d.revenue);
+                    const yN = toY(d.netProfit);
+                    return (
+                      <g key={d.key}>
+                        {(stockChartMetric === 'both' || stockChartMetric === 'revenue') && (
+                          <circle
+                            cx={x}
+                            cy={yR}
+                            r={isHovered ? 5.5 : 3}
+                            fill="#2563eb"
+                            stroke="#ffffff"
+                            strokeWidth="2"
+                          />
+                        )}
+                        {(stockChartMetric === 'both' || stockChartMetric === 'profit') && (
+                          <circle
+                            cx={x}
+                            cy={yN}
+                            r={isHovered ? 6 : 3.5}
+                            fill={d.netProfit >= 0 ? '#10b981' : '#f43f5e'}
+                            stroke="#ffffff"
+                            strokeWidth="2"
+                          />
+                        )}
+                      </g>
+                    );
+                  })}
+
+                  {/* X-Axis Labels */}
+                  {stockChartData.map((d, i) => {
+                    const showLabel =
+                      stockChartTimeframe !== '30d' ||
+                      i === 0 ||
+                      i === stockChartData.length - 1 ||
+                      i % 5 === 0 ||
+                      i === activeIdx;
+                    if (!showLabel) return null;
+                    const x = toX(i);
+                    return (
+                      <text
+                        key={`x-${d.key}`}
+                        x={x}
+                        y={H - 8}
+                        textAnchor="middle"
+                        className={`font-bold ${d.isCurrent || i === activeIdx ? 'fill-emerald-700' : 'fill-slate-400'}`}
+                        style={{ fontSize: '10.5px', fontWeight: d.isCurrent || i === activeIdx ? '900' : '700' }}
+                      >
+                        {d.label}
+                      </text>
+                    );
+                  })}
+
+                  {/* Invisible Hover Hit Slices for Ultra-Smooth Scrubbing */}
+                  {stockChartData.map((d, i) => {
+                    const sliceW = stockChartData.length > 1 ? plotW / (stockChartData.length - 1) : plotW;
+                    const rectX = stockChartData.length > 1
+                      ? Math.max(pad.left, toX(i) - sliceW / 2)
+                      : pad.left;
+                    const rectW = stockChartData.length > 1 ? sliceW : plotW;
+                    return (
+                      <rect
+                        key={`hit-${d.key}`}
+                        x={rectX}
+                        y={pad.top}
+                        width={rectW}
+                        height={plotH}
+                        fill="transparent"
+                        className="cursor-crosshair"
+                        onMouseEnter={() => setHoveredStockIdx(i)}
+                        onClick={() => setHoveredStockIdx(i)}
+                      />
+                    );
+                  })}
+                </svg>
+
+                {/* Chart Legend Footer */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100 text-[11px] font-bold text-gray-500">
+                  <div className="flex items-center gap-4">
+                    {(stockChartMetric === 'both' || stockChartMetric === 'revenue') && (
+                      <span className="flex items-center gap-1.5">
+                        <span className="w-3 h-1 rounded-full bg-blue-600 inline-block" />
+                        <span>ចំណូលលក់ (Revenue)</span>
+                      </span>
+                    )}
+                    {(stockChartMetric === 'both' || stockChartMetric === 'profit') && (
+                      <>
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-3 h-1 rounded-full bg-emerald-500 inline-block" />
+                          <span>ចំណេញសុទ្ធ (+Profit)</span>
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <span className="w-3 h-1 rounded-full bg-rose-500 inline-block" />
+                          <span>ខាតសុទ្ធ (-Loss)</span>
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <span className="text-[10px] text-gray-400">
+                    💡 ដាក់ Mouse ឬចុចលើក្រាហ្វិកដើម្បីមើលតម្លៃលម្អិតនៃថ្ងៃ/ខែ/ឆ្នាំនីមួយៗ
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* ⭐️ 2-COLUMNS: TOP 5 BEST-SELLING PRODUCTS & TOP REPEAT CUSTOMERS ⭐️ */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
