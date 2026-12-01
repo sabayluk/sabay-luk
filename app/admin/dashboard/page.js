@@ -748,8 +748,9 @@ export default function UnifiedAdminDashboard() {
   // Function ទាញយកប្រវត្តិចលនាស្តុក (Stock Movements) ដាច់ដោយឡែកតាម Store
   const fetchStockMovements = async (targetStoreId) => {
     setLoadingMovements(true);
-    const storeObj = targetStoreId ? { id: targetStoreId } : getActiveStore();
-    const storeId = targetStoreId || storeObj?.id || 'store_default_sabayluk';
+    const validTargetId = (typeof targetStoreId === 'string' && targetStoreId.trim()) ? targetStoreId.trim() : null;
+    const storeObj = validTargetId ? { id: validTargetId } : getActiveStore();
+    const storeId = validTargetId || storeObj?.id || 'store_default_sabayluk';
     try {
       const { data, error } = await supabase
         .from('stock_movements')
@@ -3674,12 +3675,20 @@ export default function UnifiedAdminDashboard() {
       });
 
       const mapped = data.map(o => {
-        const ref = refundMap.get(String(o.id)) || refundMap.get(String(o.order_id));
+        const localRef = refundMap.get(String(o.id)) || refundMap.get(String(o.order_id));
+        const dbRefundMeta = Array.isArray(o.items) ? o.items.find(it => it && it.is_refund_meta)?.refund_data : null;
+        const ref = o.refund_details || dbRefundMeta || localRef || null;
+        const resolvedStatus = ref
+          ? (ref.is_full ? 'Refunded' : (o.status === 'Refunded' ? 'Refunded' : 'Partially Refunded'))
+          : o.status;
+        const resolvedRefundAmt = ref
+          ? (parseFloat(ref.refunded_amount) || 0)
+          : (parseFloat(o.refunded_amount) || 0);
         return {
           ...o,
-          status: ref ? (ref.is_full ? 'Refunded' : (o.status === 'Refunded' ? 'Refunded' : 'Partially Refunded')) : o.status,
-          refunded_amount: ref ? (parseFloat(ref.refunded_amount) || 0) : (parseFloat(o.refunded_amount) || 0),
-          refund_details: ref || o.refund_details || null,
+          status: resolvedStatus,
+          refunded_amount: resolvedRefundAmt,
+          refund_details: ref,
           customer: o.customer_name || o.customer || 'អតិថិជនទូទៅ',
           total: o.total_amount != null ? o.total_amount : (o.total || 0),
           payment: o.payment_method || o.payment || 'Cash',
@@ -4052,6 +4061,15 @@ export default function UnifiedAdminDashboard() {
   // Function ប្តូរ Status នៃការកុម្ម៉ង់ (Pending ➔ Preparing ➔ Shipped ➔ Completed)
   const handleUpdateOrderStatus = async (orderId, newStatus) => {
     if (guardDemoAction("កែប្រែស្ថានភាព Order")) return;
+    const targetOrder = realOrders.find(o => o.id === orderId);
+    if (targetOrder?.status === 'Refunded' && newStatus !== 'Refunded') {
+      alert('🔒 វិក្កយបត្រនេះបាន Refund & បញ្ចូលស្តុករួចរាល់ ១០០% ហើយ មិនអាចប្តូរទៅ "ជោគជ័យ" ឬស្ថានភាពផ្សេងវិញបានទេ!');
+      return;
+    }
+    if ((newStatus === 'Refunded' || newStatus === 'Partially Refunded') && targetOrder && targetOrder.status !== 'Refunded') {
+      handleOpenRefundModal(targetOrder);
+      return;
+    }
     try {
       const { error } = await supabase
         .from('orders')
@@ -4170,6 +4188,7 @@ export default function UnifiedAdminDashboard() {
       return {
         key,
         id: it.id || it.product_id,
+        sku: it.sku || '',
         variant_id: it.variant_id || it.variantId || null,
         name: it.name || 'ទំនិញ',
         size: it.size || '',
@@ -4215,7 +4234,7 @@ export default function UnifiedAdminDashboard() {
 
   // ⭐️ មុខងារដំណើរការ REFUND ស្វ័យប្រវត្ត (AUTO RESTOCK INVENTORY & DEDUCT REVENUE & CREDIT NOTE) ⭐️
   const handleProcessRefund = async () => {
-    if (!refundOrder) return;
+    if (!refundOrder || refundProcessing) return;
 
     // 🛡️ Guard: បើការបញ្ជាទិញនេះបាន Refund ១០០% រួចហើយ មិនអនុញ្ញាតឱ្យ Refund ស្ទួនដាច់ខាត 🛡️
     if (refundOrder.status === 'Refunded') {
@@ -4233,7 +4252,8 @@ export default function UnifiedAdminDashboard() {
     const delFeeRefunded = refundDeliveryFee ? (parseFloat(refundDeliveryAmount) || 0) : 0;
     const taxRefunded = refundTax ? (parseFloat(refundTaxAmount) || 0) : 0;
     const itemsTotal = selectedItems.reduce((s, it) => s + (it.price * it.returnQty), 0);
-    const finalAmount = parseFloat(refundCustomAmount) >= 0 ? parseFloat(refundCustomAmount) : (itemsTotal + delFeeRefunded + taxRefunded);
+    const parsedCustom = parseFloat(refundCustomAmount);
+    const finalAmount = (!isNaN(parsedCustom) && parsedCustom >= 0) ? parsedCustom : (itemsTotal + delFeeRefunded + taxRefunded);
     const storeId = activeStore?.id || 'store_default_sabayluk';
     const orderDisplayId = refundOrder.order_id || refundOrder.id;
 
@@ -4248,80 +4268,191 @@ export default function UnifiedAdminDashboard() {
     };
     const finalReason = reasonLabels[refundReason] || refundReason;
 
-    // Is full refund?
+    // Is full refund? (count cumulative refunded units across partial refunds)
     const totalOriginalQty = (Array.isArray(refundOrder.items) ? refundOrder.items : [])
-      .filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title))
+      .filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && !it.is_refund_meta && (it.name || it.title))
       .reduce((s, it) => s + (parseInt(it.qty || it.quantity || 1) || 1), 0);
+    const totalAlreadyRefundedQty = refundItemsState.reduce((s, it) => s + (it.alreadyRefundedQty || 0), 0);
     const totalReturnedQty = selectedItems.reduce((s, it) => s + it.returnQty, 0);
-    const isFullRefund = totalReturnedQty >= totalOriginalQty;
+    const isFullRefund = (totalAlreadyRefundedQty + totalReturnedQty) >= totalOriginalQty;
     const newStatus = isFullRefund ? 'Refunded' : 'Partially Refunded';
 
     setRefundProcessing(true);
 
     try {
-      // ១. បញ្ចូលស្តុកស្វ័យប្រវត្តិ (AUTO RESTOCK TO PRODUCTS & AUDIT LOGS)
+      // ១. បញ្ចូលស្តុកស្វ័យប្រវត្តិ (AUTO RESTOCK TO VARIANTS, PRODUCTS & STOCK MOVEMENTS AUDIT LOGS)
       const restockItems = selectedItems.filter(it => it.restock && it.returnQty > 0);
-      for (const item of restockItems) {
-        if (!item.id) continue;
-        try {
-          const { data: curP } = await supabase.from('products').select('stock_qty').eq('id', item.id).single();
-          const prevStock = curP ? (curP.stock_qty || 0) : 0;
-          const newStock = prevStock + item.returnQty;
+      const productStockResults = new Map(); // productId -> { newTotalQty, variantChanges: Map<variantId, newVarQty> }
+      let totalRestockedCostValue = 0;
 
-          await supabase.from('products').update({
-            stock_qty: newStock,
-            status: 'In Stock'
-          }).eq('id', item.id);
+      for (const item of restockItems) {
+        // Resolve product ID even if order item only has SKU or Name
+        let targetProdId = item.id;
+        let localProd = products.find(p => String(p.id) === String(targetProdId));
+        if (!localProd && item.sku) {
+          localProd = products.find(p => p.sku && p.sku.toLowerCase() === String(item.sku).toLowerCase() && (p.store_id || 'store_default_sabayluk') === storeId);
+        }
+        if (!localProd && item.name) {
+          localProd = products.find(p => p.name === item.name && (p.store_id || 'store_default_sabayluk') === storeId);
+        }
+        if (!targetProdId && localProd) targetProdId = localProd.id;
+        if (!targetProdId) continue;
+
+        const unitCost = Number(localProd?.cost_price || localProd?.costPrice || localProd?.cost || 0);
+        totalRestockedCostValue += unitCost * item.returnQty;
+
+        try {
+          const { data: curP } = await supabase
+            .from('products')
+            .select('stock_qty, product_variants(id, size, color, stock_qty)')
+            .eq('id', targetProdId)
+            .single();
+
+          const variants = Array.isArray(curP?.product_variants) ? curP.product_variants : [];
+          let resolvedVariant = null;
 
           if (item.variant_id) {
-            const { data: curV } = await supabase.from('product_variants').select('stock_qty').eq('id', item.variant_id).single();
-            if (curV) {
-              await supabase.from('product_variants').update({
-                stock_qty: (curV.stock_qty || 0) + item.returnQty
-              }).eq('id', item.variant_id);
+            resolvedVariant = variants.find(v => String(v.id) === String(item.variant_id)) || null;
+          }
+          // Fallback match by size & color for POS orders or legacy items without variantId
+          if (!resolvedVariant && variants.length > 0) {
+            const cleanSize = String(item.size || '').trim().toLowerCase();
+            const cleanColor = String(item.color || '').trim().toLowerCase();
+            const validSize = cleanSize && cleanSize !== 'n/a' && cleanSize !== 'ទូទៅ';
+            const validColor = cleanColor && cleanColor !== 'n/a' && cleanColor !== 'ទូទៅ';
+
+            if (validSize && validColor) {
+              resolvedVariant = variants.find(v =>
+                String(v.size || '').trim().toLowerCase() === cleanSize &&
+                String(v.color || '').trim().toLowerCase() === cleanColor
+              ) || null;
+            }
+            if (!resolvedVariant && validSize) {
+              resolvedVariant = variants.find(v =>
+                String(v.size || '').trim().toLowerCase() === cleanSize
+              ) || null;
+            }
+            if (!resolvedVariant && variants.length === 1) {
+              resolvedVariant = variants[0];
             }
           }
 
-          await supabase.from('stock_movements').insert([{
-            product_id: item.id,
-            variant_id: item.variant_id || null,
-            type: 'IN',
+          let prevMoveQty = curP ? (Number(curP.stock_qty) || 0) : (Number(localProd?.stock_qty) || 0);
+          let newMoveQty = prevMoveQty + item.returnQty;
+          let newProductStock = newMoveQty;
+          const resolvedVariantId = resolvedVariant ? resolvedVariant.id : (item.variant_id || null);
+
+          if (resolvedVariantId) {
+            const prevVQty = Number(resolvedVariant?.stock_qty ?? 0);
+            const newVQty = prevVQty + item.returnQty;
+            prevMoveQty = prevVQty;
+            newMoveQty = newVQty;
+
+            const { error: varErr } = await supabase
+              .from('product_variants')
+              .update({ stock_qty: newVQty })
+              .eq('id', resolvedVariantId);
+            if (varErr) console.warn('Could not update variant stock:', varErr);
+
+            // Recompute exact product stock from all variants so fetchProducts() never overwrites it
+            if (variants.length > 0) {
+              newProductStock = variants.reduce((sum, v) => {
+                if (String(v.id) === String(resolvedVariantId)) return sum + newVQty;
+                return sum + (Number(v.stock_qty) || 0);
+              }, 0);
+            }
+
+            if (!productStockResults.has(targetProdId)) {
+              productStockResults.set(targetProdId, { newTotalQty: newProductStock, variantChanges: new Map() });
+            }
+            const entry = productStockResults.get(targetProdId);
+            entry.newTotalQty = newProductStock;
+            entry.variantChanges.set(String(resolvedVariantId), newVQty);
+          } else {
+            if (!productStockResults.has(targetProdId)) {
+              productStockResults.set(targetProdId, { newTotalQty: newProductStock, variantChanges: new Map() });
+            }
+            const entry = productStockResults.get(targetProdId);
+            entry.newTotalQty = newProductStock;
+          }
+
+          const { error: prodErr } = await supabase
+            .from('products')
+            .update({
+              stock_qty: newProductStock,
+              status: newProductStock > 0 ? 'In Stock' : 'Out of Stock'
+            })
+            .eq('id', targetProdId);
+          if (prodErr) console.warn('Could not update product stock:', prodErr);
+
+          // កត់ត្រាចូល stock_movements ប្រើ column ដែលមានពិតប្រាកដក្នុង Supabase ('PURCHASE' បង្ហាញទាំង Stock Inflows & Audit Log)
+          const sizeNote = item.size && item.size !== 'N/A' ? ` (Size: ${item.size})` : '';
+          const { error: movErr } = await supabase.from('stock_movements').insert([{
+            product_id: targetProdId,
+            variant_id: resolvedVariantId || null,
+            type: 'PURCHASE',
             qty_change: item.returnQty,
-            previous_qty: prevStock,
-            new_qty: newStock,
-            reason: `[បង្វិលទំនិញចូលស្តុក (Refund)] #${orderDisplayId} - ${finalReason}`,
-            store_id: storeId
+            previous_qty: prevMoveQty,
+            new_qty: newMoveQty,
+            reason: `[បង្វិលទំនិញចូលស្តុក (Refund)] #${orderDisplayId}${sizeNote} - ${finalReason}`
           }]);
+          if (movErr) console.warn('Could not insert stock movement for refund:', movErr);
         } catch (stockErr) {
           console.warn('Could not restock item via cloud:', item.name, stockErr);
         }
       }
 
-      // ២. Update State products ភ្លាមៗ (Optimistic Stock Update)
-      const restockMap = new Map();
-      restockItems.forEach(it => {
-        restockMap.set(it.id, (restockMap.get(it.id) || 0) + it.returnQty);
-      });
-      if (restockMap.size > 0) {
-        setProducts(prev => prev.map(p => {
-          if (restockMap.has(p.id)) {
-            const newQ = (p.stock_qty || 0) + restockMap.get(p.id);
-            return { ...p, stock_qty: newQ, status: 'In Stock' };
-          }
-          return p;
-        }));
+      // ២. Update State products & product_variants ភ្លាមៗ (Optimistic Stock Update)
+      if (productStockResults.size > 0) {
+        setProducts(prev => {
+          const nextList = prev.map(p => {
+            if (!productStockResults.has(p.id)) return p;
+            const res = productStockResults.get(p.id);
+            const updatedVariants = Array.isArray(p.product_variants)
+              ? p.product_variants.map(v =>
+                  res.variantChanges.has(String(v.id))
+                    ? { ...v, stock_qty: res.variantChanges.get(String(v.id)) }
+                    : v
+                )
+              : p.product_variants;
+            return {
+              ...p,
+              stock_qty: res.newTotalQty,
+              status: res.newTotalQty > 0 ? 'In Stock' : 'Out of Stock',
+              product_variants: updatedVariants
+            };
+          });
+          cacheProductsOffline(storeId, nextList);
+          return nextList;
+        });
       }
 
       // ៣. បង្កើតទិន្នន័យ Refund Record (Credit Note)
+      const prevRefundAmt = parseFloat(refundOrder.refunded_amount || refundOrder.refund_details?.refunded_amount || 0);
+      const cumulativeRefundedAmount = prevRefundAmt + finalAmount;
+      const prevRefundItems = Array.isArray(refundOrder.refund_details?.items) ? refundOrder.refund_details.items : [];
+      const newRefundItems = selectedItems.map(it => ({
+        id: it.id,
+        sku: it.sku || '',
+        variant_id: it.variant_id || null,
+        name: it.name,
+        size: it.size,
+        color: it.color,
+        qty: it.returnQty,
+        price: it.price,
+        restocked: it.restock
+      }));
+
       const refundRecord = {
         refund_id: `REF-${Date.now().toString().slice(-6)}`,
         order_id: refundOrder.id,
         order_display_id: orderDisplayId,
         refunded_at: new Date().toISOString(),
-        refunded_amount: finalAmount,
-        refunded_amount_khr: Math.round(finalAmount * (storeSettings.exchangeRate || 4100)),
-        refund_delivery_fee: delFeeRefunded,
-        refund_tax_amount: taxRefunded,
+        refunded_amount: cumulativeRefundedAmount,
+        last_refund_amount: finalAmount,
+        refunded_amount_khr: Math.round(cumulativeRefundedAmount * (storeSettings.exchangeRate || 4100)),
+        refund_delivery_fee: (parseFloat(refundOrder.refund_details?.refund_delivery_fee || 0)) + delFeeRefunded,
+        refund_tax_amount: (parseFloat(refundOrder.refund_details?.refund_tax_amount || 0)) + taxRefunded,
         reason: finalReason,
         reason_notes: refundCustomReason,
         payment_method: refundMethod === 'BANK' ? 'ABA / Bank Transfer' : (refundMethod === 'STORE_CREDIT' ? 'Store Credit' : 'Cash (សាច់ប្រាក់)'),
@@ -4336,24 +4467,35 @@ export default function UnifiedAdminDashboard() {
         is_full: isFullRefund,
         customer_name: refundOrder.customer || refundOrder.customer_name || 'អតិថិជនទូទៅ',
         customer_phone: refundOrder.phone || refundOrder.phone_number || '',
-        items: selectedItems.map(it => ({
-          id: it.id,
-          name: it.name,
-          size: it.size,
-          color: it.color,
-          qty: it.returnQty,
-          price: it.price,
-          restocked: it.restock
-        }))
+        items: [...prevRefundItems, ...newRefundItems]
       };
 
-      // ៤. Update Status ក្នុង Supabase orders
+      // ៤. Update Status និង embed refund metadata ក្នុង items JSONB ក្នុង Supabase orders (ធានារក្សាទុកជាប់លើ Cloud 100%)
+      const baseOrderItems = (Array.isArray(refundOrder.items) ? refundOrder.items : []).filter(it => it && !it.is_refund_meta);
+      const updatedOrderItems = [
+        ...baseOrderItems,
+        {
+          is_refund_meta: true,
+          refund_data: refundRecord
+        }
+      ];
+
       try {
-        await supabase.from('orders').update({
+        const { error: fullUpdErr } = await supabase.from('orders').update({
           status: newStatus,
-          refunded_amount: (parseFloat(refundOrder.refunded_amount || 0) + finalAmount),
+          items: updatedOrderItems,
+          refunded_amount: cumulativeRefundedAmount,
           refund_details: refundRecord
         }).eq('id', refundOrder.id);
+
+        if (fullUpdErr) {
+          // Fallback បើតារាង orders មិនទាន់មាន column refunded_amount / refund_details (រក្សាទុកក្នុង status + items JSONB)
+          const { error: safeUpdErr } = await supabase.from('orders').update({
+            status: newStatus,
+            items: updatedOrderItems
+          }).eq('id', refundOrder.id);
+          if (safeUpdErr) console.warn('Could not update order status in Supabase:', safeUpdErr);
+        }
       } catch (orderErr) {
         console.warn('Could not update order status in Supabase:', orderErr);
       }
@@ -4373,7 +4515,8 @@ export default function UnifiedAdminDashboard() {
           return {
             ...o,
             status: newStatus,
-            refunded_amount: (parseFloat(o.refunded_amount || 0) + finalAmount),
+            items: updatedOrderItems,
+            refunded_amount: cumulativeRefundedAmount,
             refund_details: refundRecord
           };
         }
@@ -4385,13 +4528,17 @@ export default function UnifiedAdminDashboard() {
         setSelectedOrderDetails(prev => ({
           ...prev,
           status: newStatus,
-          refunded_amount: (parseFloat(prev.refunded_amount || 0) + finalAmount),
+          items: updatedOrderItems,
+          refunded_amount: cumulativeRefundedAmount,
           refund_details: refundRecord
         }));
       }
 
-      // ៨. Fetch stock movements ឡើងវិញ
-      fetchStockMovements(storeId);
+      // ៨. Sync products & stock movements ពី Cloud ឡើងវិញភ្លាមៗដើម្បីឱ្យ KPI ស្តុក និង Stock Inflows ដើរស្របគ្នា 100%
+      await Promise.all([
+        fetchProducts(storeId),
+        fetchStockMovements(storeId)
+      ]);
 
       // ៩. បង្ហាញ Toast Notification & បើក Credit Note Slip
       setRefundModalOpen(false);
@@ -4400,8 +4547,9 @@ export default function UnifiedAdminDashboard() {
         delFeeRefunded > 0 ? `ថ្លៃដឹក $${delFeeRefunded.toFixed(2)}` : null,
         taxRefunded > 0 ? `ពន្ធ $${taxRefunded.toFixed(2)}` : null
       ].filter(Boolean).join(' + ');
-      setToastNotification(`✅ បានដំណើរការ Refund ទឹកប្រាក់ $${finalAmount.toFixed(2)} ${addonNotes ? `(រួមបញ្ចូល ${addonNotes}) ` : ''}និងបញ្ចូលស្តុក ${restockItems.reduce((s, i) => s + i.returnQty, 0)} ឯកតាជោគជ័យ!`);
-      setTimeout(() => setToastNotification(null), 4000);
+      const restockedUnitsCount = restockItems.reduce((s, i) => s + i.returnQty, 0);
+      setToastNotification(`✅ បាន Refund $${finalAmount.toFixed(2)} ${addonNotes ? `(${addonNotes}) ` : ''}| បញ្ចូលស្តុក +${restockedUnitsCount} ឯកតា (ដើមទុនស្តុក +$${totalRestockedCostValue.toFixed(2)}) & ប្តូរស្ថានភាពទៅ "${newStatus}" រួចរាល់!`);
+      setTimeout(() => setToastNotification(null), 5000);
 
     } catch (err) {
       alert('❌ មានបញ្ហាក្នុងការដំណើរការ Refund: ' + err.message);
@@ -7326,6 +7474,8 @@ export default function UnifiedAdminDashboard() {
           ...posCart.map(item => ({
             id: item.id,
             sku: item.sku || '',
+            variantId: item.variantId || null,
+            variant_id: item.variantId || null,
             name: item.name,
             size: item.size || 'N/A',
             color: item.color || 'N/A',
@@ -17393,16 +17543,20 @@ export default function UnifiedAdminDashboard() {
                                   </button>
                                 </div>
                               )}
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
                                 <select
                                   value={order.status || 'Pending'}
+                                  disabled={order.status === 'Refunded'}
                                   onChange={(e) => handleUpdateOrderStatus(order.id, e.target.value)}
-                                  className={`text-xs font-bold border rounded-xl px-2.5 py-1.5 outline-none cursor-pointer shadow-2xs transition ${
-                                    order.status === 'Completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-300' :
-                                    order.status === 'Shipped' ? 'bg-blue-50 text-blue-700 border-blue-300' :
-                                    order.status === 'Preparing' ? 'bg-indigo-50 text-indigo-700 border-indigo-300' :
-                                    order.status === 'Cancelled' ? 'bg-red-50 text-red-700 border-red-300' :
-                                    'bg-amber-50 text-amber-700 border-amber-300'
+                                  title={order.status === 'Refunded' ? 'បញ្ចប់ការបង្វិល & ចូលស្តុករួចរាល់ — មិនបាច់ចុចជោគជ័យទេ' : 'ប្តូរស្ថានភាពវិក្កយបត្រ'}
+                                  className={`text-xs font-bold border rounded-xl px-2.5 py-1.5 outline-none shadow-2xs transition ${
+                                    order.status === 'Completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-300 cursor-pointer' :
+                                    order.status === 'Shipped' ? 'bg-blue-50 text-blue-700 border-blue-300 cursor-pointer' :
+                                    order.status === 'Preparing' ? 'bg-indigo-50 text-indigo-700 border-indigo-300 cursor-pointer' :
+                                    order.status === 'Cancelled' ? 'bg-red-50 text-red-700 border-red-300 cursor-pointer' :
+                                    order.status === 'Refunded' ? 'bg-rose-50 text-rose-700 border-rose-300 font-black cursor-not-allowed' :
+                                    order.status === 'Partially Refunded' ? 'bg-amber-50 text-amber-800 border-amber-300 font-black cursor-pointer' :
+                                    'bg-amber-50 text-amber-700 border-amber-300 cursor-pointer'
                                   }`}
                                 >
                                   <option value="Pending">🟡 រង់ចាំបញ្ជាក់ (Pending)</option>
@@ -17410,7 +17564,14 @@ export default function UnifiedAdminDashboard() {
                                   <option value="Shipped">🚚 កំពុងដឹក (Out for Delivery)</option>
                                   <option value="Completed">🟢 ជោគជ័យ (Delivered)</option>
                                   <option value="Cancelled">❌ បោះបង់ (Cancelled)</option>
+                                  <option value="Refunded">🔄 បាន Refund (ចប់រួចរាល់)</option>
+                                  <option value="Partially Refunded">🔄 Refund ខ្លះ (Partial)</option>
                                 </select>
+                                {order.status === 'Refunded' && (
+                                  <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-lg">
+                                    ✓ ចូលស្តុករួច (មិនបាច់ចុចជោគជ័យ)
+                                  </span>
+                                )}
 
                               {(!order.status || order.status === 'Pending') && (
                                 <button
@@ -17814,16 +17975,19 @@ export default function UnifiedAdminDashboard() {
                           )}
                         </div>
 
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1 flex-wrap">
                           <select
                             value={order.status || 'Pending'}
+                            disabled={order.status === 'Refunded'}
                             onChange={(e) => handleUpdateOrderStatus(order.id, e.target.value)}
-                            className={`text-[11px] font-black rounded-lg px-2 py-1 border outline-none cursor-pointer transition ${
-                              order.status === 'Completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-300' :
-                              order.status === 'Shipped' ? 'bg-blue-50 text-blue-700 border-blue-300' :
-                              order.status === 'Preparing' ? 'bg-indigo-50 text-indigo-700 border-indigo-300' :
-                              order.status === 'Cancelled' ? 'bg-red-50 text-red-700 border-red-300' :
-                              'bg-amber-50 text-amber-700 border-amber-300'
+                            className={`text-[11px] font-black rounded-lg px-2 py-1 border outline-none transition ${
+                              order.status === 'Completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-300 cursor-pointer' :
+                              order.status === 'Shipped' ? 'bg-blue-50 text-blue-700 border-blue-300 cursor-pointer' :
+                              order.status === 'Preparing' ? 'bg-indigo-50 text-indigo-700 border-indigo-300 cursor-pointer' :
+                              order.status === 'Cancelled' ? 'bg-red-50 text-red-700 border-red-300 cursor-pointer' :
+                              order.status === 'Refunded' ? 'bg-rose-50 text-rose-700 border-rose-300 cursor-not-allowed' :
+                              order.status === 'Partially Refunded' ? 'bg-amber-50 text-amber-800 border-amber-300 cursor-pointer' :
+                              'bg-amber-50 text-amber-700 border-amber-300 cursor-pointer'
                             }`}
                           >
                             <option value="Pending">🟡 Pending</option>
@@ -17831,6 +17995,8 @@ export default function UnifiedAdminDashboard() {
                             <option value="Shipped">🚚 កំពុងដឹក</option>
                             <option value="Completed">🟢 ជោគជ័យ</option>
                             <option value="Cancelled">❌ បោះបង់</option>
+                            <option value="Refunded">🔄 បាន Refund</option>
+                            <option value="Partially Refunded">🔄 Refund ខ្លះ</option>
                           </select>
 
                           {(!order.status || order.status === 'Pending') && (
