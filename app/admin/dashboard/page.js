@@ -1422,16 +1422,65 @@ export default function UnifiedAdminDashboard() {
   }, [customers]);
 
   // ================= 💸 ផ្នែកគ្រប់គ្រងចំណាយ & គណនាប្រាក់ចំណេញសុទ្ធ (EXPENSES - SCOPED PER STORE) =================
-  const EXPENSE_CATEGORIES = [
-    { id: 'rent', label: 'ថ្លៃជួលតូប / ទីតាំង (Rent)', icon: '🏢', badge: 'bg-amber-50 text-amber-700 border-amber-200' },
-    { id: 'utilities', label: 'ទឹក ភ្លើង & អ៊ីនធឺណិត (Utilities)', icon: '💡', badge: 'bg-yellow-50 text-yellow-700 border-yellow-200' },
-    { id: 'salaries', label: 'ប្រាក់ខែបុគ្គលិក & កម្រៃ (Salaries)', icon: '👥', badge: 'bg-blue-50 text-blue-700 border-blue-200' },
-    { id: 'delivery', label: 'សេវាដឹកជញ្ជូន & វេចខ្ចប់ (Delivery & Packaging)', icon: '🛵', badge: 'bg-sky-50 text-sky-700 border-sky-200' },
-    { id: 'marketing', label: 'ការផ្សព្វផ្សាយ & Ads (Marketing)', icon: '📢', badge: 'bg-pink-50 text-pink-700 border-pink-200' },
-    { id: 'refreshments', label: 'ម្ហូបអាហារ & ភេសជ្ជៈបុគ្គលិក (Meals)', icon: '☕', badge: 'bg-teal-50 text-teal-700 border-teal-200' },
-    { id: 'supplies', label: 'សម្ភារៈប្រើប្រាស់ & ជួសជុល (Supplies)', icon: '🛠️', badge: 'bg-slate-50 text-slate-700 border-slate-200' },
-    { id: 'other', label: 'ចំណាយផ្សេងៗ (Other Miscellaneous)', icon: '📦', badge: 'bg-purple-50 text-purple-700 border-purple-200' },
+  const DEFAULT_EXPENSE_CATEGORIES = [
+    { id: 'rent', label: 'ថ្លៃជួលតូប / ទីតាំង (Rent & Lease)', icon: '🏢', badge: 'bg-amber-50 text-amber-700 border-amber-200', isDefault: true },
+    { id: 'utilities', label: 'ទឹក ភ្លើង & អ៊ីនធឺណិត (Utilities & Wi-Fi)', icon: '💡', badge: 'bg-yellow-50 text-yellow-700 border-yellow-200', isDefault: true },
+    { id: 'salaries', label: 'ប្រាក់ខែបុគ្គលិក & កម្រៃ (Salaries & Bonus)', icon: '👥', badge: 'bg-blue-50 text-blue-700 border-blue-200', isDefault: true },
+    { id: 'inventory', label: 'ទិញទំនិញចូលស្តុកបន្ថែម (Stock Purchase)', icon: '📦', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', isDefault: true },
+    { id: 'delivery', label: 'សេវាដឹកជញ្ជូន & វេចខ្ចប់ (Delivery & Packaging)', icon: '🛵', badge: 'bg-sky-50 text-sky-700 border-sky-200', isDefault: true },
+    { id: 'marketing', label: 'ការផ្សព្វផ្សាយ & Ads (Marketing & Boost)', icon: '📢', badge: 'bg-pink-50 text-pink-700 border-pink-200', isDefault: true },
+    { id: 'commission', label: 'កម្រៃជើងសារ / KOL & Affiliate (Commission)', icon: '🤝', badge: 'bg-indigo-50 text-indigo-700 border-indigo-200', isDefault: true },
+    { id: 'software', label: 'ប្រព័ន្ធ POS / Software & Cloud (SaaS)', icon: '💻', badge: 'bg-cyan-50 text-cyan-700 border-cyan-200', isDefault: true },
+    { id: 'maintenance', label: 'ជួសជុល & ថែទាំឧបករណ៍ (Maintenance & Repairs)', icon: '🛠️', badge: 'bg-orange-50 text-orange-700 border-orange-200', isDefault: true },
+    { id: 'supplies', label: 'សម្ភារៈប្រើប្រាស់ហាង & ថង់ (Store Supplies)', icon: '🧻', badge: 'bg-slate-50 text-slate-700 border-slate-200', isDefault: true },
+    { id: 'refreshments', label: 'ម្ហូបអាហារ & ភេសជ្ជៈបុគ្គលិក (Meals & Pantry)', icon: '☕', badge: 'bg-teal-50 text-teal-700 border-teal-200', isDefault: true },
+    { id: 'bank_fees', label: 'សេវាធនាគារ & ការប្រាក់ (Bank & Transfer Fees)', icon: '🏦', badge: 'bg-violet-50 text-violet-700 border-violet-200', isDefault: true },
+    { id: 'taxes', label: 'ពន្ធដារ & អាជ្ញាប័ណ្ណ (Taxes & Business License)', icon: '🧾', badge: 'bg-rose-50 text-rose-700 border-rose-200', isDefault: true },
+    { id: 'other', label: 'ចំណាយផ្សេងៗ (Other Miscellaneous)', icon: '🗂️', badge: 'bg-purple-50 text-purple-700 border-purple-200', isDefault: true },
   ];
+
+  const CUSTOM_EXPENSE_ICONS = ['🏷️', '🚗', '⛽', '✈️', '🎁', '🧾', '📱', '🔧', '🏥', '📚', '🎉', '🛡️', '🚚', '🧺', '📸', '🏛️'];
+  const CUSTOM_EXPENSE_COLORS = [
+    { id: 'emerald', label: 'បៃតង', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' },
+    { id: 'blue', label: 'ខៀវ', badge: 'bg-blue-50 text-blue-700 border-blue-200', dot: 'bg-blue-500' },
+    { id: 'amber', label: 'ទឹកក្រូច', badge: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
+    { id: 'rose', label: 'ក្រហម', badge: 'bg-rose-50 text-rose-700 border-rose-200', dot: 'bg-rose-500' },
+    { id: 'purple', label: 'ស្វាយ', badge: 'bg-purple-50 text-purple-700 border-purple-200', dot: 'bg-purple-500' },
+    { id: 'teal', label: 'ខៀវស្រងាត់', badge: 'bg-teal-50 text-teal-700 border-teal-200', dot: 'bg-teal-500' },
+  ];
+
+  const getStoreScopedCustomExpenseCategories = () => {
+    if (typeof window === 'undefined') return [];
+    const st = getActiveStore();
+    const stId = st?.id || 'store_default_sabayluk';
+    try {
+      const saved = localStorage.getItem(`sabay_custom_expense_cats_${stId}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (_) {}
+    return [];
+  };
+
+  const [customExpenseCategories, setCustomExpenseCategories] = useState(() => getStoreScopedCustomExpenseCategories());
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const st = getActiveStore();
+        const stId = st?.id || 'store_default_sabayluk';
+        localStorage.setItem(`sabay_custom_expense_cats_${stId}`, JSON.stringify(customExpenseCategories));
+      } catch (err) {
+        console.warn('⚠️ Unable to persist custom expense categories:', err);
+      }
+    }
+  }, [customExpenseCategories]);
+
+  const EXPENSE_CATEGORIES = useMemo(
+    () => [...DEFAULT_EXPENSE_CATEGORIES, ...customExpenseCategories],
+    [customExpenseCategories]
+  );
 
   const DEFAULT_FLAGSHIP_EXPENSES = [
     {
@@ -1516,8 +1565,9 @@ export default function UnifiedAdminDashboard() {
     }
   }, [expenses]);
 
-  // Try loading from Supabase expenses table if present
+  // Try loading from Supabase expenses table & reload custom categories when switching stores
   useEffect(() => {
+    setCustomExpenseCategories(getStoreScopedCustomExpenseCategories());
     const fetchExpensesDB = async () => {
       const stId = activeStore?.id || 'store_default_sabayluk';
       try {
@@ -1556,6 +1606,13 @@ export default function UnifiedAdminDashboard() {
   const [expPaymentMethod, setExpPaymentMethod] = useState('Cash');
   const [expRecipient, setExpRecipient] = useState('');
   const [expNote, setExpNote] = useState('');
+  const [expModalKey, setExpModalKey] = useState(0);
+  const [expenseCategoryModalOpen, setExpenseCategoryModalOpen] = useState(false);
+  const [isAddingCustomExpCat, setIsAddingCustomExpCat] = useState(false);
+  const [editingCustomExpCat, setEditingCustomExpCat] = useState(null);
+  const [customCatName, setCustomCatName] = useState('');
+  const [customCatIcon, setCustomCatIcon] = useState('🏷️');
+  const [customCatBadge, setCustomCatBadge] = useState('bg-emerald-50 text-emerald-700 border-emerald-200');
 
   // ================= 👥 ផ្នែកគ្រប់គ្រងបុគ្គលិក & បែងចែកសិទ្ធិ (MULTI-STAFF & ROLES) =================
   const ALL_STAFF_PERMISSIONS = [
@@ -18688,21 +18745,32 @@ export default function UnifiedAdminDashboard() {
   // ================= 💸 ផ្ទាំងគ្រប់គ្រងចំណាយ & គណនាប្រាក់ចំណេញសុទ្ធ (EXPENSES & TRUE NET PROFIT VIEW) =================
   const ExpensesView = () => {
     const DONUT_COLORS = [
-      '#f59e0b', // Amber / Orange (ដូចក្នុងរូបថត)
-      '#94a3b8', // Silver / Slate grey (ដូចក្នុងរូបថត)
-      '#10b981', // Emerald green (ដូចក្នុងរូបថត)
-      '#06b6d4', // Cyan / Sky blue (ដូចក្នុងរូបថត)
-      '#f97316', // Bright Orange (ដូចក្នុងរូបថត)
-      '#6366f1', // Indigo / Purple
-      '#ec4899', // Pink / Rose
-      '#3b82f6', // Royal blue
+      '#f59e0b', // Amber
+      '#10b981', // Emerald
+      '#3b82f6', // Blue
+      '#ec4899', // Pink
+      '#6366f1', // Indigo
+      '#06b6d4', // Cyan
+      '#f97316', // Orange
       '#14b8a6', // Teal
+      '#8b5cf6', // Violet
+      '#ef4444', // Red
+      '#84cc16', // Lime
+      '#eab308', // Yellow
+      '#64748b', // Slate
+      '#d946ef', // Fuchsia
     ];
 
+    const toLocalYMD = (d) => {
+      const dt = new Date(d);
+      if (isNaN(dt.getTime())) return '';
+      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    };
+
     const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
+    const todayStr = toLocalYMD(now);
     const yesterdayDate = new Date(Date.now() - 86400000);
-    const yesterdayStr = yesterdayDate.toISOString().slice(0, 10);
+    const yesterdayStr = toLocalYMD(yesterdayDate);
     const sevenDaysAgoTime = Date.now() - (7 * 86400000);
     const monthStartStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
 
@@ -18838,15 +18906,20 @@ export default function UnifiedAdminDashboard() {
       const isEditing = Boolean(editingExpense);
       const editingId = editingExpense?.id;
 
-      // ⚡️ 3. INSTANT OPTIMISTIC UI: បិទផ្ទាំង Modal ភ្លាមៗ និងសម្អាត Form ក្នុង 0.01 វិនាទី (លែងរង់ចាំ Network យឺត)
+      // ⚡️ 3. INSTANT OPTIMISTIC UI: បិទផ្ទាំង Modal ភ្លាមៗ និងសម្អាត Form ទាំងស្រុងក្នុង 0.01 វិនាទី
       setExpenseModalOpen(false);
       setEditingExpense(null);
       setExpTitle('');
+      setExpCategory('rent');
+      setExpCurrency('USD');
       setExpAmount('');
       setExpAmountKhr('');
       setExpReceiptImage(null);
       setExpRecipient('');
       setExpNote('');
+      setIsAddingCustomExpCat(false);
+      setCustomCatName('');
+      setExpModalKey(k => k + 1);
 
       if (isEditing) {
         // Optimistic State Update ភ្លាមៗ
@@ -18948,6 +19021,110 @@ export default function UnifiedAdminDashboard() {
       }
     };
 
+    // Reset all fields cleanly whenever opening Add New Expense or closing Modal
+    const openAddExpenseModal = (defaultCatId = 'rent') => {
+      setEditingExpense(null);
+      setExpTitle('');
+      setExpCategory(defaultCatId || 'rent');
+      setExpCurrency('USD');
+      setExpAmount('');
+      setExpAmountKhr('');
+      setExpReceiptImage(null);
+      setExpDate(todayStr);
+      setExpPaymentMethod('Cash');
+      setExpRecipient('');
+      setExpNote('');
+      setIsAddingCustomExpCat(false);
+      setCustomCatName('');
+      setCustomCatIcon('🏷️');
+      setCustomCatBadge(CUSTOM_EXPENSE_COLORS[0].badge);
+      setExpModalKey(k => k + 1);
+      setExpenseModalOpen(true);
+    };
+
+    const closeExpenseModal = () => {
+      setExpenseModalOpen(false);
+      setEditingExpense(null);
+      setExpTitle('');
+      setExpCategory('rent');
+      setExpCurrency('USD');
+      setExpAmount('');
+      setExpAmountKhr('');
+      setExpReceiptImage(null);
+      setExpDate(todayStr);
+      setExpPaymentMethod('Cash');
+      setExpRecipient('');
+      setExpNote('');
+      setIsAddingCustomExpCat(false);
+      setCustomCatName('');
+      setExpModalKey(k => k + 1);
+    };
+
+    const handleSaveCustomCategory = (selectIntoForm = false) => {
+      const trimmedName = customCatName.trim();
+      if (!trimmedName) {
+        alert('សូមបញ្ចូលឈ្មោះប្រភេទចំណាយថ្មី!');
+        return;
+      }
+
+      if (editingCustomExpCat) {
+        setCustomExpenseCategories(prev => prev.map(c =>
+          c.id === editingCustomExpCat.id
+            ? { ...c, label: trimmedName, icon: customCatIcon || '🏷️', badge: customCatBadge }
+            : c
+        ));
+        setToastNotification(`✅ បានកែប្រែប្រភេទចំណាយ "${trimmedName}" ជោគជ័យ!`);
+        setTimeout(() => setToastNotification(null), 2500);
+        setEditingCustomExpCat(null);
+        setCustomCatName('');
+        setCustomCatIcon('🏷️');
+        return;
+      }
+
+      const dup = EXPENSE_CATEGORIES.find(c => c.label.toLowerCase() === trimmedName.toLowerCase());
+      if (dup) {
+        if (selectIntoForm) {
+          setExpCategory(dup.id);
+          setIsAddingCustomExpCat(false);
+        } else {
+          alert('ប្រភេទចំណាយនេះមានរួចហើយ!');
+        }
+        return;
+      }
+
+      const newCat = {
+        id: `custom_${Date.now().toString(36)}`,
+        label: trimmedName,
+        icon: customCatIcon || '🏷️',
+        badge: customCatBadge || CUSTOM_EXPENSE_COLORS[0].badge,
+        isCustom: true,
+        createdAt: new Date().toISOString()
+      };
+
+      setCustomExpenseCategories(prev => [...prev, newCat]);
+      if (selectIntoForm) {
+        setExpCategory(newCat.id);
+        setIsAddingCustomExpCat(false);
+      }
+      setCustomCatName('');
+      setCustomCatIcon('🏷️');
+      setToastNotification(`✅ បានបង្កើតប្រភេទចំណាយ "${trimmedName}" ជោគជ័យ!`);
+      setTimeout(() => setToastNotification(null), 2500);
+    };
+
+    const handleDeleteCustomCategory = (cat) => {
+      const usedCount = currentStoreExpenses.filter(e => e.category === cat.id).length;
+      const msg = usedCount > 0
+        ? `ប្រភេទ "${cat.label}" មានប្រតិបត្តិការចំនួន ${usedCount}។ តើបងពិតជាចង់លុបប្រភេទនេះមែនទេ?`
+        : `តើបងពិតជាចង់លុបប្រភេទ "${cat.label}" មែនទេ?`;
+      if (!confirm(msg)) return;
+      setCustomExpenseCategories(prev => prev.filter(c => c.id !== cat.id));
+      if (expCategory === cat.id) setExpCategory('rent');
+      if (expenseFilterCategory === cat.id) setExpenseFilterCategory('all');
+      setToastNotification(`🗑️ បានលុបប្រភេទចំណាយ "${cat.label}"!`);
+      setTimeout(() => setToastNotification(null), 2500);
+    };
+
     const handleOpenEdit = (exp) => {
       setEditingExpense(exp);
       setExpTitle(exp.title || '');
@@ -18956,10 +19133,13 @@ export default function UnifiedAdminDashboard() {
       setExpAmount(String(exp.amount || ''));
       setExpAmountKhr(exp.currency === 'KHR' ? String(Math.round((exp.amount || 0) * (exchangeRate || 4100))) : '');
       setExpReceiptImage(exp.receiptImage || null);
-      setExpDate(exp.date ? exp.date.slice(0, 10) : new Date().toISOString().slice(0, 10));
+      setExpDate(exp.date ? exp.date.slice(0, 10) : todayStr);
       setExpPaymentMethod(exp.paymentMethod || 'Cash');
       setExpRecipient(exp.recipient || '');
       setExpNote(exp.note || '');
+      setIsAddingCustomExpCat(false);
+      setCustomCatName('');
+      setExpModalKey(k => k + 1);
       setExpenseModalOpen(true);
     };
 
@@ -19121,16 +19301,21 @@ export default function UnifiedAdminDashboard() {
             <button
               type="button"
               onClick={() => {
-                setEditingExpense(null);
-                setExpTitle('');
-                setExpCategory('rent');
-                setExpAmount('');
-                setExpDate(todayStr);
-                setExpPaymentMethod('Cash');
-                setExpRecipient('');
-                setExpNote('');
-                setExpenseModalOpen(true);
+                setEditingCustomExpCat(null);
+                setCustomCatName('');
+                setCustomCatIcon('🏷️');
+                setCustomCatBadge(CUSTOM_EXPENSE_COLORS[0].badge);
+                setExpenseCategoryModalOpen(true);
               }}
+              className="bg-indigo-50 hover:bg-indigo-100 active:scale-95 text-indigo-700 font-black text-xs px-3.5 py-2.5 rounded-2xl border border-indigo-200 transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+              title="បង្កើត និងគ្រប់គ្រងប្រភេទចំណាយ (Full Option Categories)"
+            >
+              <span>🏷️</span>
+              <span>ប្រភេទចំណាយ ({EXPENSE_CATEGORIES.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openAddExpenseModal('rent')}
               className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 active:scale-95 text-white font-black text-xs px-4 py-2.5 rounded-2xl transition shadow-md shadow-emerald-600/20 flex items-center gap-1.5 cursor-pointer"
             >
               <span>➕</span>
@@ -19670,8 +19855,14 @@ export default function UnifiedAdminDashboard() {
 
         {/* ⭐️ ADD / EDIT EXPENSE MODAL FULL OPTION ⭐️ */}
         {expenseModalOpen && (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
-            <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl relative animate-in zoom-in-95 duration-200 max-h-[94vh] overflow-y-auto">
+          <div
+            onClick={closeExpenseModal}
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl relative animate-in zoom-in-95 duration-200 max-h-[94vh] overflow-y-auto"
+            >
               
               <div className="flex justify-between items-center pb-3 border-b border-gray-100 mb-4">
                 <div className="flex items-center gap-2">
@@ -19688,7 +19879,7 @@ export default function UnifiedAdminDashboard() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setExpenseModalOpen(false)}
+                  onClick={closeExpenseModal}
                   className="w-7 h-7 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 font-bold flex items-center justify-center text-xs cursor-pointer active:scale-95"
                 >
                   ✕
@@ -19830,19 +20021,66 @@ export default function UnifiedAdminDashboard() {
                 </div>
 
                 {/* Category & Payment Method */}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="font-bold text-gray-700 block mb-1">
-                      ប្រភេទចំណាយ
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-bold text-gray-700">
+                        ប្រភេទចំណាយ ({EXPENSE_CATEGORIES.length})
+                      </label>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCustomExpCat(null);
+                            setCustomCatName('');
+                            setCustomCatIcon('🏷️');
+                            setIsAddingCustomExpCat(v => !v);
+                          }}
+                          className="text-[10px] font-black text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded-lg border border-emerald-200 transition cursor-pointer"
+                        >
+                          {isAddingCustomExpCat ? '✕ បិទ' : '➕ បង្កើតថ្មី'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCustomExpCat(null);
+                            setCustomCatName('');
+                            setExpenseCategoryModalOpen(true);
+                          }}
+                          className="text-[10px] font-bold text-indigo-700 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-1.5 py-0.5 rounded-lg border border-indigo-200 transition cursor-pointer"
+                          title="គ្រប់គ្រងប្រភេទចំណាយទាំងអស់"
+                        >
+                          ⚙️
+                        </button>
+                      </div>
+                    </div>
                     <select
                       value={expCategory}
-                      onChange={(e) => setExpCategory(e.target.value)}
+                      onChange={(e) => {
+                        if (e.target.value === '__create_new__') {
+                          setEditingCustomExpCat(null);
+                          setCustomCatName('');
+                          setCustomCatIcon('🏷️');
+                          setIsAddingCustomExpCat(true);
+                        } else {
+                          setExpCategory(e.target.value);
+                        }
+                      }}
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 font-bold text-gray-800 outline-none cursor-pointer"
                     >
-                      {EXPENSE_CATEGORIES.map(c => (
-                        <option key={c.id} value={c.id}>{c.icon} {c.label}</option>
-                      ))}
+                      <optgroup label="📌 ប្រភេទចំណាយស្តង់ដារ (Standard)">
+                        {DEFAULT_EXPENSE_CATEGORIES.map(c => (
+                          <option key={c.id} value={c.id}>{c.icon} {c.label}</option>
+                        ))}
+                      </optgroup>
+                      {customExpenseCategories.length > 0 && (
+                        <optgroup label="🏷️ ប្រភេទចំណាយបង្កើតដោយខ្លួនឯង (Custom)">
+                          {customExpenseCategories.map(c => (
+                            <option key={c.id} value={c.id}>{c.icon} {c.label}</option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <option value="__create_new__">➕ បង្កើតប្រភេទចំណាយថ្មី (Add Custom)...</option>
                     </select>
                   </div>
                   <div>
@@ -19857,10 +20095,75 @@ export default function UnifiedAdminDashboard() {
                       <option value="Cash">💵 សាច់ប្រាក់ផ្ទាល់ (Cash)</option>
                       <option value="ABA">📱 ផ្ទេរតាម ABA Pay</option>
                       <option value="Wing">📱 ផ្ទេរតាម Wing / Bakong</option>
+                      <option value="ACLEDA">🏛️ ផ្ទេរតាម ACLEDA / ធនាគារផ្សេង</option>
                       <option value="Bank">🏦 ផ្ទេរតាមធនាគារផ្សេងៗ</option>
                     </select>
                   </div>
                 </div>
+
+                {/* Inline Full-Option Custom Category Creator inside Modal */}
+                {isAddingCustomExpCat && (
+                  <div className="bg-emerald-50/70 border-2 border-emerald-200 rounded-2xl p-3.5 space-y-2.5 animate-in fade-in">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black text-emerald-900">
+                        🏷️ បង្កើតប្រភេទចំណាយថ្មីភ្លាមៗ (Quick Custom Category)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setIsAddingCustomExpCat(false)}
+                        className="text-[10px] font-bold text-gray-500 hover:text-gray-800 cursor-pointer"
+                      >
+                        បិទ
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {CUSTOM_EXPENSE_ICONS.map(ico => (
+                        <button
+                          key={ico}
+                          type="button"
+                          onClick={() => setCustomCatIcon(ico)}
+                          className={`w-7 h-7 rounded-lg text-sm flex items-center justify-center cursor-pointer transition ${
+                            customCatIcon === ico ? 'bg-emerald-600 text-white shadow-xs scale-110' : 'bg-white border border-emerald-100 hover:bg-emerald-100'
+                          }`}
+                        >
+                          {ico}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={customCatName}
+                        onChange={(e) => setCustomCatName(e.target.value)}
+                        placeholder="ឈ្មោះប្រភេទថ្មី (ឧ. ថ្លៃសាំង, ថ្លៃសម្អាត, ប្រាក់ឧបត្ថម្ភ...)"
+                        className="flex-1 bg-white border border-emerald-200 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs font-bold outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSaveCustomCategory(true)}
+                        className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[11px] font-black shadow-xs transition cursor-pointer shrink-0"
+                      >
+                        ✓ បង្កើតប្រើភ្លាម
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-bold text-emerald-800">ពណ៌ស្លាក:</span>
+                      {CUSTOM_EXPENSE_COLORS.map(col => (
+                        <button
+                          key={col.id}
+                          type="button"
+                          onClick={() => setCustomCatBadge(col.badge)}
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border flex items-center gap-1 cursor-pointer transition ${
+                            customCatBadge === col.badge ? `${col.badge} ring-2 ring-emerald-500` : 'bg-white border-gray-200 text-gray-600'
+                          }`}
+                        >
+                          <span className={`w-2 h-2 rounded-full ${col.dot}`} />
+                          <span>{col.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Date & Recipient */}
                 <div className="grid grid-cols-2 gap-3">
@@ -19917,7 +20220,10 @@ export default function UnifiedAdminDashboard() {
                       />
                       <button
                         type="button"
-                        onClick={() => setExpReceiptImage(null)}
+                        onClick={() => {
+                          setExpReceiptImage(null);
+                          setExpModalKey(k => k + 1);
+                        }}
                         className="absolute top-2 right-2 w-6 h-6 rounded-full bg-rose-600 text-white font-bold text-xs flex items-center justify-center cursor-pointer shadow-md hover:bg-rose-700"
                         title="លុបរូបភាពចេញ"
                       >
@@ -19929,6 +20235,7 @@ export default function UnifiedAdminDashboard() {
                       <span className="text-xl">📷</span>
                       <span className="text-gray-600 font-bold text-[11px]">ចុចដើម្បីថតរូប ឬជ្រើសរើសរូបបង្កាន់ដៃ</span>
                       <input
+                        key={`exp-slip-${expModalKey}`}
                         type="file"
                         accept="image/*"
                         className="hidden"
@@ -19939,6 +20246,7 @@ export default function UnifiedAdminDashboard() {
                             reader.onload = () => setExpReceiptImage(reader.result);
                             reader.readAsDataURL(file);
                           }
+                          e.target.value = '';
                         }}
                       />
                     </label>
@@ -19948,7 +20256,7 @@ export default function UnifiedAdminDashboard() {
                 <div className="flex gap-2 pt-2 border-t border-gray-100">
                   <button
                     type="button"
-                    onClick={() => setExpenseModalOpen(false)}
+                    onClick={closeExpenseModal}
                     className="flex-1 bg-gray-100 hover:bg-gray-200 active:scale-95 text-gray-700 py-2.5 rounded-xl font-bold transition cursor-pointer"
                   >
                     បោះបង់
@@ -19996,6 +20304,230 @@ export default function UnifiedAdminDashboard() {
                   alt="Expense Slip Full" 
                   className="max-w-full max-h-[72vh] object-contain"
                 />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ⭐️ FULL OPTION EXPENSE CATEGORY MANAGER MODAL ⭐️ */}
+        {expenseCategoryModalOpen && (
+          <div
+            onClick={() => {
+              setExpenseCategoryModalOpen(false);
+              setEditingCustomExpCat(null);
+            }}
+            className="fixed inset-0 z-[90] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl relative animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto space-y-5"
+            >
+              <div className="flex justify-between items-center pb-3 border-b border-gray-100">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg font-bold border border-indigo-100">
+                    🏷️
+                  </span>
+                  <div>
+                    <h3 className="font-black text-sm text-gray-900 flex items-center gap-2">
+                      <span>គ្រប់គ្រង & បង្កើតប្រភេទចំណាយ (Expense Categories)</span>
+                      <span className="text-[9px] bg-indigo-100 text-indigo-800 font-black px-1.5 py-0.5 rounded-md uppercase">Full Option</span>
+                    </h3>
+                    <p className="text-[11px] text-gray-400">
+                      មានប្រភេទស្តង់ដារ {DEFAULT_EXPENSE_CATEGORIES.length} និងប្រភេទបង្កើតផ្ទាល់ខ្លួន {customExpenseCategories.length}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpenseCategoryModalOpen(false);
+                    setEditingCustomExpCat(null);
+                  }}
+                  className="w-7 h-7 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 font-bold flex items-center justify-center text-xs cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Add / Edit Custom Category Form */}
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-black text-slate-800">
+                    {editingCustomExpCat ? `✏️ កែប្រែប្រភេទ "${editingCustomExpCat.label}"` : '➕ បង្កើតប្រភេទចំណាយថ្មី (Custom Category)'}
+                  </span>
+                  {editingCustomExpCat && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingCustomExpCat(null);
+                        setCustomCatName('');
+                        setCustomCatIcon('🏷️');
+                      }}
+                      className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                    >
+                      បោះបង់ការកែប្រែ
+                    </button>
+                  )}
+                </div>
+
+                <div>
+                  <span className="text-[10px] font-bold text-gray-500 block mb-1.5">១. ជ្រើសរើសរូបតំណាង (Icon):</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CUSTOM_EXPENSE_ICONS.map(ico => (
+                      <button
+                        key={ico}
+                        type="button"
+                        onClick={() => setCustomCatIcon(ico)}
+                        className={`w-8 h-8 rounded-xl text-base flex items-center justify-center cursor-pointer transition ${
+                          customCatIcon === ico ? 'bg-indigo-600 text-white shadow-xs scale-105' : 'bg-white border border-gray-200 hover:bg-indigo-50'
+                        }`}
+                      >
+                        {ico}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="sm:col-span-2">
+                    <span className="text-[10px] font-bold text-gray-500 block mb-1">២. ឈ្មោះប្រភេទចំណាយ:</span>
+                    <input
+                      type="text"
+                      value={customCatName}
+                      onChange={(e) => setCustomCatName(e.target.value)}
+                      placeholder="ឧ. ថ្លៃសាំងឡាន, ថ្លៃសម្អាតហាង, កាដូអតិថិជន..."
+                      className="w-full bg-white border border-gray-300 focus:border-indigo-500 rounded-xl px-3 py-2 font-bold outline-none"
+                    />
+                  </div>
+                  <div className="flex items-end">
+                    <button
+                      type="button"
+                      onClick={() => handleSaveCustomCategory(false)}
+                      className="w-full py-2 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-xl shadow-xs transition cursor-pointer"
+                    >
+                      {editingCustomExpCat ? '💾 រក្សាទុកការកែប្រែ' : '➕ បន្ថែមប្រភេទថ្មី'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[10px] font-bold text-gray-500">៣. ពណ៌ស្លាក:</span>
+                  {CUSTOM_EXPENSE_COLORS.map(col => (
+                    <button
+                      key={col.id}
+                      type="button"
+                      onClick={() => setCustomCatBadge(col.badge)}
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold border flex items-center gap-1.5 cursor-pointer transition ${
+                        customCatBadge === col.badge ? `${col.badge} ring-2 ring-indigo-500` : 'bg-white border-gray-200 text-gray-600'
+                      }`}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${col.dot}`} />
+                      <span>{col.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Custom Categories List */}
+              <div className="space-y-2 text-xs">
+                <h4 className="font-black text-gray-800 flex items-center justify-between">
+                  <span>🏷️ ប្រភេទចំណាយបង្កើតដោយខ្លួនឯង ({customExpenseCategories.length})</span>
+                </h4>
+                {customExpenseCategories.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {customExpenseCategories.map(cat => {
+                      const catExps = currentStoreExpenses.filter(e => e.category === cat.id);
+                      const catSum = catExps.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+                      return (
+                        <div key={cat.id} className="flex items-center justify-between p-2.5 rounded-2xl border border-gray-200 bg-white hover:bg-gray-50">
+                          <div className="min-w-0 pr-2">
+                            <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-0.5 rounded-lg border ${cat.badge}`}>
+                              <span>{cat.icon}</span>
+                              <span className="truncate max-w-[140px]">{cat.label}</span>
+                            </span>
+                            <p className="text-[10px] text-gray-400 mt-1 font-mono">
+                              {catExps.length} ប្រតិបត្តិការ • ${catSum.toFixed(2)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExpenseCategoryModalOpen(false);
+                                openAddExpenseModal(cat.id);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-black text-[10px] cursor-pointer"
+                              title="កត់ត្រាចំណាយក្នុងប្រភេទនេះ"
+                            >
+                              + ចំណាយ
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingCustomExpCat(cat);
+                                setCustomCatName(cat.label);
+                                setCustomCatIcon(cat.icon || '🏷️');
+                                setCustomCatBadge(cat.badge || CUSTOM_EXPENSE_COLORS[0].badge);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[10px] cursor-pointer"
+                              title="កែប្រែ"
+                            >
+                              ✏️
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCustomCategory(cat)}
+                              className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[10px] cursor-pointer"
+                              title="លុប"
+                            >
+                              🗑️
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-gray-400 italic bg-gray-50 p-3 rounded-xl border border-dashed border-gray-200">
+                    មិនទាន់មានប្រភេទចំណាយផ្ទាល់ខ្លួនទេ — បងអាចបង្កើតខាងលើតាមតម្រូវការហាង!
+                  </p>
+                )}
+              </div>
+
+              {/* Built-in Standard Categories List */}
+              <div className="space-y-2 text-xs">
+                <h4 className="font-black text-gray-800">
+                  📌 ប្រភេទចំណាយស្តង់ដារហាង ({DEFAULT_EXPENSE_CATEGORIES.length})
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {DEFAULT_EXPENSE_CATEGORIES.map(cat => {
+                    const catExps = currentStoreExpenses.filter(e => e.category === cat.id);
+                    const catSum = catExps.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+                    return (
+                      <div key={cat.id} className="flex items-center justify-between p-2.5 rounded-2xl border border-gray-100 bg-gray-50/70">
+                        <div className="min-w-0 pr-2">
+                          <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-0.5 rounded-lg border ${cat.badge}`}>
+                            <span>{cat.icon}</span>
+                            <span className="truncate max-w-[165px]">{cat.label}</span>
+                          </span>
+                          <p className="text-[10px] text-gray-400 mt-1 font-mono">
+                            {catExps.length} ប្រតិបត្តិការ • ${catSum.toFixed(2)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExpenseCategoryModalOpen(false);
+                            openAddExpenseModal(cat.id);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 font-black text-[10px] cursor-pointer shrink-0"
+                        >
+                          + ចំណាយ
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
