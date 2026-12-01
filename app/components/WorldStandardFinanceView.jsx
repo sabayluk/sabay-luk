@@ -548,41 +548,73 @@ export default function WorldStandardFinanceView({
       return pm.includes('credit') || pm.includes('ជំពាក់');
     };
 
-    // Real Cash & Bank collections (EXCLUDING unpaid credit, and routing refunds to actual refund payout channel)
-    let orderCashCollected = 0;
-    let orderBankCollected = 0;
-    let totalCreditSalesUnpaid = 0;
+    // Real Cash & Bank collections helper (EXCLUDING unpaid credit, and routing refunds to actual refund payout channel)
+    const computeOrderCollections = (ordersList) => {
+      let cashIn = 0;
+      let bankIn = 0;
+      let unpaidCredit = 0;
+      (ordersList || []).forEach(o => {
+        const grossAmt = Number(o.total_amount != null ? o.total_amount : (o.total || 0));
+        const refAmt = Number(o.refunded_amount || o.refund_details?.refunded_amount || 0);
 
-    filteredOrders.forEach(o => {
-      const grossAmt = Number(o.total_amount != null ? o.total_amount : (o.total || 0));
-      const refAmt = Number(o.refunded_amount || o.refund_details?.refunded_amount || 0);
-
-      if (isOrderUnpaidCredit(o)) {
-        const debtAmt = o.credit_debt_amount != null ? Number(o.credit_debt_amount) : Math.max(0, grossAmt - refAmt);
-        totalCreditSalesUnpaid += debtAmt;
-        return;
-      }
-
-      const pm = String(o.payment_method || o.payment || 'Cash').toLowerCase();
-      const isCashIn = pm.includes('cash') || pm.includes('drawer') || pm.includes('សាច់ប្រាក់');
-      if (isCashIn) {
-        orderCashCollected += grossAmt;
-      } else {
-        orderBankCollected += grossAmt;
-      }
-
-      if (refAmt > 0) {
-        const refPm = String(o.refund_details?.payment_method || pm).toLowerCase();
-        if (refPm.includes('cash') || refPm.includes('សាច់ប្រាក់') || refPm.includes('drawer')) {
-          orderCashCollected -= refAmt;
-        } else if (!refPm.includes('store credit')) {
-          orderBankCollected -= refAmt;
+        if (isOrderUnpaidCredit(o)) {
+          const debtAmt = o.credit_debt_amount != null ? Number(o.credit_debt_amount) : Math.max(0, grossAmt - refAmt);
+          unpaidCredit += debtAmt;
+          return;
         }
-      }
-    });
+
+        const pm = String(o.payment_method || o.payment || 'Cash').toLowerCase();
+        const isCashIn = pm.includes('cash') || pm.includes('drawer') || pm.includes('សាច់ប្រាក់');
+        if (isCashIn) {
+          cashIn += grossAmt;
+        } else {
+          bankIn += grossAmt;
+        }
+
+        if (refAmt > 0) {
+          const refPm = String(o.refund_details?.payment_method || pm).toLowerCase();
+          if (refPm.includes('cash') || refPm.includes('សាច់ប្រាក់') || refPm.includes('drawer')) {
+            cashIn -= refAmt;
+          } else if (!refPm.includes('store credit')) {
+            bankIn -= refAmt;
+          }
+        }
+      });
+      return { cashIn, bankIn, unpaidCredit };
+    };
+
+    const computeOpexOutflows = (expsList) => {
+      let cashPaid = 0;
+      let abaPaid = 0;
+      let acledaPaid = 0;
+      (expsList || []).forEach(exp => {
+        const amt = parseFloat(exp.amount) || 0;
+        const pm = String(exp.paymentMethod || exp.payment_method || 'Cash').toLowerCase();
+        if (pm.includes('acleda')) {
+          acledaPaid += amt;
+        } else if (pm.includes('aba') || pm.includes('wing') || pm.includes('bank') || pm.includes('qr')) {
+          abaPaid += amt;
+        } else {
+          cashPaid += amt;
+        }
+      });
+      return { cashPaid, abaPaid, acledaPaid, totalPaid: cashPaid + abaPaid + acledaPaid };
+    };
+
+    const periodCollections = computeOrderCollections(filteredOrders);
+    const orderCashCollected = periodCollections.cashIn;
+    const orderBankCollected = periodCollections.bankIn;
+    const totalCreditSalesUnpaid = periodCollections.unpaidCredit;
+
+    // Cumulative store-wide Cash & Bank collections & OPEX outflows (Real Balance Sheet & Ledger Position)
+    const allValidOrders = (realOrders || []).filter(o => o && o.status !== 'Cancelled');
+    const cumulativeCollections = computeOrderCollections(allValidOrders);
+    const allOrderCashCollected = cumulativeCollections.cashIn;
+    const allOrderBankCollected = cumulativeCollections.bankIn;
+    const allOpexOutflows = computeOpexOutflows(expenses);
 
     const crmOutstandingDebt = customers.reduce((sum, c) => sum + (parseFloat(c.debt_balance) || 0), 0);
-    const autoAccountsReceivable = Math.max(crmOutstandingDebt, totalCreditSalesUnpaid) + Number(bankBalances.accountsReceivableCod || 0);
+    const autoAccountsReceivable = Math.max(crmOutstandingDebt, cumulativeCollections.unpaidCredit, totalCreditSalesUnpaid) + Number(bankBalances.accountsReceivableCod || 0);
 
     // Actual Stock Inflow Purchases in Period (for Cash Flow)
     const periodStockPurchasesCost = (stockMovements || [])
@@ -609,11 +641,11 @@ export default function WorldStandardFinanceView({
       }
     });
 
-    // Effective balances = Opening configured balance + Real-time sales collections + Capital Ledger Flows
+    // Effective balances = Opening configured balance + Cumulative Sales Collections + Capital Flows - Cumulative OPEX Paid
     const openingCashTotal = Number(bankBalances.posDrawerCash || 0) + Number(bankBalances.abaUsd || 0) + (Number(bankBalances.abaKhr || 0) / exchangeRate) + Number(bankBalances.acledaUsd || 0) + (Number(bankBalances.acledaKhr || 0) / exchangeRate) + Number(bankBalances.pettyCash || 0);
-    const effectiveCashInDrawer = Number(bankBalances.posDrawerCash || 0) + orderCashCollected + capitalFlowByAcc.pos_cash;
-    const effectiveAbaBank = Number(bankBalances.abaUsd || 0) + (Number(bankBalances.abaKhr || 0) / exchangeRate) + orderBankCollected + capitalFlowByAcc.aba;
-    const effectiveAcledaBank = Number(bankBalances.acledaUsd || 0) + (Number(bankBalances.acledaKhr || 0) / exchangeRate) + capitalFlowByAcc.acleda;
+    const effectiveCashInDrawer = Number(bankBalances.posDrawerCash || 0) + allOrderCashCollected + capitalFlowByAcc.pos_cash - allOpexOutflows.cashPaid;
+    const effectiveAbaBank = Number(bankBalances.abaUsd || 0) + (Number(bankBalances.abaKhr || 0) / exchangeRate) + allOrderBankCollected + capitalFlowByAcc.aba - allOpexOutflows.abaPaid;
+    const effectiveAcledaBank = Number(bankBalances.acledaUsd || 0) + (Number(bankBalances.acledaKhr || 0) / exchangeRate) + capitalFlowByAcc.acleda - allOpexOutflows.acledaPaid;
     const effectivePettyCash = Number(bankBalances.pettyCash || 0) + capitalFlowByAcc.petty_cash;
     const effectiveStoreEquipment = Number(bankBalances.storeEquipment || 0) + capitalFlowByAcc.equipment;
 
@@ -710,6 +742,9 @@ export default function WorldStandardFinanceView({
       openingCashTotal,
       orderCashCollected,
       orderBankCollected,
+      allOrderCashCollected,
+      allOrderBankCollected,
+      allOpexOutflows,
       cashCollectedFromSales,
       totalCreditSalesUnpaid,
       autoAccountsReceivable,
@@ -746,7 +781,7 @@ export default function WorldStandardFinanceView({
       quickRatio,
       opexRatio
     };
-  }, [filteredOrders, filteredExpenses, products, customers, stockMovements, bankBalances, capitalLedger, exchangeRate, period, customStartDate, customEndDate]);
+  }, [filteredOrders, filteredExpenses, realOrders, expenses, products, customers, stockMovements, bankBalances, capitalLedger, exchangeRate, period, customStartDate, customEndDate]);
 
   // Print Official A4 Statement of Profit or Loss (IFRS Format)
   const handlePrintPnLStatement = () => {
@@ -1121,8 +1156,11 @@ export default function WorldStandardFinanceView({
           <tr><td style="padding:6px 8px 6px 24px">(-) ការដកទុន / ដកប្រាក់ចំណេញម្ចាស់ (Owner Drawings)</td><td style="padding:6px 8px;text-align:right;font-family:monospace;color:#dc2626">-${formatMoney(metrics.capitalDrawingsTotal)}</td></tr>
           <tr style="border-top:1px solid #cbd5e1;font-weight:900;background:#faf5ff"><td style="padding:7px 8px">សាច់ប្រាក់សុទ្ធពីហិរញ្ញប្បទាន (Net CFF)</td><td style="padding:7px 8px;text-align:right;font-family:monospace;color:#6d28d9">${formatMoney(metrics.netCashFromFinancing)}</td></tr>
 
-          <tr style="border-top:2px solid #0f172a;background:#f1f5f9;font-weight:900"><td style="padding:8px">សាច់ប្រាក់ដើមគ្រា (Opening Cash & Bank)</td><td style="padding:8px;text-align:right;font-family:monospace">${formatMoney(metrics.openingCashTotal)}</td></tr>
-          <tr style="background:#0f172a;color:#fcd34d;font-weight:900;font-size:13px"><td style="padding:10px 8px">សមតុល្យសាច់ប្រាក់ & ធនាគារបច្ចុប្បន្ន (Current Liquid Position)</td><td style="padding:10px 8px;text-align:right;font-family:monospace">${formatMoney(metrics.totalCashBank)}</td></tr>
+          <tr style="border-top:2px solid #0f172a;background:#f1f5f9;font-weight:900"><td style="padding:8px">សាច់ប្រាក់ដើមគ្រា (Opening Cash &amp; Bank)</td><td style="padding:8px;text-align:right;font-family:monospace">${formatMoney(metrics.openingCashTotal)}</td></tr>
+          <tr><td style="padding:6px 8px 6px 24px">(+) សាច់ប្រាក់ចូលសុទ្ធពីការលក់ទាំងអស់ (Cumulative Order Sales Cash + Bank)</td><td style="padding:6px 8px;text-align:right;font-family:monospace;color:#047857">+${formatMoney(metrics.allOrderCashCollected + metrics.allOrderBankCollected)}</td></tr>
+          <tr><td style="padding:6px 8px 6px 24px">(-) ចំណាយប្រតិបត្តិការ OPEX សរុបបានបង់ (Total OPEX Cash &amp; Bank Paid)</td><td style="padding:6px 8px;text-align:right;font-family:monospace;color:#dc2626">-${formatMoney(metrics.allOpexOutflows.totalPaid)}</td></tr>
+          <tr><td style="padding:6px 8px 6px 24px">(+/-) លំហូរសាច់ប្រាក់ដាក់/ដកដើមទុនចូលគណនី (Capital Cash Flows)</td><td style="padding:6px 8px;text-align:right;font-family:monospace;color:#6d28d9">${formatMoney(metrics.capitalFlowByAcc.aba + metrics.capitalFlowByAcc.acleda + metrics.capitalFlowByAcc.pos_cash + metrics.capitalFlowByAcc.petty_cash)}</td></tr>
+          <tr style="background:#0f172a;color:#fcd34d;font-weight:900;font-size:13px"><td style="padding:10px 8px">សមតុល្យសាច់ប្រាក់ &amp; ធនាគារបច្ចុប្បន្ន (Current Liquid Position)</td><td style="padding:10px 8px;text-align:right;font-family:monospace">${formatMoney(metrics.totalCashBank)}</td></tr>
         </tbody>
       </table>
       <div style="margin-top:40px;display:flex;justify-content:space-between;font-size:10px;text-align:center">
@@ -2510,12 +2548,16 @@ export default function WorldStandardFinanceView({
             {/* 4. Opening -> Closing Cash Bridge */}
             <div className="p-4 rounded-2xl bg-gradient-to-r from-slate-900 to-slate-800 text-white space-y-2 text-xs">
               <div className="flex justify-between text-slate-300">
-                <span>សមតុល្យសាច់ប្រាក់ & ធនាគារដើមគ្រា (Opening Cash & Bank)</span>
+                <span>សមតុល្យសាច់ប្រាក់ &amp; ធនាគារដើមគ្រា (Opening Cash &amp; Bank)</span>
                 <span className="font-mono font-bold">{formatMoney(metrics.openingCashTotal)}</span>
               </div>
               <div className="flex justify-between text-emerald-300">
-                <span>(+) លំហូរសាច់ប្រាក់ចូលសុទ្ធពីការលក់ (Order Cash & Bank Net Inflow)</span>
-                <span className="font-mono font-bold">+{formatMoney(metrics.orderCashCollected + metrics.orderBankCollected)}</span>
+                <span>(+) សាច់ប្រាក់ចូលសុទ្ធពីការលក់ទាំងអស់ (Cumulative Order Sales Cash + Bank)</span>
+                <span className="font-mono font-bold">+{formatMoney(metrics.allOrderCashCollected + metrics.allOrderBankCollected)}</span>
+              </div>
+              <div className="flex justify-between text-rose-300">
+                <span>(-) ចំណាយប្រតិបត្តិការ OPEX សរុបបានបង់ (Total OPEX Cash &amp; Bank Paid)</span>
+                <span className="font-mono font-bold">-{formatMoney(metrics.allOpexOutflows.totalPaid)}</span>
               </div>
               <div className="flex justify-between text-purple-300">
                 <span>(+/-) លំហូរសាច់ប្រាក់ដាក់/ដកដើមទុនចូលគណនី (Capital Cash Flows)</span>
@@ -2524,7 +2566,7 @@ export default function WorldStandardFinanceView({
                 </span>
               </div>
               <div className="flex justify-between items-center pt-2 border-t border-slate-700 text-sm font-black">
-                <span>សមតុល្យសាច់ប្រាក់រាវបច្ចុប្បន្ន (Closing Cash & Bank Position)</span>
+                <span>សមតុល្យសាច់ប្រាក់រាវបច្ចុប្បន្ន (Closing Cash &amp; Bank Position)</span>
                 <span className="font-mono text-lg text-amber-300">{formatMoney(metrics.totalCashBank)}</span>
               </div>
             </div>
@@ -2675,15 +2717,15 @@ export default function WorldStandardFinanceView({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {/* ABA Bank Effective (USD + KHR + Live Bank Sales) */}
+            {/* ABA Bank Effective (USD + KHR + Live Bank Sales + Capital - OPEX) */}
             <div className="p-5 rounded-2xl bg-blue-50/70 border-2 border-blue-200">
               <div className="flex justify-between items-center text-xs text-blue-900 font-black mb-2">
                 <span>🏦 ធនាគារ ABA (សមតុល្យសរុបជាក់ស្តែង)</span>
                 <span className="px-2 py-0.5 rounded-full bg-blue-200 text-blue-800 text-[10px]">Bakong KHQR</span>
               </div>
-              <p className="text-2xl font-black text-blue-950 font-mono">${metrics.effectiveAbaBank.toFixed(2)}</p>
+              <p className={`text-2xl font-black font-mono ${metrics.effectiveAbaBank >= 0 ? 'text-blue-950' : 'text-rose-600'}`}>${metrics.effectiveAbaBank.toFixed(2)}</p>
               <p className="text-[10px] text-blue-700 font-bold mt-1">
-                ដើមគ្រា ${(Number(bankBalances.abaUsd || 0) + (Number(bankBalances.abaKhr || 0) / exchangeRate)).toFixed(2)} + លក់តាម Bank/QR {metrics.orderBankCollected >= 0 ? '+' : ''}${metrics.orderBankCollected.toFixed(2)}
+                ដើមគ្រា ${(Number(bankBalances.abaUsd || 0) + (Number(bankBalances.abaKhr || 0) / exchangeRate)).toFixed(2)} + លក់ +${metrics.allOrderBankCollected.toFixed(2)} {metrics.capitalFlowByAcc.aba !== 0 ? `• ទុន ${metrics.capitalFlowByAcc.aba >= 0 ? '+' : ''}$${metrics.capitalFlowByAcc.aba.toFixed(2)}` : ''} {metrics.allOpexOutflows.abaPaid > 0 ? `• ចំណាយ -$${metrics.allOpexOutflows.abaPaid.toFixed(2)}` : ''}
               </p>
               <p className="text-[11px] text-blue-700 mt-1">លេខគណនី: {storeSettings?.bankAccountUsd || activeStore?.phone || (activeStore?.id === 'store_default_sabayluk' ? '010 723 080' : 'មិនទាន់កំណត់')}</p>
             </div>
@@ -2702,16 +2744,18 @@ export default function WorldStandardFinanceView({
             </div>
 
             {/* Cash in Drawer */}
-            <div className="p-5 rounded-2xl bg-emerald-50/70 border-2 border-emerald-200">
-              <div className="flex justify-between items-center text-xs text-emerald-900 font-black mb-2">
+            <div className={`p-5 rounded-2xl border-2 ${metrics.effectiveCashInDrawer >= 0 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-rose-50/70 border-rose-200'}`}>
+              <div className={`flex justify-between items-center text-xs font-black mb-2 ${metrics.effectiveCashInDrawer >= 0 ? 'text-emerald-900' : 'text-rose-900'}`}>
                 <span>💵 សាច់ប្រាក់ក្នុងថត (POS Drawer)</span>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-800 text-[10px]">Daily Cash</span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] ${metrics.effectiveCashInDrawer >= 0 ? 'bg-emerald-200 text-emerald-800' : 'bg-rose-200 text-rose-800'}`}>Daily Cash</span>
               </div>
-              <p className="text-2xl font-black text-emerald-950 font-mono">${metrics.effectiveCashInDrawer.toFixed(2)}</p>
-              <p className="text-[10px] text-emerald-700 font-bold mt-1">
-                ដើមគ្រា ${Number(bankBalances.posDrawerCash || 0).toFixed(2)} + លក់សាច់ប្រាក់ {metrics.orderCashCollected >= 0 ? '+' : ''}${metrics.orderCashCollected.toFixed(2)}
+              <p className={`text-2xl font-black font-mono ${metrics.effectiveCashInDrawer >= 0 ? 'text-emerald-950' : 'text-rose-600'}`}>${metrics.effectiveCashInDrawer.toFixed(2)}</p>
+              <p className={`text-[10px] font-bold mt-1 ${metrics.effectiveCashInDrawer >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                ដើមគ្រា ${Number(bankBalances.posDrawerCash || 0).toFixed(2)} + លក់ +${metrics.allOrderCashCollected.toFixed(2)} {metrics.capitalFlowByAcc.pos_cash !== 0 ? `• ទុន ${metrics.capitalFlowByAcc.pos_cash >= 0 ? '+' : ''}$${metrics.capitalFlowByAcc.pos_cash.toFixed(2)}` : ''} {metrics.allOpexOutflows.cashPaid > 0 ? `• ចំណាយ -$${metrics.allOpexOutflows.cashPaid.toFixed(2)}` : ''}
               </p>
-              <p className="text-[11px] text-emerald-700 mt-1">លុយជាក់ស្តែងក្នុងកេសលក់ប្រចាំថ្ងៃ</p>
+              <p className={`text-[11px] mt-1 ${metrics.effectiveCashInDrawer >= 0 ? 'text-emerald-700' : 'text-rose-600 font-bold'}`}>
+                {metrics.effectiveCashInDrawer >= 0 ? 'លុយជាក់ស្តែងក្នុងកេសលក់ប្រចាំថ្ងៃ' : '⚠️ ចំណាយ Cash លើសលុយក្នុងថត (គួរផ្ទេរទុនចូល ឬប្តូរវិធីទូទាត់ទៅ ABA)'}
+              </p>
             </div>
 
             {/* ACLEDA Bank */}
@@ -2722,7 +2766,7 @@ export default function WorldStandardFinanceView({
               </div>
               <p className="text-2xl font-black text-amber-950 font-mono">${metrics.effectiveAcledaBank.toFixed(2)}</p>
               <p className="text-[10px] text-amber-800 font-bold mt-1">
-                USD: ${Number(bankBalances.acledaUsd || 0).toFixed(2)} • KHR: {Number(bankBalances.acledaKhr || 0).toLocaleString()} ៛
+                USD: ${Number(bankBalances.acledaUsd || 0).toFixed(2)} • KHR: {Number(bankBalances.acledaKhr || 0).toLocaleString()} ៛ {metrics.allOpexOutflows.acledaPaid > 0 ? `• ចំណាយ -$${metrics.allOpexOutflows.acledaPaid.toFixed(2)}` : ''}
               </p>
               <p className="text-[11px] text-amber-700 mt-1">សាច់ប្រាក់បម្រុងក្នុងធនាគារអេស៊ីលីដា</p>
             </div>
