@@ -12386,11 +12386,15 @@ export default function UnifiedAdminDashboard() {
   };
 
   // ⭐️ States សម្រាប់ផ្ទាំងវិភាគទិន្នន័យលក់ & ប្រវត្តិលក់ស្តង់ដារ ⭐️
-  const [analyticsPeriod, setAnalyticsPeriod] = useState('all'); // 'today' | 'yesterday' | '7days' | 'month' | 'all'
+  const [analyticsPeriod, setAnalyticsPeriod] = useState('all'); // 'today' | 'yesterday' | '7days' | 'month' | 'custom' | 'all'
+  const [analyticsCustomStartDate, setAnalyticsCustomStartDate] = useState('');
+  const [analyticsCustomEndDate, setAnalyticsCustomEndDate] = useState('');
   const [analyticsChannel, setAnalyticsChannel] = useState('all'); // 'all' | 'POS' | 'ONLINE'
   const [analyticsSearch, setAnalyticsSearch] = useState('');
-  const [analyticsSubTab, setAnalyticsSubTab] = useState('overview'); // 'overview' | 'history' | 'top_products'
+  const [analyticsSubTab, setAnalyticsSubTab] = useState('overview'); // 'overview' | 'profit_matrix' | 'payments_debt' | 'timing' | 'best_sellers' | 'staff_performance' | 'history'
   const [topProductsSortBy, setTopProductsSortBy] = useState('profit'); // 'profit' | 'revenue' | 'qty'
+  const [profitMatrixSearch, setProfitMatrixSearch] = useState('');
+  const [profitMatrixSort, setProfitMatrixSort] = useState('profit'); // 'profit' | 'margin' | 'revenue' | 'qty'
   const [bestSellerSearch, setBestSellerSearch] = useState('');
   const [bestSellerSortBy, setBestSellerSortBy] = useState('qty'); // 'qty' | 'revenue' | 'stock'
   const [staffCommissionRate, setStaffCommissionRate] = useState(2); // 2% commission default
@@ -13529,33 +13533,80 @@ export default function UnifiedAdminDashboard() {
   // ================= ស្ថិតិគំរូ & ផ្ទាំងវិភាគទិន្នន័យ (ANALYTICS) =================
   const stats = { totalRevenue: 12540.00, dailySales: 450.00, monthlySales: 4500.00, totalOrders: 156 };
 
-    // ⭐️ ផ្ទាំងវិភាគទិន្នន័យលក់ & ប្រវត្តិលក់ស្តង់ដារ (STANDARD SALES ANALYTICS & HISTORY) ⭐️
+    // ⭐️ ផ្ទាំងវិភាគទិន្នន័យលក់ & ប្រវត្តិលក់ស្តង់ដារ Full Option (IFRS P&L + BI ANALYTICS) ⭐️
   const AnalyticsView = () => {
-    // ១. ចម្រាញ់ Order តាមកាលបរិច្ឆេទ (Date Filter)
+    // ១. ចម្រាញ់ Order & Expense តាមកាលបរិច្ឆេទជាក់ស្តែងក្នុងតំបន់ពេលវេលា (Local Date UTC+7)
     const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
+    const todayStr = now.toLocaleDateString('en-CA');
     const yesterdayDate = new Date(Date.now() - 86400000);
-    const yesterdayStr = yesterdayDate.toISOString().slice(0, 10);
-    const sevenDaysAgoTime = Date.now() - (7 * 86400000);
+    const yesterdayStr = yesterdayDate.toLocaleDateString('en-CA');
+    const sevenDaysAgoStr = new Date(Date.now() - (6 * 86400000)).toLocaleDateString('en-CA');
     const monthStartStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    const monthPrefixStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-    const filteredByDateOrders = currentStoreOrders.filter(o => {
-      if (!o.created_at) return true;
-      const orderDateStr = o.created_at.slice(0, 10);
-      const orderTime = new Date(o.created_at).getTime();
+    const toLocalDateKey = (rawDate) => {
+      if (!rawDate) return '';
+      try {
+        const d = new Date(rawDate);
+        if (!isNaN(d.getTime())) return d.toLocaleDateString('en-CA');
+      } catch (_) {}
+      return String(rawDate).slice(0, 10);
+    };
 
-      if (analyticsPeriod === 'today') return orderDateStr === todayStr;
-      if (analyticsPeriod === 'yesterday') return orderDateStr === yesterdayStr;
-      if (analyticsPeriod === '7days') return orderTime >= sevenDaysAgoTime;
-      if (analyticsPeriod === 'month') return orderDateStr >= monthStartStr;
-      return true; // 'all'
-    });
+    const matchesAnalyticsPeriod = (dateKey) => {
+      if (!dateKey) return analyticsPeriod === 'all';
+      if (analyticsPeriod === 'today') return dateKey === todayStr;
+      if (analyticsPeriod === 'yesterday') return dateKey === yesterdayStr;
+      if (analyticsPeriod === '7days') return dateKey >= sevenDaysAgoStr && dateKey <= todayStr;
+      if (analyticsPeriod === 'month') return dateKey >= monthStartStr && dateKey <= todayStr;
+      if (analyticsPeriod === 'custom') {
+        if (analyticsCustomStartDate && dateKey < analyticsCustomStartDate) return false;
+        if (analyticsCustomEndDate && dateKey > analyticsCustomEndDate) return false;
+        return true;
+      }
+      return true;
+    };
+
+    const getAnalyticsPeriodLabel = () => {
+      if (analyticsPeriod === 'today') return `ថ្ងៃនេះ (${todayStr})`;
+      if (analyticsPeriod === 'yesterday') return `ម្សិលមិញ (${yesterdayStr})`;
+      if (analyticsPeriod === '7days') return '៧ ថ្ងៃចុងក្រោយ';
+      if (analyticsPeriod === 'month') return `ខែនេះ (${monthPrefixStr})`;
+      if (analyticsPeriod === 'custom') {
+        if (analyticsCustomStartDate && analyticsCustomEndDate) return `${analyticsCustomStartDate} ➔ ${analyticsCustomEndDate}`;
+        if (analyticsCustomStartDate) return `ចាប់ពី ${analyticsCustomStartDate}`;
+        if (analyticsCustomEndDate) return `រហូតដល់ ${analyticsCustomEndDate}`;
+        return 'ចន្លោះកាលបរិច្ឆេទ';
+      }
+      return 'សរុបទាំងអស់ (All Time)';
+    };
+
+    const getRealOrderItems = (order) => (Array.isArray(order?.items) ? order.items : []).filter(it =>
+      it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && !it.is_refund_meta && (it.name || it.title)
+    );
+
+    const getOrderNetTotal = (order) => {
+      const tot = parseFloat(order?.total_amount != null ? order.total_amount : order?.total) || 0;
+      const ref = parseFloat(order?.refunded_amount || order?.refund_details?.refunded_amount || 0);
+      return Math.max(0, tot - ref);
+    };
+
+    const getOrderTaxAmt = (order) => {
+      if (!order) return 0;
+      if (order.tax_amount != null) return parseFloat(order.tax_amount) || 0;
+      const items = Array.isArray(order.items) ? order.items : [];
+      const taxMeta = items.find(it => it && it.is_tax_meta);
+      if (taxMeta && taxMeta.tax_amount != null) return parseFloat(taxMeta.tax_amount) || 0;
+      return 0;
+    };
+
+    const filteredByDateOrders = currentStoreOrders.filter(o => matchesAnalyticsPeriod(toLocalDateKey(o.created_at || o.date)));
 
     // ២. ចម្រាញ់តាម Channel (POS ឬ ONLINE) និង Search
     const finalFilteredOrders = filteredByDateOrders.filter(o => {
       const matchChannel = analyticsChannel === 'all' || (o.order_type || 'POS').toUpperCase() === analyticsChannel.toUpperCase();
       const searchLower = analyticsSearch.toLowerCase();
-      const matchSearch = !analyticsSearch || 
+      const matchSearch = !analyticsSearch ||
         (o.order_id || '').toLowerCase().includes(searchLower) ||
         (o.customer || '').toLowerCase().includes(searchLower) ||
         (o.phone || '').toLowerCase().includes(searchLower);
@@ -13564,20 +13615,19 @@ export default function UnifiedAdminDashboard() {
 
     // ⭐️ Helper គណនាថ្លៃដើម (Cost of Goods Sold) នៃ Order មួយ (ដកថ្លៃដើមទំនិញដែលបាន return ចូលស្តុកវិញ) ⭐️
     const getOrderCost = (order) => {
-      const items = Array.isArray(order.items) ? order.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && (it.name || it.title)) : [];
+      const items = getRealOrderItems(order);
       let baseCost = items.reduce((sum, it) => {
-        const prod = currentStoreProducts.find(p => String(p.id) === String(it.id));
+        const prod = currentStoreProducts.find(p => String(p.id) === String(it.id) || (p.sku && it.sku && p.sku === it.sku));
         const costPerUnit = prod && prod.cost_price ? parseFloat(prod.cost_price) : 0;
-        return sum + (costPerUnit * (it.qty || 1));
+        return sum + (costPerUnit * (parseInt(it.qty || it.quantity || 1) || 1));
       }, 0);
 
-      // ប្រសិនបើមានមុខទំនិញ Return ចូលស្តុកវិញ ត្រូវកាត់បន្ថយថ្លៃដើម
       if (order.refund_details && Array.isArray(order.refund_details.items)) {
         const returnedCost = order.refund_details.items.reduce((rSum, rit) => {
           if (rit.restocked !== false) {
-            const prod = currentStoreProducts.find(p => String(p.id) === String(rit.id));
+            const prod = currentStoreProducts.find(p => String(p.id) === String(rit.id) || (p.sku && rit.sku && p.sku === rit.sku));
             const costPerUnit = prod && prod.cost_price ? parseFloat(prod.cost_price) : 0;
-            return rSum + (costPerUnit * (rit.qty || 1));
+            return rSum + (costPerUnit * (parseInt(rit.qty || rit.returnQty || 1) || 1));
           }
           return rSum;
         }, 0);
@@ -13586,103 +13636,131 @@ export default function UnifiedAdminDashboard() {
       return baseCost;
     };
 
-    // ⭐️ Helper គណនាម៉ែត្រិកហិរញ្ញវត្ថុពេញលេញ (Revenue, Cost, Profit, Margin) តាមកាលបរិច្ឆេទ ⭐️
-    const computeMetrics = (ordersList) => {
-      const completed = ordersList.filter(o => o.status !== 'Cancelled');
-      const grossRev = completed.reduce((sum, o) => sum + (parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0), 0);
-      const refundedAmt = completed.reduce((sum, o) => sum + (parseFloat(o.refunded_amount || o.refund_details?.refunded_amount || 0)), 0);
+    // ⭐️ Helper គណនាម៉ែត្រិកហិរញ្ញវត្ថុ IFRS (Revenue, COGS, Gross Profit, OpEx, Net Profit) ⭐️
+    const computeMetrics = (ordersList, expensesList = []) => {
+      const active = ordersList.filter(o => o.status !== 'Cancelled');
+      const grossRev = active.reduce((sum, o) => sum + (parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0), 0);
+      const discounts = active.reduce((sum, o) => sum + (parseFloat(o.discount) || 0), 0);
+      const refundedAmt = active.reduce((sum, o) => sum + (parseFloat(o.refunded_amount || o.refund_details?.refunded_amount || 0)), 0);
       const rev = Math.max(0, grossRev - refundedAmt);
-      const cost = completed.reduce((sum, o) => sum + getOrderCost(o), 0);
-      const profit = Math.max(0, rev - cost);
+      const tax = active.reduce((sum, o) => sum + getOrderTaxAmt(o), 0);
+      const netExclTax = Math.max(0, rev - tax);
+      const cost = active.reduce((sum, o) => sum + getOrderCost(o), 0);
+      const grossProfit = Math.max(0, netExclTax - cost);
+      const opex = expensesList.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
+      const profit = grossProfit - opex; // True Net Profit (EBIT) matching IFRS P&L
       const margin = rev > 0 ? ((profit / rev) * 100) : 0;
-      const count = completed.length;
-      const itemsCount = completed.reduce((sum, o) => {
-        const items = Array.isArray(o.items) ? o.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && (it.name || it.title)) : [];
-        return sum + items.reduce((s, it) => s + (it.qty || 1), 0);
+      const grossMargin = rev > 0 ? ((grossProfit / rev) * 100) : 0;
+      const count = active.length;
+      const itemsCount = active.reduce((sum, o) => {
+        const items = getRealOrderItems(o);
+        const soldQty = items.reduce((s, it) => s + (parseInt(it.qty || it.quantity || 1) || 1), 0);
+        const refQty = Array.isArray(o.refund_details?.items)
+          ? o.refund_details.items.reduce((s, rit) => s + (parseInt(rit.qty || rit.returnQty || 1) || 1), 0)
+          : 0;
+        return sum + Math.max(0, soldQty - refQty);
       }, 0);
-      return { rev, grossRev, refundedAmt, cost, profit, margin, count, itemsCount };
+      return { rev, grossRev, discounts, refundedAmt, tax, netExclTax, cost, grossProfit, opex, profit, margin, grossMargin, count, itemsCount };
     };
 
-    // ៣. គណនាប្រាក់ចំណេញសុទ្ធតាមពេលវេលា (Today, 7 Days, Month, All-Time)
-    const todayOrders = currentStoreOrders.filter(o => o.created_at && o.created_at.slice(0, 10) === todayStr);
-    const todayPnl = computeMetrics(todayOrders);
+    // ៣. គណនាប្រាក់ចំណេញសុទ្ធតាមពេលវេលា (Today, 7 Days, Month, All-Time - បូករួមទាំង OpEx!)
+    const todayOrders = currentStoreOrders.filter(o => toLocalDateKey(o.created_at || o.date) === todayStr);
+    const todayExps = currentStoreExpenses.filter(e => toLocalDateKey(e.date || e.created_at) === todayStr);
+    const todayPnl = computeMetrics(todayOrders, todayExps);
 
-    const weekOrders = currentStoreOrders.filter(o => o.created_at && new Date(o.created_at).getTime() >= sevenDaysAgoTime);
-    const weekPnl = computeMetrics(weekOrders);
+    const weekOrders = currentStoreOrders.filter(o => {
+      const k = toLocalDateKey(o.created_at || o.date);
+      return k >= sevenDaysAgoStr && k <= todayStr;
+    });
+    const weekExps = currentStoreExpenses.filter(e => {
+      const k = toLocalDateKey(e.date || e.created_at);
+      return k >= sevenDaysAgoStr && k <= todayStr;
+    });
+    const weekPnl = computeMetrics(weekOrders, weekExps);
 
-    const monthOrders = currentStoreOrders.filter(o => o.created_at && o.created_at.slice(0, 7) === now.toISOString().slice(0, 7));
-    const monthPnl = computeMetrics(monthOrders);
+    const monthOrders = currentStoreOrders.filter(o => toLocalDateKey(o.created_at || o.date).startsWith(monthPrefixStr));
+    const monthExps = currentStoreExpenses.filter(e => toLocalDateKey(e.date || e.created_at).startsWith(monthPrefixStr));
+    const monthPnl = computeMetrics(monthOrders, monthExps);
 
-    const allPnl = computeMetrics(currentStoreOrders);
+    const allPnl = computeMetrics(currentStoreOrders, currentStoreExpenses);
 
     // ៤. គណនាស្ថិតិសម្រាប់កាលវិភាគដែលបានជ្រើសរើស (Selected Period)
     const completedOrders = finalFilteredOrders.filter(o => o.status !== 'Cancelled');
-    const grossRevenue = completedOrders.reduce((sum, o) => sum + (parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0), 0);
-    const totalRefunds = completedOrders.reduce((sum, o) => sum + (parseFloat(o.refunded_amount || o.refund_details?.refunded_amount || 0)), 0);
-    const totalRevenue = Math.max(0, grossRevenue - totalRefunds);
-    const totalCost = completedOrders.reduce((sum, o) => sum + getOrderCost(o), 0);
-    const grossProfit = Math.max(0, totalRevenue - totalCost);
-    const profitMargin = totalRevenue > 0 ? ((grossProfit / totalRevenue) * 100) : 0;
-    const totalOrdersCount = completedOrders.length;
+    const filteredExpensesInPeriod = currentStoreExpenses.filter(exp => matchesAnalyticsPeriod(toLocalDateKey(exp.date || exp.created_at)));
+
+    const periodPnl = computeMetrics(completedOrders, filteredExpensesInPeriod);
+    const grossRevenue = periodPnl.grossRev;
+    const totalDiscounts = periodPnl.discounts;
+    const totalRefunds = periodPnl.refundedAmt;
+    const totalRevenue = periodPnl.rev;
+    const totalTaxCollected = periodPnl.tax;
+    const netRevenueExclTax = periodPnl.netExclTax;
+    const totalCost = periodPnl.cost;
+    const grossProfit = periodPnl.grossProfit;
+    const profitMargin = periodPnl.grossMargin;
+    const totalOrdersCount = periodPnl.count;
+    const totalItemsSold = periodPnl.itemsCount;
     const aov = totalOrdersCount > 0 ? (totalRevenue / totalOrdersCount) : 0;
+    const totalOperatingExpenses = periodPnl.opex;
+    const realNetProfit = periodPnl.profit;
+    const realNetMargin = periodPnl.margin;
 
-    // ⭐️ គណនាចំណាយប្រតិបត្តិការទូទៅ (Operating Expenses) និងប្រាក់ចំណេញសុទ្ធពិតប្រាកដ (Real Net Profit - EBIT) ⭐️
-    const filteredExpensesInPeriod = currentStoreExpenses.filter(exp => {
-      if (!exp.date) return true;
-      const expDateStr = exp.date.slice(0, 10);
-      const expTime = new Date(exp.date).getTime();
-      if (analyticsPeriod === 'today') return expDateStr === todayStr;
-      if (analyticsPeriod === 'yesterday') return expDateStr === yesterdayStr;
-      if (analyticsPeriod === '7days') return expTime >= sevenDaysAgoTime;
-      if (analyticsPeriod === 'month') return expDateStr >= monthStartStr;
-      return true; // 'all'
-    });
-    const totalOperatingExpenses = filteredExpensesInPeriod.reduce((sum, exp) => sum + (parseFloat(exp.amount) || 0), 0);
-    const realNetProfit = grossProfit - totalOperatingExpenses;
-    const realNetMargin = totalRevenue > 0 ? ((realNetProfit / totalRevenue) * 100) : 0;
-
-    // ⭐️ គណនាពន្ធអាករ VAT (10%) និងចំណូលដកពន្ធ ⭐️
-    const totalTaxCollected = completedOrders.reduce((sum, o) => {
-      if (o.tax_amount != null) return sum + (parseFloat(o.tax_amount) || 0);
-      const items = Array.isArray(o.items) ? o.items : [];
-      const taxMeta = items.find(it => it.is_tax_meta);
-      if (taxMeta && taxMeta.tax_amount != null) return sum + (parseFloat(taxMeta.tax_amount) || 0);
-      return sum;
-    }, 0);
-    const netRevenueExclTax = Math.max(0, totalRevenue - totalTaxCollected);
-
-    // ចំនួនទំនិញលក់បានសរុប (Total Items Sold)
-    const totalItemsSold = completedOrders.reduce((sum, o) => {
-      const items = Array.isArray(o.items) ? o.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && (it.name || it.title)) : [];
-      return sum + items.reduce((s, it) => s + (it.qty || 1), 0);
-    }, 0);
+    // OpEx Category Breakdown
+    const opexByCategory = EXPENSE_CATEGORIES.map(cat => {
+      const catExps = filteredExpensesInPeriod.filter(e => e.category === cat.id);
+      const amount = catExps.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+      return {
+        ...cat,
+        amount,
+        count: catExps.length,
+        percentOfOpex: totalOperatingExpenses > 0 ? (amount / totalOperatingExpenses) * 100 : 0,
+        percentOfRev: totalRevenue > 0 ? (amount / totalRevenue) * 100 : 0
+      };
+    }).filter(c => c.amount > 0).sort((a, b) => b.amount - a.amount);
 
     // បែងចែកចំណូលតាម Channel (ដក Refund តាម channel នីមួយៗ)
     const posOrders = completedOrders.filter(o => (o.order_type || 'POS').toUpperCase() === 'POS');
-    const posRevenue = posOrders.reduce((sum, o) => {
-      const tot = parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0;
-      const ref = parseFloat(o.refunded_amount || o.refund_details?.refunded_amount || 0);
-      return sum + Math.max(0, tot - ref);
-    }, 0);
+    const posRevenue = posOrders.reduce((sum, o) => sum + getOrderNetTotal(o), 0);
 
     const onlineOrders = completedOrders.filter(o => (o.order_type || 'POS').toUpperCase() === 'ONLINE');
-    const onlineRevenue = onlineOrders.reduce((sum, o) => {
-      const tot = parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0;
-      const ref = parseFloat(o.refunded_amount || o.refund_details?.refunded_amount || 0);
-      return sum + Math.max(0, tot - ref);
-    }, 0);
+    const onlineRevenue = onlineOrders.reduce((sum, o) => sum + getOrderNetTotal(o), 0);
 
-    // ៤. គណនាផលិតផលលក់ដាច់ & ចំណេញបំផុត (Top Selling & Profitable Products)
+    // ៤. គណនាផលិតផលលក់ដាច់ & ចំណេញបំផុត (Top Selling & Profitable Products - ដកទំនិញ Return រួច)
     const productSalesMap = {};
     completedOrders.forEach(o => {
-      const items = Array.isArray(o.items) ? o.items : [];
+      const items = getRealOrderItems(o);
+      const refMapByProd = new Map();
+      const refCostMapByProd = new Map();
+      if (Array.isArray(o.refund_details?.items)) {
+        o.refund_details.items.forEach(rit => {
+          const rKey = String(rit.id || rit.name || '');
+          const rq = parseInt(rit.qty || rit.returnQty || 1) || 1;
+          refMapByProd.set(rKey, (refMapByProd.get(rKey) || 0) + rq);
+          if (rit.restocked !== false) {
+            refCostMapByProd.set(rKey, (refCostMapByProd.get(rKey) || 0) + rq);
+          }
+        });
+      }
+
       items.forEach(it => {
         if (!it.id && !it.name) return;
         const key = it.id || it.name;
-        const matchedProd = currentStoreProducts.find(p => p.id === it.id || (p.name && it.name && p.name.trim().toLowerCase() === it.name.trim().toLowerCase()));
+        const matchedProd = currentStoreProducts.find(p => String(p.id) === String(it.id) || (p.name && it.name && p.name.trim().toLowerCase() === it.name.trim().toLowerCase()));
         const unitCost = matchedProd && matchedProd.cost_price ? parseFloat(matchedProd.cost_price) : 0;
         const unitPrice = parseFloat(it.price) || (matchedProd ? parseFloat(matchedProd.price) : 0) || 0;
-        const quantity = it.qty || 1;
+        const rawQty = parseInt(it.qty || it.quantity || 1) || 1;
+
+        const rKey = String(it.id || it.name || '');
+        const refundAvail = refMapByProd.get(rKey) || 0;
+        const refundDeduct = Math.min(rawQty, refundAvail);
+        if (refundDeduct > 0) refMapByProd.set(rKey, refundAvail - refundDeduct);
+
+        const restockAvail = refCostMapByProd.get(rKey) || 0;
+        const restockDeduct = Math.min(rawQty, restockAvail);
+        if (restockDeduct > 0) refCostMapByProd.set(rKey, restockAvail - restockDeduct);
+
+        const netQty = Math.max(0, rawQty - refundDeduct);
+        const netCostQty = Math.max(0, rawQty - restockDeduct);
 
         if (!productSalesMap[key]) {
           productSalesMap[key] = {
@@ -13698,17 +13776,17 @@ export default function UnifiedAdminDashboard() {
             margin: 0
           };
         }
-        productSalesMap[key].qty += quantity;
-        productSalesMap[key].revenue += (unitPrice * quantity);
-        productSalesMap[key].cost += (unitCost * quantity);
-        productSalesMap[key].profit = Math.max(0, productSalesMap[key].revenue - productSalesMap[key].cost);
-        productSalesMap[key].margin = productSalesMap[key].revenue > 0 
-          ? ((productSalesMap[key].profit / productSalesMap[key].revenue) * 100) 
+        productSalesMap[key].qty += netQty;
+        productSalesMap[key].revenue += (unitPrice * netQty);
+        productSalesMap[key].cost += (unitCost * netCostQty);
+        productSalesMap[key].profit = productSalesMap[key].revenue - productSalesMap[key].cost;
+        productSalesMap[key].margin = productSalesMap[key].revenue > 0
+          ? ((productSalesMap[key].profit / productSalesMap[key].revenue) * 100)
           : 0;
       });
     });
 
-    const sortedTopProducts = Object.values(productSalesMap).sort((a, b) => {
+    const sortedTopProducts = Object.values(productSalesMap).filter(p => p.qty > 0).sort((a, b) => {
       if (topProductsSortBy === 'profit') return b.profit - a.profit;
       if (topProductsSortBy === 'revenue') return b.revenue - a.revenue;
       return b.qty - a.qty;
@@ -13716,7 +13794,7 @@ export default function UnifiedAdminDashboard() {
 
     const topSellingProducts = sortedTopProducts.slice(0, 5);
 
-    // ⭐️ គណនាអតិថិជនស្មោះត្រង់ (Top Repeat & Loyal Customers Analytics) ⭐️
+    // ⭐️ គណនាអតិថិជនស្មោះត្រង់ (Top Repeat & Loyal Customers Analytics - ដកប្រាក់ Refund) ⭐️
     const customerOrdersMap = {};
 
     completedOrders.forEach(o => {
@@ -13726,8 +13804,8 @@ export default function UnifiedAdminDashboard() {
       if ((!name || name === 'អតិថិជនទូទៅ' || name === 'General Customer') && (!phone || phone === 'N/A')) return;
 
       const key = phone && phone !== 'N/A' ? phone.replace(/\s+/g, '') : name.toLowerCase();
-      
-      const crmProfile = currentStoreCustomers.find(c => 
+
+      const crmProfile = currentStoreCustomers.find(c =>
         (c.phone && phone && c.phone.replace(/\s+/g, '') === phone.replace(/\s+/g, '')) ||
         (c.name && name && c.name.trim().toLowerCase() === name.toLowerCase())
       );
@@ -13745,8 +13823,10 @@ export default function UnifiedAdminDashboard() {
         };
       }
 
-      const orderTotal = parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0;
-      customerOrdersMap[key].ordersCount += 1;
+      const orderTotal = getOrderNetTotal(o);
+      if (o.status !== 'Refunded') {
+        customerOrdersMap[key].ordersCount += 1;
+      }
       customerOrdersMap[key].totalSpent += orderTotal;
 
       if (o.created_at && (!customerOrdersMap[key].lastOrderDate || new Date(o.created_at) > new Date(customerOrdersMap[key].lastOrderDate))) {
@@ -13754,8 +13834,8 @@ export default function UnifiedAdminDashboard() {
       }
     });
 
-    // Merge baseline from CRM customers
-    customers.forEach(c => {
+    // Merge baseline from CRM customers of this store
+    currentStoreCustomers.forEach(c => {
       const key = c.phone ? c.phone.replace(/\s+/g, '') : (c.name || '').trim().toLowerCase();
       if (!customerOrdersMap[key] && ((c.baseOrderCount && c.baseOrderCount > 0) || (c.baseSpent && c.baseSpent > 0))) {
         customerOrdersMap[key] = {
@@ -13775,6 +13855,7 @@ export default function UnifiedAdminDashboard() {
     });
 
     const topRepeatCustomers = Object.values(customerOrdersMap)
+      .filter(c => c.ordersCount > 0 || c.totalSpent > 0)
       .map(c => {
         const aov = c.ordersCount > 0 ? (c.totalSpent / c.ordersCount) : 0;
         let tierLabel = '🥉 Regular';
@@ -13821,26 +13902,52 @@ export default function UnifiedAdminDashboard() {
       }
     };
 
-    // ៥. គណនាចំណូលប្រចាំ ៧ ថ្ងៃចុងក្រោយសម្រាប់ Bar Chart
+    // ៥. គណនាចំណូល & ចំណេញប្រចាំ ៧ ថ្ងៃចុងក្រោយសម្រាប់ Bar Chart (Scoped Per Store + Deduct Refunds + OpEx)
     const last7DaysData = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date(Date.now() - (i * 86400000));
-      const dStr = d.toISOString().slice(0, 10);
+      const dStr = d.toLocaleDateString('en-CA');
       const dayName = d.toLocaleDateString('km-KH', { weekday: 'short' });
-      const dayRev = realOrders
-        .filter(o => o.status !== 'Cancelled' && o.created_at && o.created_at.slice(0, 10) === dStr)
-        .reduce((sum, o) => sum + (parseFloat(o.total) || 0), 0);
-      last7DaysData.push({ date: dStr, label: dayName, revenue: dayRev });
+      const dayOrdersList = currentStoreOrders.filter(o => {
+        const matchChannel = analyticsChannel === 'all' || (o.order_type || 'POS').toUpperCase() === analyticsChannel.toUpperCase();
+        return matchChannel && toLocalDateKey(o.created_at || o.date) === dStr;
+      });
+      const dayExpsList = currentStoreExpenses.filter(e => toLocalDateKey(e.date || e.created_at) === dStr);
+      const dayM = computeMetrics(dayOrdersList, dayExpsList);
+      last7DaysData.push({
+        date: dStr,
+        label: dayName,
+        revenue: dayM.rev,
+        cost: dayM.cost,
+        opex: dayM.opex,
+        netProfit: dayM.profit,
+        ordersCount: dayM.count
+      });
     }
-    const maxDayRevenue = Math.max(...last7DaysData.map(d => d.revenue), 10);
+    const maxDayRevenue = Math.max(...last7DaysData.map(d => Math.max(d.revenue, Math.abs(d.netProfit))), 10);
 
-    // ⭐️ ៧. គណនាទំនិញលក់ដាច់បំផុតតាម ម៉ូដ + Size + ពណ៌ (BEST-SELLERS RANKING BY MODEL, SIZE & COLOR) ⭐️
+    // ⭐️ ៧. គណនាទំនិញលក់ដាច់បំផុតតាម ម៉ូដ + Size + ពណ៌ (BEST-SELLERS RANKING BY MODEL, SIZE & COLOR - ដកទំនិញ Return & ប្រើស្តុកពិត) ⭐️
     const variantSalesMap = {};
     completedOrders.forEach(o => {
-      const items = Array.isArray(o.items) ? o.items : [];
+      const items = getRealOrderItems(o);
+      const refVariantMap = new Map();
+      const refCostVariantMap = new Map();
+      if (Array.isArray(o.refund_details?.items)) {
+        o.refund_details.items.forEach(rit => {
+          const rSize = (rit.size && rit.size !== 'N/A' && rit.size !== 'null') ? String(rit.size).trim() : 'Standard';
+          const rColor = (rit.color && rit.color !== 'N/A' && rit.color !== 'null') ? String(rit.color).trim() : 'Standard';
+          const vKey = `${String(rit.id || rit.name || '')}__${rSize}__${rColor}`;
+          const rq = parseInt(rit.qty || rit.returnQty || 1) || 1;
+          refVariantMap.set(vKey, (refVariantMap.get(vKey) || 0) + rq);
+          if (rit.restocked !== false) {
+            refCostVariantMap.set(vKey, (refCostVariantMap.get(vKey) || 0) + rq);
+          }
+        });
+      }
+
       items.forEach(it => {
         if (!it.name && !it.id) return;
-        const matchedProd = currentStoreProducts.find(p => p.id === it.id || (p.name && it.name && p.name.trim().toLowerCase() === it.name.trim().toLowerCase()));
+        const matchedProd = currentStoreProducts.find(p => String(p.id) === String(it.id) || (p.name && it.name && p.name.trim().toLowerCase() === it.name.trim().toLowerCase()));
         const size = (it.size && it.size !== 'N/A' && it.size !== 'null') ? String(it.size).trim() : 'Standard';
         const color = (it.color && it.color !== 'N/A' && it.color !== 'null') ? String(it.color).trim() : 'Standard';
         const prodName = it.name || matchedProd?.name || 'ស្បែកជើង';
@@ -13848,22 +13955,38 @@ export default function UnifiedAdminDashboard() {
 
         const unitPrice = parseFloat(it.price) || (matchedProd ? parseFloat(matchedProd.price) : 0) || 0;
         const unitCost = matchedProd && matchedProd.cost_price ? parseFloat(matchedProd.cost_price) : 0;
-        const qty = it.qty || 1;
+        const rawQty = parseInt(it.qty || it.quantity || 1) || 1;
+
+        const vKey = `${String(it.id || it.name || '')}__${size}__${color}`;
+        const refAvail = refVariantMap.get(vKey) || 0;
+        const refDeduct = Math.min(rawQty, refAvail);
+        if (refDeduct > 0) refVariantMap.set(vKey, refAvail - refDeduct);
+
+        const restockAvail = refCostVariantMap.get(vKey) || 0;
+        const restockDeduct = Math.min(rawQty, restockAvail);
+        if (restockDeduct > 0) refCostVariantMap.set(vKey, restockAvail - restockDeduct);
+
+        const netQty = Math.max(0, rawQty - refDeduct);
+        const netCostQty = Math.max(0, rawQty - restockDeduct);
 
         if (!variantSalesMap[key]) {
-          let variantStock = matchedProd ? (matchedProd.stock_quantity ?? 10) : 0;
-          if (matchedProd && Array.isArray(matchedProd.variants)) {
-            const matchedVar = matchedProd.variants.find(v => 
-              (v.size && String(v.size) === size) || (v.color && String(v.color) === color)
-            );
-            if (matchedVar && matchedVar.stock_quantity != null) {
-              variantStock = matchedVar.stock_quantity;
+          // ទាញស្តុកពិតប្រាកដចេញពី product_variants ឬ products.stock_qty
+          let variantStock = matchedProd ? (Number(matchedProd.stock_qty) || 0) : 0;
+          const pVariants = Array.isArray(matchedProd?.product_variants) ? matchedProd.product_variants : [];
+          if (pVariants.length > 0) {
+            const matchedVar = pVariants.find(v =>
+              (size !== 'Standard' && v.size && String(v.size).trim().toLowerCase() === size.toLowerCase() &&
+               (color === 'Standard' || !v.color || String(v.color).trim().toLowerCase() === color.toLowerCase()))
+            ) || pVariants.find(v => size !== 'Standard' && v.size && String(v.size).trim().toLowerCase() === size.toLowerCase());
+            if (matchedVar && matchedVar.stock_qty != null) {
+              variantStock = Number(matchedVar.stock_qty) || 0;
             }
           }
 
           variantSalesMap[key] = {
             key,
             id: matchedProd?.id || it.id,
+            sku: matchedProd?.sku || it.sku || 'N/A',
             name: prodName,
             size,
             color,
@@ -13877,13 +14000,13 @@ export default function UnifiedAdminDashboard() {
           };
         }
 
-        variantSalesMap[key].qty += qty;
-        variantSalesMap[key].revenue += (unitPrice * qty);
-        variantSalesMap[key].profit += ((unitPrice - unitCost) * qty);
+        variantSalesMap[key].qty += netQty;
+        variantSalesMap[key].revenue += (unitPrice * netQty);
+        variantSalesMap[key].profit += ((unitPrice * netQty) - (unitCost * netCostQty));
       });
     });
 
-    const variantList = Object.values(variantSalesMap).sort((a, b) => {
+    const variantList = Object.values(variantSalesMap).filter(v => v.qty > 0).sort((a, b) => {
       if (bestSellerSortBy === 'revenue') return b.revenue - a.revenue;
       if (bestSellerSortBy === 'stock') return a.stockQuantity - b.stockQuantity;
       return b.qty - a.qty;
@@ -13894,10 +14017,11 @@ export default function UnifiedAdminDashboard() {
       const s = bestSellerSearch.toLowerCase();
       return v.name.toLowerCase().includes(s) ||
         v.size.toLowerCase().includes(s) ||
-        v.color.toLowerCase().includes(s);
+        v.color.toLowerCase().includes(s) ||
+        (v.sku || '').toLowerCase().includes(s);
     });
 
-    // ⭐️ ៨. គណនាវាស់ស្ទង់ស្នាដៃបុគ្គលិក & Commission (STAFF PERFORMANCE RANKING) ⭐️
+    // ⭐️ ៨. គណនាវាស់ស្ទង់ស្នាដៃបុគ្គលិក & Commission (STAFF PERFORMANCE RANKING - អាន cashier_name ពី is_pos_meta & ដក Refund) ⭐️
     const staffSalesMap = {};
     (staffList || []).forEach(staff => {
       staffSalesMap[staff.name] = {
@@ -13910,13 +14034,13 @@ export default function UnifiedAdminDashboard() {
         ordersCount: 0,
         itemsSold: 0,
         revenue: 0,
+        profit: 0,
         cashCount: 0,
         khqrCount: 0,
         productsSoldMap: {}
       };
     });
 
-    // បន្ថែម Channel Online សម្រាប់ការប្រៀបធៀប
     staffSalesMap['Website Online 🌐'] = {
       name: 'Website Online 🌐',
       role: 'ONLINE',
@@ -13927,19 +14051,20 @@ export default function UnifiedAdminDashboard() {
       ordersCount: 0,
       itemsSold: 0,
       revenue: 0,
+      profit: 0,
       cashCount: 0,
       khqrCount: 0,
       productsSoldMap: {}
     };
 
-    completedOrders.forEach((o, idx) => {
-      let staffKey = o.cashier_name || o.cashier;
+    completedOrders.forEach((o) => {
+      const posMeta = Array.isArray(o.items) ? o.items.find(it => it && it.is_pos_meta) : null;
+      let staffKey = o.cashier_name || o.cashier || posMeta?.cashier_name;
       if (!staffKey) {
         if ((o.order_type || '').toUpperCase() === 'ONLINE') {
           staffKey = 'Website Online 🌐';
         } else {
-          const staffNames = (staffList || []).map(s => s.name);
-          staffKey = staffNames.length > 0 ? staffNames[idx % staffNames.length] : 'វិចិត្រ (ម្ចាស់ហាង)';
+          staffKey = currentStaff?.name || activeStore?.owner_name || 'Admin / POS';
         }
       }
 
@@ -13954,6 +14079,7 @@ export default function UnifiedAdminDashboard() {
           ordersCount: 0,
           itemsSold: 0,
           revenue: 0,
+          profit: 0,
           cashCount: 0,
           khqrCount: 0,
           productsSoldMap: {}
@@ -13962,8 +14088,10 @@ export default function UnifiedAdminDashboard() {
 
       const rec = staffSalesMap[staffKey];
       rec.ordersCount += 1;
-      const orderTotal = parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0;
-      rec.revenue += orderTotal;
+      const netTotal = getOrderNetTotal(o);
+      const orderCost = getOrderCost(o);
+      rec.revenue += netTotal;
+      rec.profit += Math.max(0, netTotal - orderCost);
 
       const pMethod = (o.payment_method || o.payment || '').toUpperCase();
       if (pMethod.includes('KHQR') || pMethod.includes('BAKONG') || pMethod.includes('ABA')) {
@@ -13972,9 +14100,9 @@ export default function UnifiedAdminDashboard() {
         rec.cashCount += 1;
       }
 
-      const items = Array.isArray(o.items) ? o.items : [];
+      const items = getRealOrderItems(o);
       items.forEach(it => {
-        const qty = it.qty || 1;
+        const qty = parseInt(it.qty || it.quantity || 1) || 1;
         rec.itemsSold += qty;
         if (it.name) {
           rec.productsSoldMap[it.name] = (rec.productsSoldMap[it.name] || 0) + qty;
@@ -13991,28 +14119,29 @@ export default function UnifiedAdminDashboard() {
       };
     }).sort((a, b) => b.revenue - a.revenue);
 
-    // ៦. មុខងារទាញយករបាយការណ៍ជា Excel / CSV
+    // ៦. មុខងារ Export CSV, Multi-Sheet Excel (.xlsx), និង បោះពុម្ពរបាយការណ៍ P&L (A4 Print)
     const exportSalesToCSV = () => {
       if (finalFilteredOrders.length === 0) return alert('គ្មានទិន្នន័យសម្រាប់ Export ទេ!');
-      const headers = ['Order ID', 'កាលបរិច្ឆេទ', 'ប៉ុស្តិ៍លក់', 'ឈ្មោះអតិថិជន', 'លេខទូរស័ព្ទ', 'ចំនួនទំនិញ', 'វិធីទូទាត់', 'ស្ថានភាព', 'ចំណូលសរុប ($)', 'ថ្លៃដើម ($)', 'ចំណេញ ($)'];
+      const headers = ['Order ID', 'កាលបរិច្ឆេទ', 'ប៉ុស្តិ៍លក់', 'ឈ្មោះអតិថិជន', 'លេខទូរស័ព្ទ', 'ចំនួនទំនិញ', 'វិធីទូទាត់', 'ស្ថានភាព', 'ចំណូលដុល ($)', 'Refund ($)', 'ចំណូលសុទ្ធ ($)', 'ថ្លៃដើម COGS ($)', 'ចំណេញដុល ($)'];
       const rows = finalFilteredOrders.map(o => {
-        const items = Array.isArray(o.items) ? o.items : [];
-        const cost = items.reduce((sum, it) => {
-          const prod = products.find(p => p.id === it.id);
-          return sum + ((prod && prod.cost_price ? parseFloat(prod.cost_price) : 0) * (it.qty || 1));
-        }, 0);
-        const total = parseFloat(o.total || 0);
-        const profit = total - cost;
+        const items = getRealOrderItems(o);
+        const cost = getOrderCost(o);
+        const grossTot = parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0;
+        const refAmt = parseFloat(o.refunded_amount || o.refund_details?.refunded_amount || 0);
+        const netTot = Math.max(0, grossTot - refAmt);
+        const profit = netTot - cost;
         return [
           o.order_id || o.id,
           o.created_at ? new Date(o.created_at).toLocaleString() : '',
           o.order_type || 'POS',
           `"${(o.customer || 'អតិថិជនទូទៅ').replace(/"/g, '""')}"`,
           o.phone || 'N/A',
-          items.reduce((s, it) => s + (it.qty || 1), 0),
+          items.reduce((s, it) => s + (parseInt(it.qty || it.quantity || 1) || 1), 0),
           o.payment || 'Cash',
           o.status || 'Completed',
-          total.toFixed(2),
+          grossTot.toFixed(2),
+          refAmt.toFixed(2),
+          netTot.toFixed(2),
           cost.toFixed(2),
           profit.toFixed(2)
         ];
@@ -14022,10 +14151,117 @@ export default function UnifiedAdminDashboard() {
       const encodedUri = encodeURI(csvContent);
       const link = document.createElement('a');
       link.setAttribute('href', encodedUri);
-      link.setAttribute('download', `Sabay_Luk_Sales_${analyticsPeriod}_${todayStr}.csv`);
+      link.setAttribute('download', `Sabay_Luk_PnL_Sales_${analyticsPeriod}_${todayStr}.csv`);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+    };
+
+    const exportFullPnLExcel = async () => {
+      try {
+        const XLSX = await getXlsx();
+        const wb = XLSX.utils.book_new();
+
+        const pnlSummaryRows = [
+          { 'បរិយាយ (Line Item)': '១. ចំណូលលក់ដុល (Gross Sales)', 'ចំនួន ($ USD)': Number(grossRevenue.toFixed(2)), 'ប្រាក់រៀល (KHR)': Math.round(grossRevenue * exchangeRate), 'ភាគរយ (%)': '100.0%' },
+          { 'បរិយាយ (Line Item)': '២. បញ្ចុះតម្លៃ (Discounts & Coupons)', 'ចំនួន ($ USD)': -Number(totalDiscounts.toFixed(2)), 'ប្រាក់រៀល (KHR)': -Math.round(totalDiscounts * exchangeRate), 'ភាគរយ (%)': '-' },
+          { 'បរិយាយ (Line Item)': '៣. បង្វិលសងប្រាក់ (Refunds & Returns)', 'ចំនួន ($ USD)': -Number(totalRefunds.toFixed(2)), 'ប្រាក់រៀល (KHR)': -Math.round(totalRefunds * exchangeRate), 'ភាគរយ (%)': grossRevenue > 0 ? `${((totalRefunds / grossRevenue) * 100).toFixed(1)}%` : '0%' },
+          { 'បរិយាយ (Line Item)': '៤. ចំណូលលក់សុទ្ធ (Net Revenue)', 'ចំនួន ($ USD)': Number(totalRevenue.toFixed(2)), 'ប្រាក់រៀល (KHR)': Math.round(totalRevenue * exchangeRate), 'ភាគរយ (%)': '100.0%' },
+          { 'បរិយាយ (Line Item)': '៥. ពន្ធអាករ VAT Collected', 'ចំនួន ($ USD)': -Number(totalTaxCollected.toFixed(2)), 'ប្រាក់រៀល (KHR)': -Math.round(totalTaxCollected * exchangeRate), 'ភាគរយ (%)': totalRevenue > 0 ? `${((totalTaxCollected / totalRevenue) * 100).toFixed(1)}%` : '0%' },
+          { 'បរិយាយ (Line Item)': '៦. ចំណូលសុទ្ធមិនរាប់ពន្ធ (Excl. Tax)', 'ចំនួន ($ USD)': Number(netRevenueExclTax.toFixed(2)), 'ប្រាក់រៀល (KHR)': Math.round(netRevenueExclTax * exchangeRate), 'ភាគរយ (%)': '-' },
+          { 'បរិយាយ (Line Item)': '៧. ថ្លៃដើមទំនិញលក់ចេញ (Net COGS)', 'ចំនួន ($ USD)': -Number(totalCost.toFixed(2)), 'ប្រាក់រៀល (KHR)': -Math.round(totalCost * exchangeRate), 'ភាគរយ (%)': totalRevenue > 0 ? `${((totalCost / totalRevenue) * 100).toFixed(1)}%` : '0%' },
+          { 'បរិយាយ (Line Item)': '៨. ប្រាក់ចំណេញដុល (Gross Profit)', 'ចំនួន ($ USD)': Number(grossProfit.toFixed(2)), 'ប្រាក់រៀល (KHR)': Math.round(grossProfit * exchangeRate), 'ភាគរយ (%)': `${profitMargin.toFixed(1)}%` },
+          { 'បរិយាយ (Line Item)': '៩. ចំណាយប្រតិបត្តិការទូទៅ (Total OpEx)', 'ចំនួន ($ USD)': -Number(totalOperatingExpenses.toFixed(2)), 'ប្រាក់រៀល (KHR)': -Math.round(totalOperatingExpenses * exchangeRate), 'ភាគរយ (%)': totalRevenue > 0 ? `${((totalOperatingExpenses / totalRevenue) * 100).toFixed(1)}%` : '0%' },
+          { 'បរិយាយ (Line Item)': '១០. ប្រាក់ចំណេញសុទ្ធពិត (True Net Profit / EBIT)', 'ចំនួន ($ USD)': Number(realNetProfit.toFixed(2)), 'ប្រាក់រៀល (KHR)': Math.round(realNetProfit * exchangeRate), 'ភាគរយ (%)': `${realNetMargin.toFixed(1)}%` }
+        ];
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(pnlSummaryRows), 'P&L Summary');
+
+        const opexRows = opexByCategory.map(c => ({
+          'ប្រភេទចំណាយ': c.label,
+          'ចំនួនលើក': c.count,
+          'ទឹកប្រាក់ ($ USD)': Number(c.amount.toFixed(2)),
+          'ប្រាក់រៀល (KHR)': Math.round(c.amount * exchangeRate),
+          '% នៃចំណាយសរុប': `${c.percentOfOpex.toFixed(1)}%`,
+          '% ធៀបចំណូល': `${c.percentOfRev.toFixed(1)}%`
+        }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(opexRows.length ? opexRows : [{ 'ព័ត៌មាន': 'គ្មានចំណាយក្នុងកាលបរិច្ឆេទនេះ' }]), 'OpEx Breakdown');
+
+        const prodRows = sortedTopProducts.map(p => ({
+          'SKU': p.sku,
+          'ឈ្មោះទំនិញ': p.name,
+          'ប្រភេទ': p.category,
+          'លក់បាន (Net Qty)': p.qty,
+          'ចំណូល ($)': Number(p.revenue.toFixed(2)),
+          'ថ្លៃដើម ($)': Number(p.cost.toFixed(2)),
+          'ចំណេញដុល ($)': Number(p.profit.toFixed(2)),
+          'Margin %': `${p.margin.toFixed(1)}%`
+        }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(prodRows.length ? prodRows : [{ 'ព័ត៌មាន': 'គ្មានទិន្នន័យលក់' }]), 'Product P&L');
+
+        const invRows = finalFilteredOrders.map(o => ({
+          'Order ID': o.order_id || o.id,
+          'កាលបរិច្ឆេទ': o.created_at ? new Date(o.created_at).toLocaleString() : '',
+          'ប៉ុស្តិ៍': o.order_type || 'POS',
+          'អតិថិជន': o.customer || 'អតិថិជនទូទៅ',
+          'វិធីទូទាត់': o.payment || 'Cash',
+          'ស្ថានភាព': o.status || 'Completed',
+          'ចំណូលសុទ្ធ ($)': Number(getOrderNetTotal(o).toFixed(2)),
+          'COGS ($)': Number(getOrderCost(o).toFixed(2))
+        }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(invRows.length ? invRows : [{ 'ព័ត៌មាន': 'គ្មានវិក្កយបត្រ' }]), 'Sales Invoices');
+
+        XLSX.writeFile(wb, `SabayLuk_PnL_FullReport_${analyticsPeriod}_${todayStr}.xlsx`);
+        setToastNotification('📊 បានទាញយករបាយការណ៍ P&L Full Option (.xlsx) ៤ តារាងជោគជ័យ!');
+        setTimeout(() => setToastNotification(null), 3500);
+      } catch (err) {
+        alert('❌ មិនអាច Export Excel បានទេ: ' + err.message);
+      }
+    };
+
+    const handlePrintPnLReport = () => {
+      const storeTitle = activeStore?.name || storeSettings.storeName || 'SABAY LUK';
+      const w = window.open('', '_blank', 'width=900,height=750');
+      if (!w) return alert('សូមអនុញ្ញាតឱ្យ Browser បើកផ្ទាំង Print (Pop-up)');
+      const opexHtml = opexByCategory.map(c => `
+        <tr>
+          <td style="padding:6px 10px;border-bottom:1px solid #f1f5f9;">${c.label} (${c.count} លើក)</td>
+          <td style="padding:6px 10px;border-bottom:1px solid #f1f5f9;text-align:right;font-family:monospace;color:#b45309;">-$${c.amount.toFixed(2)}</td>
+          <td style="padding:6px 10px;border-bottom:1px solid #f1f5f9;text-align:right;font-family:monospace;">${c.percentOfOpex.toFixed(1)}%</td>
+        </tr>
+      `).join('');
+      w.document.write(`
+        <html><head><title>P&L Report - ${storeTitle}</title>
+        <style>
+          body{font-family:'Battambang','Khmer OS Battambang',sans-serif;padding:28px;color:#0f172a;max-width:800px;margin:0 auto;}
+          h1{margin:0;font-size:20px;} .muted{color:#64748b;font-size:12px;}
+          table{width:100%;border-collapse:collapse;margin-top:14px;font-size:13px;}
+          th{background:#f8fafc;text-align:left;padding:8px 10px;border-bottom:2px solid #cbd5e1;}
+          .tot{font-weight:900;background:#ecfdf5;font-size:15px;}
+        </style></head><body>
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0f172a;padding-bottom:12px;">
+            <div>
+              <h1>${storeTitle} — របាយការណ៍ចំណូល-ចំណាយ & ចំណេញខាត (P&L Statement)</h1>
+              <div class="muted">កាលបរិច្ឆេទ: ${getAnalyticsPeriodLabel()} • ប៉ុស្តិ៍: ${analyticsChannel} • បោះពុម្ពថ្ងៃ: ${new Date().toLocaleString()}</div>
+            </div>
+          </div>
+          <table>
+            <thead><tr><th>ធាតុគណនេយ្យ (P&L Line Item)</th><th style="text-align:right;">USD ($)</th><th style="text-align:right;">KHR (៛)</th></tr></thead>
+            <tbody>
+              <tr><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;">១. ចំណូលលក់ដុល (Gross Sales - ${totalOrdersCount} វិក្កយបត្រ)</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace;">$${grossRevenue.toFixed(2)}</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;">${Math.round(grossRevenue * exchangeRate).toLocaleString()} ៛</td></tr>
+              <tr><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;color:#be123c;">២. ដក បង្វិលសងប្រាក់ (Refunds & Returns)</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace;color:#be123c;">-$${totalRefunds.toFixed(2)}</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;">-${Math.round(totalRefunds * exchangeRate).toLocaleString()} ៛</td></tr>
+              <tr><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;font-weight:700;">៣. ចំណូលលក់សុទ្ធ (Net Sales Revenue)</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace;font-weight:700;">$${totalRevenue.toFixed(2)}</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;">${Math.round(totalRevenue * exchangeRate).toLocaleString()} ៛</td></tr>
+              <tr><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;">៤. ដក ពន្ធអាករ (Tax / VAT Collected)</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace;">-$${totalTaxCollected.toFixed(2)}</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;">-${Math.round(totalTaxCollected * exchangeRate).toLocaleString()} ៛</td></tr>
+              <tr><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;color:#dc2626;">៥. ដក ថ្លៃដើមទំនិញ (Net COGS - ${totalItemsSold} ឯកតា)</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace;color:#dc2626;">-$${totalCost.toFixed(2)}</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;">-${Math.round(totalCost * exchangeRate).toLocaleString()} ៛</td></tr>
+              <tr><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#1d4ed8;">៦. ប្រាក់ចំណេញដុល (Gross Profit • ${profitMargin.toFixed(1)}%)</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace;font-weight:700;color:#1d4ed8;">$${grossProfit.toFixed(2)}</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;">${Math.round(grossProfit * exchangeRate).toLocaleString()} ៛</td></tr>
+              <tr><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;color:#b45309;">៧. ដក ចំណាយប្រតិបត្តិការ (Total OpEx - ${filteredExpensesInPeriod.length} លើក)</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace;color:#b45309;">-$${totalOperatingExpenses.toFixed(2)}</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;text-align:right;">-${Math.round(totalOperatingExpenses * exchangeRate).toLocaleString()} ៛</td></tr>
+              <tr class="tot"><td style="padding:10px;">៨. ប្រាក់ចំណេញសុទ្ធពិតប្រាកដ (True Net Profit / EBIT • ${realNetMargin.toFixed(1)}%)</td><td style="padding:10px;text-align:right;font-family:monospace;color:${realNetProfit >= 0 ? '#047857' : '#be123c'};">${realNetProfit >= 0 ? '+' : ''}$${realNetProfit.toFixed(2)}</td><td style="padding:10px;text-align:right;">${Math.round(realNetProfit * exchangeRate).toLocaleString()} ៛</td></tr>
+            </tbody>
+          </table>
+          ${opexByCategory.length > 0 ? `<h3 style="margin-top:22px;font-size:14px;">បែងចែកចំណាយប្រតិបត្តិការ (Operating Expenses Breakdown)</h3><table><thead><tr><th>ប្រភេទចំណាយ</th><th style="text-align:right;">ទឹកប្រាក់</th><th style="text-align:right;">%</th></tr></thead><tbody>${opexHtml}</tbody></table>` : ''}
+          <script>window.onload=function(){window.print();}</script>
+        </body></html>
+      `);
+      w.document.close();
     };
 
     return (
@@ -14034,26 +14270,53 @@ export default function UnifiedAdminDashboard() {
         {/* Top Header Bar */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-6 rounded-3xl border border-gray-100 shadow-sm">
           <div>
-            <h2 className="text-2xl sm:text-3xl font-black text-gray-900 flex items-center gap-2.5">
-              <span>📊</span> ទិន្នន័យលក់ & ប្រវត្តិលក់ស្តង់ដារ (Sales Analytics)
-            </h2>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-2xl sm:text-3xl font-black text-gray-900 flex items-center gap-2.5">
+                <span>📊</span> វិភាគទិន្នន័យ & ចំណេញខាត (P&L Full Option)
+              </h2>
+              <span className="text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                IFRS Synced
+              </span>
+            </div>
             <p className="text-xs sm:text-sm text-gray-500 mt-1 font-bold">
-              របាយការណ៍ហិរញ្ញវត្ថុ ចំណូល ចំណេញសុទ្ធ និងប្រវត្តិលក់លម្អិតចេញពីប្រព័ន្ធ POS និង Website
+              របាយការណ៍ហិរញ្ញវត្ថុ ចំណូល ចំណាយប្រតិបត្តិការ (OpEx) និងប្រាក់ចំណេញសុទ្ធពិតប្រាកដពី POS & Website
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button 
-              onClick={fetchRealOrders}
-              className="bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 font-bold text-xs px-3.5 py-2.5 rounded-xl shadow-2xs transition flex items-center gap-1.5"
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                fetchRealOrders();
+                fetchProducts();
+                fetchExpenses();
+              }}
+              className="bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 font-bold text-xs px-3 py-2.5 rounded-xl shadow-2xs transition flex items-center gap-1.5 cursor-pointer"
             >
               <span>🔄</span> Refresh
             </button>
-            <button 
-              onClick={exportSalesToCSV}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-sm transition flex items-center gap-1.5 active:scale-95"
+            <button
+              type="button"
+              onClick={handlePrintPnLReport}
+              className="bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow-sm transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+              title="បោះពុម្ពរបាយការណ៍ P&L ជាក្រដាស A4 / PDF"
             >
-              <span>📥</span> Export CSV / Excel
+              <span>🖨️</span> បោះពុម្ព P&L
+            </button>
+            <button
+              type="button"
+              onClick={exportFullPnLExcel}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs px-3.5 py-2.5 rounded-xl shadow-sm transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+              title="ទាញយករបាយការណ៍ Excel ពេញលេញ (4 Sheets)"
+            >
+              <span>📊</span> Export Excel (.xlsx)
+            </button>
+            <button
+              type="button"
+              onClick={exportSalesToCSV}
+              className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs px-3 py-2.5 rounded-xl shadow-2xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+            >
+              <span>📥</span> CSV
             </button>
           </div>
         </div>
@@ -14088,121 +14351,189 @@ export default function UnifiedAdminDashboard() {
         </div>
 
         {/* Date Filter & Channel Filter Bar */}
-        <div className="bg-white p-4 rounded-3xl border border-gray-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-black text-gray-500 uppercase mr-1 flex items-center gap-1">
-              <span>📅</span> កាលបរិច្ឆេទ:
-            </span>
-            {[
-              { id: 'today', label: '⚡ ថ្ងៃនេះ' },
-              { id: 'yesterday', label: '📅 ម្សិលមិញ' },
-              { id: '7days', label: '📊 ៧ ថ្ងៃចុងក្រោយ' },
-              { id: 'month', label: '📆 ខែនេះ' },
-              { id: 'all', label: '🌐 ទាំងអស់' }
-            ].map(p => (
-              <button
-                key={p.id}
-                onClick={() => setAnalyticsPeriod(p.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-                  analyticsPeriod === p.id 
-                    ? 'bg-slate-900 text-white shadow-sm font-black' 
-                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                }`}
+        <div className="bg-white p-4 rounded-3xl border border-gray-200 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <span className="text-xs font-black text-gray-500 uppercase mr-1 flex items-center gap-1">
+                <span>📅</span> កាលបរិច្ឆេទ:
+              </span>
+              {[
+                { id: 'today', label: '⚡ ថ្ងៃនេះ' },
+                { id: 'yesterday', label: '📅 ម្សិលមិញ' },
+                { id: '7days', label: '📊 ៧ ថ្ងៃចុងក្រោយ' },
+                { id: 'month', label: '📆 ខែនេះ' },
+                { id: 'all', label: '🌐 ទាំងអស់' },
+                { id: 'custom', label: '🔍 រើសចន្លោះថ្ងៃ' }
+              ].map(p => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    setAnalyticsPeriod(p.id);
+                    if (p.id === 'today') {
+                      setAnalyticsCustomStartDate(todayStr);
+                      setAnalyticsCustomEndDate(todayStr);
+                    } else if (p.id === 'yesterday') {
+                      setAnalyticsCustomStartDate(yesterdayStr);
+                      setAnalyticsCustomEndDate(yesterdayStr);
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    analyticsPeriod === p.id
+                      ? 'bg-slate-900 text-white shadow-sm font-black'
+                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-gray-400">ប៉ុស្តិ៍លក់:</span>
+              <select
+                value={analyticsChannel}
+                onChange={(e) => setAnalyticsChannel(e.target.value)}
+                className="border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-bold bg-gray-50 text-gray-800 outline-none cursor-pointer"
               >
-                {p.label}
-              </button>
-            ))}
+                <option value="all">🏪 គ្រប់ប៉ុស្តិ៍លក់</option>
+                <option value="POS">🛒 POS មុខហាង</option>
+                <option value="ONLINE">🌐 Website Online</option>
+              </select>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-gray-400">ប៉ុស្តិ៍លក់:</span>
-            <select
-              value={analyticsChannel}
-              onChange={(e) => setAnalyticsChannel(e.target.value)}
-              className="border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-bold bg-gray-50 text-gray-800 outline-none"
-            >
-              <option value="all">🏪 គ្រប់ប៉ុស្តិ៍លក់</option>
-              <option value="POS">🛒 POS មុខហាង</option>
-              <option value="ONLINE">🌐 Website Online</option>
-            </select>
-          </div>
+          {analyticsPeriod === 'custom' && (
+            <div className="pt-3 border-t border-gray-100 flex flex-wrap items-center gap-2.5 bg-purple-50/50 p-3 rounded-2xl animate-in fade-in">
+              <span className="text-xs font-black text-purple-900">កាលបរិច្ឆេទជាក់លាក់:</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-bold text-gray-500">ពីថ្ងៃ:</span>
+                <input
+                  type="date"
+                  value={analyticsCustomStartDate}
+                  onChange={(e) => {
+                    setAnalyticsCustomStartDate(e.target.value);
+                    setAnalyticsPeriod('custom');
+                  }}
+                  className="bg-white border border-purple-200 rounded-xl px-2.5 py-1 text-xs font-black text-gray-800 outline-none focus:border-purple-500"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-bold text-gray-500">ដល់ថ្ងៃ:</span>
+                <input
+                  type="date"
+                  value={analyticsCustomEndDate}
+                  onChange={(e) => {
+                    setAnalyticsCustomEndDate(e.target.value);
+                    setAnalyticsPeriod('custom');
+                  }}
+                  className="bg-white border border-purple-200 rounded-xl px-2.5 py-1 text-xs font-black text-gray-800 outline-none focus:border-purple-500"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAnalyticsPeriod('all');
+                  setAnalyticsCustomStartDate('');
+                  setAnalyticsCustomEndDate('');
+                }}
+                className="text-[11px] font-bold text-rose-600 hover:text-rose-800 bg-rose-50 px-2.5 py-1 rounded-lg border border-rose-200 cursor-pointer ml-auto"
+              >
+                ✕ សម្អាត
+              </button>
+            </div>
+          )}
         </div>
 
         {/* ⭐️ SUB-TAB 1: របាយការណ៍រួម & ចំណេញខាត (OVERVIEW & P&L) ⭐️ */}
         {analyticsSubTab === 'overview' && (
           <div className="space-y-6 animate-in fade-in duration-200">
-        {/* ⭐️ 1. ផ្ទាំងសង្ខេបប្រាក់ចំណេញសុទ្ធតាមពេលវេលា (NET PROFIT & LOSS TIME-SERIES BREAKDOWN) ⭐️ */}
+        {/* ⭐️ 1. ផ្ទាំងសង្ខេបប្រាក់ចំណេញសុទ្ធតាមពេលវេលា (TRUE NET PROFIT & LOSS TIME-SERIES BREAKDOWN) ⭐️ */}
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-black text-gray-500 uppercase tracking-wider flex items-center gap-1.5">
-              <span>📈</span> ប្រាក់ចំណេញសុទ្ធពិតប្រាកដ (Net Profit Overview)
+              <span>📈</span> ប្រាក់ចំណេញសុទ្ធពិតប្រាកដ (True Net Profit = Net Sales - COGS - OpEx)
             </h3>
-            <span className="text-[10px] font-bold text-gray-400">គណនា៖ តម្លៃលក់ចេញ - ថ្លៃដើមទុនទំនិញ</span>
+            <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+              គណនាដោយដក Refund, ពន្ធ VAT, ថ្លៃដើម COGS និងចំណាយប្រតិបត្តិការ OpEx ១០០%
+            </span>
           </div>
-          
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* 1. ចំណេញសុទ្ធថ្ងៃនេះ */}
-            <div className="bg-white p-5 rounded-3xl border-2 border-emerald-200/80 shadow-xs flex flex-col justify-between relative overflow-hidden group hover:border-emerald-400 transition">
+            <div className={`bg-white p-5 rounded-3xl border-2 shadow-xs flex flex-col justify-between relative overflow-hidden transition ${todayPnl.profit >= 0 ? 'border-emerald-200/80 hover:border-emerald-400' : 'border-rose-200 hover:border-rose-400'}`}>
               <div className="flex justify-between items-start">
                 <div>
                   <span className="text-[11px] font-black text-emerald-800 uppercase flex items-center gap-1">
                     <span>⚡</span> ចំណេញសុទ្ធថ្ងៃនេះ (Today)
                   </span>
-                  <span className="text-[10px] text-gray-400 font-bold">{todayPnl.count} វិក្កយបត្រ • {todayPnl.itemsCount} មុខ</span>
+                  <span className="text-[10px] text-gray-400 font-bold">{todayPnl.count} វិក្កយបត្រ • {todayPnl.itemsCount} ឯកតា</span>
                 </div>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">
-                  {todayPnl.margin.toFixed(0)}% Margin
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${todayPnl.profit >= 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}`}>
+                  {todayPnl.margin.toFixed(0)}% Net
                 </span>
               </div>
               <div className="mt-3">
-                <p className="text-3xl font-black text-emerald-600">+${todayPnl.profit.toFixed(2)}</p>
-                <div className="flex items-center justify-between text-[11px] font-bold text-gray-500 mt-1.5 pt-1.5 border-t border-gray-100">
+                <p className={`text-3xl font-black font-mono ${todayPnl.profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                  {todayPnl.profit >= 0 ? '+' : ''}${todayPnl.profit.toFixed(2)}
+                </p>
+                <div className="grid grid-cols-2 gap-1 text-[10.5px] font-bold text-gray-500 mt-2 pt-2 border-t border-gray-100">
                   <span>ចំណូល: <b className="text-gray-900">${todayPnl.rev.toFixed(2)}</b></span>
-                  <span>ថ្លៃដើម: <b className="text-gray-500">${todayPnl.cost.toFixed(2)}</b></span>
+                  <span className="text-right">ចំណេញដុល: <b className="text-blue-600">${todayPnl.grossProfit.toFixed(2)}</b></span>
+                  <span>COGS: <b className="text-red-500">-${todayPnl.cost.toFixed(2)}</b></span>
+                  <span className="text-right">OpEx: <b className="text-amber-600">-${todayPnl.opex.toFixed(2)}</b></span>
                 </div>
               </div>
             </div>
 
             {/* 2. ចំណេញសុទ្ធ ៧ ថ្ងៃចុងក្រោយ */}
-            <div className="bg-white p-5 rounded-3xl border-2 border-blue-200/80 shadow-xs flex flex-col justify-between relative overflow-hidden group hover:border-blue-400 transition">
+            <div className={`bg-white p-5 rounded-3xl border-2 shadow-xs flex flex-col justify-between relative overflow-hidden transition ${weekPnl.profit >= 0 ? 'border-blue-200/80 hover:border-blue-400' : 'border-rose-200 hover:border-rose-400'}`}>
               <div className="flex justify-between items-start">
                 <div>
                   <span className="text-[11px] font-black text-blue-800 uppercase flex items-center gap-1">
                     <span>📊</span> ចំណេញសុទ្ធ ៧ ថ្ងៃ (Week)
                   </span>
-                  <span className="text-[10px] text-gray-400 font-bold">{weekPnl.count} វិក្កយបត្រ • {weekPnl.itemsCount} មុខ</span>
+                  <span className="text-[10px] text-gray-400 font-bold">{weekPnl.count} វិក្កយបត្រ • {weekPnl.itemsCount} ឯកតា</span>
                 </div>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-800">
-                  {weekPnl.margin.toFixed(0)}% Margin
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${weekPnl.profit >= 0 ? 'bg-blue-100 text-blue-800' : 'bg-rose-100 text-rose-700'}`}>
+                  {weekPnl.margin.toFixed(0)}% Net
                 </span>
               </div>
               <div className="mt-3">
-                <p className="text-3xl font-black text-blue-600">+${weekPnl.profit.toFixed(2)}</p>
-                <div className="flex items-center justify-between text-[11px] font-bold text-gray-500 mt-1.5 pt-1.5 border-t border-gray-100">
+                <p className={`text-3xl font-black font-mono ${weekPnl.profit >= 0 ? 'text-blue-600' : 'text-rose-600'}`}>
+                  {weekPnl.profit >= 0 ? '+' : ''}${weekPnl.profit.toFixed(2)}
+                </p>
+                <div className="grid grid-cols-2 gap-1 text-[10.5px] font-bold text-gray-500 mt-2 pt-2 border-t border-gray-100">
                   <span>ចំណូល: <b className="text-gray-900">${weekPnl.rev.toFixed(2)}</b></span>
-                  <span>ថ្លៃដើម: <b className="text-gray-500">${weekPnl.cost.toFixed(2)}</b></span>
+                  <span className="text-right">ចំណេញដុល: <b className="text-blue-600">${weekPnl.grossProfit.toFixed(2)}</b></span>
+                  <span>COGS: <b className="text-red-500">-${weekPnl.cost.toFixed(2)}</b></span>
+                  <span className="text-right">OpEx: <b className="text-amber-600">-${weekPnl.opex.toFixed(2)}</b></span>
                 </div>
               </div>
             </div>
 
             {/* 3. ចំណេញសុទ្ធខែនេះ */}
-            <div className="bg-white p-5 rounded-3xl border-2 border-purple-200/80 shadow-xs flex flex-col justify-between relative overflow-hidden group hover:border-purple-400 transition">
+            <div className={`bg-white p-5 rounded-3xl border-2 shadow-xs flex flex-col justify-between relative overflow-hidden transition ${monthPnl.profit >= 0 ? 'border-purple-200/80 hover:border-purple-400' : 'border-rose-200 hover:border-rose-400'}`}>
               <div className="flex justify-between items-start">
                 <div>
                   <span className="text-[11px] font-black text-purple-800 uppercase flex items-center gap-1">
                     <span>📆</span> ចំណេញសុទ្ធខែនេះ (Month)
                   </span>
-                  <span className="text-[10px] text-gray-400 font-bold">{monthPnl.count} វិក្កយបត្រ • {monthPnl.itemsCount} មុខ</span>
+                  <span className="text-[10px] text-gray-400 font-bold">{monthPnl.count} វិក្កយបត្រ • {monthPnl.itemsCount} ឯកតា</span>
                 </div>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-100 text-purple-800">
-                  {monthPnl.margin.toFixed(0)}% Margin
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${monthPnl.profit >= 0 ? 'bg-purple-100 text-purple-800' : 'bg-rose-100 text-rose-700'}`}>
+                  {monthPnl.margin.toFixed(0)}% Net
                 </span>
               </div>
               <div className="mt-3">
-                <p className="text-3xl font-black text-purple-600">+${monthPnl.profit.toFixed(2)}</p>
-                <div className="flex items-center justify-between text-[11px] font-bold text-gray-500 mt-1.5 pt-1.5 border-t border-gray-100">
+                <p className={`text-3xl font-black font-mono ${monthPnl.profit >= 0 ? 'text-purple-600' : 'text-rose-600'}`}>
+                  {monthPnl.profit >= 0 ? '+' : ''}${monthPnl.profit.toFixed(2)}
+                </p>
+                <div className="grid grid-cols-2 gap-1 text-[10.5px] font-bold text-gray-500 mt-2 pt-2 border-t border-gray-100">
                   <span>ចំណូល: <b className="text-gray-900">${monthPnl.rev.toFixed(2)}</b></span>
-                  <span>ថ្លៃដើម: <b className="text-gray-500">${monthPnl.cost.toFixed(2)}</b></span>
+                  <span className="text-right">ចំណេញដុល: <b className="text-blue-600">${monthPnl.grossProfit.toFixed(2)}</b></span>
+                  <span>COGS: <b className="text-red-500">-${monthPnl.cost.toFixed(2)}</b></span>
+                  <span className="text-right">OpEx: <b className="text-amber-600">-${monthPnl.opex.toFixed(2)}</b></span>
                 </div>
               </div>
             </div>
@@ -14214,36 +14545,35 @@ export default function UnifiedAdminDashboard() {
                   <span className="text-[11px] font-black text-emerald-400 uppercase flex items-center gap-1">
                     <span>🏆</span> ចំណេញសុទ្ធសរុប (All Time)
                   </span>
-                  <span className="text-[10px] text-slate-400 font-bold">{allPnl.count} វិក្កយបត្រ • {allPnl.itemsCount} មុខ</span>
+                  <span className="text-[10px] text-slate-400 font-bold">{allPnl.count} វិក្កយបត្រ • {allPnl.itemsCount} ឯកតា</span>
                 </div>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                  {allPnl.margin.toFixed(0)}%
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${allPnl.profit >= 0 ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : 'bg-rose-500/20 text-rose-300 border-rose-500/30'}`}>
+                  {allPnl.margin.toFixed(0)}% Net
                 </span>
               </div>
               <div className="mt-3">
-                <p className="text-3xl font-black text-emerald-400">+${allPnl.profit.toFixed(2)}</p>
-                <div className="flex items-center justify-between text-[11px] font-bold text-slate-300 mt-1.5 pt-1.5 border-t border-slate-700/60">
-                  <span>ចំណូល: <b>${allPnl.rev.toFixed(0)}</b></span>
-                  <span>≈ {(allPnl.profit * exchangeRate).toLocaleString()} ៛</span>
+                <p className={`text-3xl font-black font-mono ${allPnl.profit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {allPnl.profit >= 0 ? '+' : ''}${allPnl.profit.toFixed(2)}
+                </p>
+                <div className="grid grid-cols-2 gap-1 text-[10.5px] font-bold text-slate-300 mt-2 pt-2 border-t border-slate-700/60">
+                  <span>ចំណូល: <b className="text-white">${allPnl.rev.toFixed(2)}</b></span>
+                  <span className="text-right">Gross: <b className="text-sky-300">${allPnl.grossProfit.toFixed(2)}</b></span>
+                  <span>COGS: <b className="text-rose-300">-${allPnl.cost.toFixed(2)}</b></span>
+                  <span className="text-right">OpEx: <b className="text-amber-300">-${allPnl.opex.toFixed(2)}</b></span>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        {/* ⭐️ 2. តារាងរបាយការណ៍ហិរញ្ញវត្ថុចំណេញ-ខាត (CONSOLIDATED P&L FINANCIAL STATEMENT) ⭐️ */}
-        <div className="bg-white p-6 rounded-3xl border border-gray-200/90 shadow-sm space-y-4">
+        {/* ⭐️ 2. តារាងរបាយការណ៍ហិរញ្ញវត្ថុចំណេញ-ខាតពេញលេញ (CONSOLIDATED P&L STATEMENT + OPEX BREAKDOWN) ⭐️ */}
+        <div className="bg-white p-6 rounded-3xl border border-gray-200/90 shadow-sm space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 pb-3">
             <div>
               <h3 className="text-sm font-black text-gray-900 uppercase flex items-center gap-2">
-                <span>📑</span> តារាងរបាយការណ៍ចំណេញ-ខាត (P&L Financial Statement) — {
-                  analyticsPeriod === 'today' ? 'ថ្ងៃនេះ' :
-                  analyticsPeriod === 'yesterday' ? 'ម្សិលមិញ' :
-                  analyticsPeriod === '7days' ? '៧ ថ្ងៃចុងក្រោយ' :
-                  analyticsPeriod === 'month' ? 'ខែនេះ' : 'សរុបទាំងអស់'
-                }
+                <span>📑</span> តារាងរបាយការណ៍ចំណេញ-ខាត (P&L Financial Statement) — {getAnalyticsPeriodLabel()}
               </h3>
-              <p className="text-xs text-gray-500 mt-0.5">បែងចែកចំណូលពីការលក់, ថ្លៃដើមទំនិញ និងប្រាក់ចំណេញដុល/សុទ្ធច្បាស់លាស់</p>
+              <p className="text-xs text-gray-500 mt-0.5">បែងចែកចំណូលដុល, បង្វិលសង Refund, ពន្ធ VAT, ថ្លៃដើម COGS, ចំណាយប្រតិបត្តិការ OpEx និងប្រាក់ចំណេញសុទ្ធ</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -14258,8 +14588,8 @@ export default function UnifiedAdminDashboard() {
               <span className="text-xs font-black px-3 py-1 rounded-xl bg-gray-100 text-gray-800">
                 {totalOrdersCount} វិក្កយបត្រ
               </span>
-              <span className="text-xs font-black px-3 py-1 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">
-                Profit Margin: {profitMargin.toFixed(1)}%
+              <span className={`text-xs font-black px-3 py-1 rounded-xl border ${realNetProfit >= 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'}`}>
+                Net Margin: {realNetMargin.toFixed(1)}%
               </span>
             </div>
           </div>
@@ -14272,7 +14602,7 @@ export default function UnifiedAdminDashboard() {
                   <span className="text-[11px] font-black text-gray-600 uppercase">១. ចំណូលលក់សុទ្ធ (Revenue)</span>
                   <span className="text-sm">💵</span>
                 </div>
-                <p className="text-xl font-black text-gray-900 mt-1">${totalRevenue.toFixed(2)}</p>
+                <p className="text-xl font-black text-gray-900 mt-1 font-mono">${totalRevenue.toFixed(2)}</p>
               </div>
               <div className="text-[10px] text-gray-500 space-y-0.5 pt-1.5 border-t border-gray-200">
                 <div className="flex justify-between"><span>ចំណូលដុល:</span> <b>${grossRevenue.toFixed(2)}</b></div>
@@ -14290,10 +14620,10 @@ export default function UnifiedAdminDashboard() {
                   <span className="text-[11px] font-black text-red-800 uppercase">២. ថ្លៃដើម (COGS)</span>
                   <span className="text-sm">📦</span>
                 </div>
-                <p className="text-xl font-black text-red-600 mt-1">-${totalCost.toFixed(2)}</p>
+                <p className="text-xl font-black text-red-600 mt-1 font-mono">-${totalCost.toFixed(2)}</p>
               </div>
               <div className="text-[10px] text-red-700 space-y-0.5 pt-1.5 border-t border-red-200">
-                <div className="flex justify-between"><span>លក់បាន:</span> <b>{totalItemsSold} មុខ/គូ</b></div>
+                <div className="flex justify-between"><span>លក់បានសុទ្ធ:</span> <b>{totalItemsSold} ឯកតា</b></div>
                 <div className="flex justify-between"><span>ធៀបចំណូល:</span> <b>{totalRevenue > 0 ? ((totalCost / totalRevenue) * 100).toFixed(1) : 0}%</b></div>
               </div>
             </div>
@@ -14305,7 +14635,7 @@ export default function UnifiedAdminDashboard() {
                   <span className="text-[11px] font-black text-blue-900 uppercase">៣. ចំណេញដុល (Gross)</span>
                   <span className="text-sm">📈</span>
                 </div>
-                <p className="text-xl font-black text-blue-700 mt-1">+${grossProfit.toFixed(2)}</p>
+                <p className="text-xl font-black text-blue-700 mt-1 font-mono">+${grossProfit.toFixed(2)}</p>
               </div>
               <div className="text-[10px] text-blue-800 space-y-0.5 pt-1.5 border-t border-blue-200">
                 <div className="flex justify-between"><span>Gross Margin:</span> <b>{profitMargin.toFixed(1)}%</b></div>
@@ -14320,7 +14650,7 @@ export default function UnifiedAdminDashboard() {
                   <span className="text-[11px] font-black text-amber-900 uppercase">៤. ចំណាយទូទៅ (OpEx)</span>
                   <span className="text-sm">🧾</span>
                 </div>
-                <p className="text-xl font-black text-amber-700 mt-1">-${totalOperatingExpenses.toFixed(2)}</p>
+                <p className="text-xl font-black text-amber-700 mt-1 font-mono">-${totalOperatingExpenses.toFixed(2)}</p>
               </div>
               <div className="text-[10px] text-amber-800 space-y-0.5 pt-1.5 border-t border-amber-200">
                 <div className="flex justify-between"><span>ប្រតិបត្តិការ:</span> <b>{filteredExpensesInPeriod.length} លើក</b></div>
@@ -14335,15 +14665,82 @@ export default function UnifiedAdminDashboard() {
                   <span className={`text-[11px] font-black uppercase ${realNetProfit >= 0 ? 'text-emerald-900' : 'text-rose-900'}`}>
                     ៥. ចំណេញសុទ្ធពិត (Net)
                   </span>
-                  <span className="text-sm">🏆</span>
+                  <span className="text-sm">{realNetProfit >= 0 ? '🏆' : '📉'}</span>
                 </div>
-                <p className={`text-xl font-black mt-1 ${realNetProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                <p className={`text-xl font-black mt-1 font-mono ${realNetProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
                   {realNetProfit >= 0 ? '+' : ''}${realNetProfit.toFixed(2)}
                 </p>
               </div>
               <div className={`text-[10px] space-y-0.5 pt-1.5 border-t ${realNetProfit >= 0 ? 'text-emerald-800 border-emerald-200' : 'text-rose-700 border-rose-200'}`}>
                 <div className="flex justify-between"><span>Net Margin:</span> <b className="font-black">{realNetMargin.toFixed(1)}%</b></div>
-                <div className="flex justify-between"><span>គិតជាប្រាក់រៀល:</span> <b>≈ {(realNetProfit * exchangeRate).toLocaleString()} ៛</b></div>
+                <div className="flex justify-between"><span>គិតជាប្រាក់រៀល:</span> <b>≈ {Math.round(realNetProfit * exchangeRate).toLocaleString()} ៛</b></div>
+              </div>
+            </div>
+          </div>
+
+          {/* ⭐️ OpEx Breakdown & Financial Health Bar inside P&L ⭐️ */}
+          <div className="pt-4 border-t border-gray-100 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <div className="lg:col-span-7 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black text-gray-800 flex items-center gap-1.5">
+                  <span>🏷️</span> ការបែងចែកចំណាយប្រតិបត្តិការ (OpEx Breakdown)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('expenses')}
+                  className="text-[11px] font-black text-amber-700 hover:underline cursor-pointer"
+                >
+                  + កត់ត្រាចំណាយ →
+                </button>
+              </div>
+              {opexByCategory.length === 0 ? (
+                <div className="p-4 rounded-2xl bg-gray-50 border border-dashed border-gray-200 text-xs text-gray-400 font-bold text-center">
+                  មិនមានចំណាយប្រតិបត្តិការក្នុងកាលបរិច្ឆេទនេះទេ។
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {opexByCategory.map(cat => (
+                    <div key={cat.id} className="bg-gray-50/80 p-2.5 rounded-xl border border-gray-100 space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-gray-800">{cat.label} <span className="text-[10px] text-gray-400">({cat.count} លើក)</span></span>
+                        <div className="flex items-center gap-2 font-mono">
+                          <span className="text-[10px] font-black text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">{cat.percentOfOpex.toFixed(0)}%</span>
+                          <span className="font-black text-gray-900">-${cat.amount.toFixed(2)}</span>
+                        </div>
+                      </div>
+                      <div className="w-full h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                        <div className="h-full bg-amber-500 rounded-full transition-all duration-500" style={{ width: `${Math.max(4, cat.percentOfOpex)}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-5 bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black text-slate-800">📐 សន្ទស្សន៍ហិរញ្ញវត្ថុសង្ខេប (Financial Ratios)</span>
+                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${realNetProfit >= 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}`}>
+                  {realNetProfit >= 0 ? '✅ ចំណេញវិជ្ជមាន' : '⚠️ ខាត (ចំណាយលើសចំណូល)'}
+                </span>
+              </div>
+              <div className="space-y-1.5 text-xs">
+                <div className="flex justify-between py-1 border-b border-slate-200/70">
+                  <span className="text-gray-600 font-bold">តម្លៃមធ្យមក្នុង ១ វិក្កយបត្រ (AOV):</span>
+                  <span className="font-mono font-black text-gray-900">${aov.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-slate-200/70">
+                  <span className="text-gray-600 font-bold">អត្រាចំណេញដុល (Gross Margin):</span>
+                  <span className="font-mono font-black text-blue-700">{profitMargin.toFixed(1)}%</span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-slate-200/70">
+                  <span className="text-gray-600 font-bold">សមាមាត្រចំណាយ OpEx / ចំណូល:</span>
+                  <span className="font-mono font-black text-amber-700">{totalRevenue > 0 ? ((totalOperatingExpenses / totalRevenue) * 100).toFixed(1) : 0}%</span>
+                </div>
+                <div className="flex justify-between py-1">
+                  <span className="text-gray-600 font-bold">អត្រា Refund / ចំណូលដុល:</span>
+                  <span className="font-mono font-black text-rose-600">{grossRevenue > 0 ? ((totalRefunds / grossRevenue) * 100).toFixed(1) : 0}%</span>
+                </div>
               </div>
             </div>
           </div>
@@ -14357,40 +14754,57 @@ export default function UnifiedAdminDashboard() {
           </div>
         )}
 
-        {/* ⭐️ 7-DAY REVENUE BAR CHART ⭐️ */}
+        {/* ⭐️ 7-DAY REVENUE & NET PROFIT BAR CHART ⭐️ */}
         <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm flex flex-col justify-between">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-6">
             <div>
               <h4 className="text-base font-black text-gray-900 flex items-center gap-2">
-                <span>📊</span> គំនូសតាងចំណូល ៧ ថ្ងៃចុងក្រោយ
+                <span>📊</span> គំនូសតាងចំណូល vs ចំណេញសុទ្ធ ៧ ថ្ងៃចុងក្រោយ
               </h4>
-              <p className="text-xs text-gray-400 font-bold mt-0.5">តាមដានការកើនឡើងនៃចំណូលប្រចាំថ្ងៃ និងនិន្នាការនៃការលក់</p>
+              <p className="text-xs text-gray-400 font-bold mt-0.5">ប្រៀបធៀបចំណូលលក់សុទ្ធ (ខៀវ) និងប្រាក់ចំណេញសុទ្ធក្រោយដក COGS & OpEx (បៃតង/ក្រហម)</p>
             </div>
-            <span className="text-xs font-black text-emerald-600 bg-emerald-50 border border-emerald-100 px-3 py-1.5 rounded-xl">
-              ចំណូលសរុប ៧ ថ្ងៃ: ${last7DaysData.reduce((s, d) => s + d.revenue, 0).toFixed(2)}
-            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-black text-blue-700 bg-blue-50 border border-blue-100 px-3 py-1.5 rounded-xl">
+                ចំណូល ៧ ថ្ងៃ: ${last7DaysData.reduce((s, d) => s + d.revenue, 0).toFixed(2)}
+              </span>
+              <span className={`text-xs font-black px-3 py-1.5 rounded-xl border ${last7DaysData.reduce((s, d) => s + d.netProfit, 0) >= 0 ? 'text-emerald-700 bg-emerald-50 border-emerald-100' : 'text-rose-700 bg-rose-50 border-rose-100'}`}>
+                Net P&L ៧ ថ្ងៃ: {last7DaysData.reduce((s, d) => s + d.netProfit, 0) >= 0 ? '+' : ''}${last7DaysData.reduce((s, d) => s + d.netProfit, 0).toFixed(2)}
+              </span>
+            </div>
           </div>
 
           {/* Bars Container */}
-          <div className="grid grid-cols-7 gap-2 items-end h-48 pt-6 border-b border-gray-100 pb-2">
+          <div className="grid grid-cols-7 gap-2 items-end h-52 pt-6 border-b border-gray-100 pb-2">
             {last7DaysData.map((d, idx) => {
-              const heightPercent = maxDayRevenue > 0 ? Math.max(12, Math.round((d.revenue / maxDayRevenue) * 100)) : 12;
+              const revHeightPct = maxDayRevenue > 0 ? Math.max(8, Math.round((d.revenue / maxDayRevenue) * 100)) : 8;
+              const profitHeightPct = maxDayRevenue > 0 ? Math.max(8, Math.round((Math.abs(d.netProfit) / maxDayRevenue) * 100)) : 8;
               const isToday = d.date === todayStr;
 
               return (
-                <div key={idx} className="flex flex-col items-center gap-2 group">
-                  <span className="text-[10px] font-black text-gray-600 opacity-0 group-hover:opacity-100 transition duration-200">
-                    ${d.revenue.toFixed(0)}
-                  </span>
-                  <div 
-                    style={{ height: `${heightPercent}%` }}
-                    className={`w-full max-w-[42px] rounded-t-xl transition-all duration-300 ${
-                      isToday 
-                        ? 'bg-gradient-to-t from-emerald-600 to-emerald-400 shadow-md shadow-emerald-500/20' 
-                        : 'bg-gradient-to-t from-blue-600 to-indigo-400 hover:from-blue-700 hover:to-indigo-500'
-                    }`}
-                  />
-                  <span className={`text-[11px] font-bold ${isToday ? 'text-emerald-700 font-black' : 'text-gray-500'}`}>
+                <div key={idx} className="flex flex-col items-center justify-end gap-1.5 h-full group">
+                  <div className="text-[9.5px] font-mono font-black text-center leading-tight opacity-85 group-hover:opacity-100 transition">
+                    <span className="text-blue-700 block">${d.revenue.toFixed(0)}</span>
+                    <span className={d.netProfit >= 0 ? 'text-emerald-600 block' : 'text-rose-600 block'}>
+                      {d.netProfit >= 0 ? '+' : ''}${d.netProfit.toFixed(0)}
+                    </span>
+                  </div>
+                  <div className="w-full flex items-end justify-center gap-1 flex-1 min-h-[110px]">
+                    <div
+                      style={{ height: `${revHeightPct}%` }}
+                      title={`ចំណូលលក់: $${d.revenue.toFixed(2)} (${d.ordersCount} វិក្កយបត្រ)`}
+                      className="w-3.5 sm:w-5 rounded-t-lg bg-gradient-to-t from-blue-600 to-indigo-400 transition-all duration-300"
+                    />
+                    <div
+                      style={{ height: `${profitHeightPct}%` }}
+                      title={`ចំណេញសុទ្ធ: $${d.netProfit.toFixed(2)} | OpEx: $${d.opex.toFixed(2)}`}
+                      className={`w-3.5 sm:w-5 rounded-t-lg transition-all duration-300 ${
+                        d.netProfit >= 0
+                          ? 'bg-gradient-to-t from-emerald-600 to-emerald-400'
+                          : 'bg-gradient-to-t from-rose-600 to-rose-400'
+                      }`}
+                    />
+                  </div>
+                  <span className={`text-[11px] font-bold ${isToday ? 'text-emerald-700 font-black bg-emerald-50 px-1.5 py-0.2 rounded' : 'text-gray-500'}`}>
                     {d.label}
                   </span>
                 </div>
@@ -14662,7 +15076,16 @@ export default function UnifiedAdminDashboard() {
             });
           });
 
-          matrixList.sort((a, b) => b.totalProfit - a.totalProfit);
+          const filteredMatrix = matrixList.filter(m => {
+            if (!profitMatrixSearch) return true;
+            const q = profitMatrixSearch.toLowerCase();
+            return (m.name || '').toLowerCase().includes(q) || (m.sku || '').toLowerCase().includes(q) || (m.category || '').toLowerCase().includes(q);
+          }).sort((a, b) => {
+            if (profitMatrixSort === 'margin') return b.realMargin - a.realMargin;
+            if (profitMatrixSort === 'revenue') return b.totalRevenue - a.totalRevenue;
+            if (profitMatrixSort === 'qty') return b.qtySold - a.qtySold;
+            return b.totalProfit - a.totalProfit;
+          });
 
           const highMarginCount = matrixList.filter(p => p.realMargin >= 40).length;
           const midMarginCount = matrixList.filter(p => p.realMargin >= 20 && p.realMargin < 40).length;
@@ -14676,7 +15099,7 @@ export default function UnifiedAdminDashboard() {
                 <div className="bg-white p-5 rounded-3xl border border-gray-200 shadow-xs">
                   <span className="text-xs font-bold text-gray-400 block mb-1">ចំណេញដុលទំនិញសរុប</span>
                   <div className="text-2xl sm:text-3xl font-black text-emerald-600">+${totalMatrixProfit.toFixed(2)}</div>
-                  <span className="text-[11px] text-emerald-700 font-bold mt-1 block">Gross Profit ពីទំនិញទាំងអស់</span>
+                  <span className="text-[11px] text-emerald-700 font-bold mt-1 block">Gross Profit (ដក Return រួច)</span>
                 </div>
 
                 <div className="bg-white p-5 rounded-3xl border border-emerald-200 bg-emerald-50/30 shadow-xs">
@@ -14700,16 +15123,40 @@ export default function UnifiedAdminDashboard() {
 
               {/* Matrix Table */}
               <div className="bg-white rounded-3xl shadow-sm border border-gray-200/90 overflow-hidden">
-                <div className="p-5 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="p-5 border-b border-gray-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-black text-gray-900 uppercase flex items-center gap-2">
                       <span>💎</span> ម៉ាទ្រីសវិភាគចំណេញទំនិញលម្អិត (Product Margin Matrix)
                     </h3>
-                    <p className="text-xs text-gray-500 mt-0.5">វិភាគប្រាក់ចំណេញក្នុងមួយឯកតា ថ្លៃដើម និង Margin % តាមមុខទំនិញនីមួយៗ</p>
+                    <p className="text-xs text-gray-500 mt-0.5">វិភាគប្រាក់ចំណេញក្នុងមួយឯកតា ថ្លៃដើម ស្តុកសល់ និង Margin % តាមមុខទំនិញនីមួយៗ</p>
                   </div>
-                  <span className="text-xs font-black text-gray-600 bg-gray-100 px-3 py-1.5 rounded-xl self-start sm:self-auto">
-                    {matrixList.length} មុខទំនិញក្នុងប្រព័ន្ធ
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={profitMatrixSearch}
+                        onChange={(e) => setProfitMatrixSearch(e.target.value)}
+                        placeholder="ស្វែងរក SKU ឬ ឈ្មោះ..."
+                        className="pl-7 pr-3 py-1.5 text-xs font-bold border border-gray-200 rounded-xl bg-gray-50 outline-none focus:border-purple-500 w-44"
+                      />
+                      <span className="absolute left-2.5 top-2 text-gray-400 text-[10px]">🔍</span>
+                    </div>
+                    {[
+                      { id: 'profit', label: '💎 ចំណេញ' },
+                      { id: 'margin', label: '📈 Margin %' },
+                      { id: 'revenue', label: '💰 ចំណូល' },
+                      { id: 'qty', label: '🔥 ចំនួនលក់' }
+                    ].map(st => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setProfitMatrixSort(st.id)}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black transition cursor-pointer ${profitMatrixSort === st.id ? 'bg-slate-900 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="overflow-x-auto">
@@ -14722,13 +15169,14 @@ export default function UnifiedAdminDashboard() {
                         <th className="px-5 py-4 text-right">តម្លៃលក់ (Price)</th>
                         <th className="px-5 py-4 text-right">ចំណេញ/ឯកតា</th>
                         <th className="px-5 py-4 text-center">លក់បាន</th>
+                        <th className="px-5 py-4 text-center">ស្តុកសល់</th>
                         <th className="px-5 py-4 text-right">ចំណូលសរុប</th>
                         <th className="px-5 py-4 text-right">ចំណេញសរុប</th>
                         <th className="px-5 py-4 text-center">Margin %</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
-                      {matrixList.map((item, idx) => {
+                      {filteredMatrix.map((item, idx) => {
                         const isHigh = item.realMargin >= 40;
                         const isMid = item.realMargin >= 20 && item.realMargin < 40;
 
@@ -14768,6 +15216,11 @@ export default function UnifiedAdminDashboard() {
                                 {item.qtySold}
                               </span>
                             </td>
+                            <td className="px-5 py-4 text-center">
+                              <span className={`px-2 py-0.5 rounded-lg font-mono font-black text-xs ${item.stockQty <= 0 ? 'bg-rose-50 text-rose-700' : item.stockQty <= 5 ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-700'}`}>
+                                {item.stockQty}
+                              </span>
+                            </td>
                             <td className="px-5 py-4 text-right font-bold text-gray-800">
                               ${item.totalRevenue.toFixed(2)}
                             </td>
@@ -14798,14 +15251,14 @@ export default function UnifiedAdminDashboard() {
 
         {/* ⭐️ SUB-TAB 3: ឆានែលទូទាត់ & បំណុលអតិថិជន (PAYMENT METHODS & DEBT FLOW) ⭐️ */}
         {analyticsSubTab === 'payments_debt' && (() => {
-          // Payment channel breakdown
+          // Payment channel breakdown (ដក Refund ចេញតាមវិធីទូទាត់នីមួយៗ)
           let cashRev = 0, cashCount = 0;
           let khqrRev = 0, khqrCount = 0;
           let creditRev = 0, creditCount = 0;
           let otherRev = 0, otherCount = 0;
 
           completedOrders.forEach(o => {
-            const tot = parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0;
+            const tot = getOrderNetTotal(o);
             const pm = (o.payment_method || o.payment || '').toUpperCase();
             if (pm.includes('CREDIT') || pm.includes('ជំពាក់')) {
               creditRev += tot;
@@ -14826,14 +15279,7 @@ export default function UnifiedAdminDashboard() {
           const debtRepaymentsInPeriod = currentStoreCustomers.flatMap(c => (c.debt_history || []).map(h => ({ ...h, customer: c })))
             .filter(h => {
               if (h.type !== 'REPAYMENT') return false;
-              if (!h.date) return true;
-              const hDate = h.date.slice(0, 10);
-              const hTime = new Date(h.date).getTime();
-              if (analyticsPeriod === 'today') return hDate === todayStr;
-              if (analyticsPeriod === 'yesterday') return hDate === yesterdayStr;
-              if (analyticsPeriod === '7days') return hTime >= sevenDaysAgoTime;
-              if (analyticsPeriod === 'month') return hDate >= monthStartStr;
-              return true;
+              return matchesAnalyticsPeriod(toLocalDateKey(h.date || h.created_at));
             });
 
           const totalDebtCollected = debtRepaymentsInPeriod.reduce((sum, h) => sum + (parseFloat(h.amount) || 0), 0);
@@ -15017,7 +15463,7 @@ export default function UnifiedAdminDashboard() {
           }));
 
           completedOrders.forEach(o => {
-            const tot = parseFloat(o.total_amount != null ? o.total_amount : o.total) || 0;
+            const tot = getOrderNetTotal(o);
             if (o.created_at) {
               try {
                 const dateObj = new Date(o.created_at);
@@ -15106,7 +15552,7 @@ export default function UnifiedAdminDashboard() {
                 </div>
 
                 {/* 24-Hour Bar Graph */}
-                <div className="grid grid-cols-12 sm:grid-cols-24 gap-1.5 items-end h-44 pt-6 border-b border-gray-100 pb-2">
+                <div className="grid grid-cols-6 sm:grid-cols-12 xl:grid-cols-[repeat(24,minmax(0,1fr))] gap-1.5 items-end h-44 pt-6 border-b border-gray-100 pb-2">
                   {hourlyStats.map((hItem) => {
                     const heightPct = maxHourlyRev > 0 ? Math.max(10, Math.round((hItem.revenue / maxHourlyRev) * 100)) : 10;
                     const isPeak = peakHourObj && hItem.hour === peakHourObj.hour && hItem.revenue > 0;
@@ -15214,7 +15660,7 @@ export default function UnifiedAdminDashboard() {
       </div>
     </div>
 
-    {/* Smart Inventory Recommendation Banner */}
+    {/* Smart Inventory Recommendation Banner (Dynamic Real Data) */}
     <div className="bg-gradient-to-r from-amber-50 to-orange-50 p-5 rounded-3xl border border-orange-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
       <div className="flex items-center gap-3.5">
         <span className="w-12 h-12 rounded-2xl bg-orange-500 text-white flex items-center justify-center text-2xl shadow-md shadow-orange-500/20 shrink-0">
@@ -15222,19 +15668,39 @@ export default function UnifiedAdminDashboard() {
         </span>
         <div>
           <h4 className="font-black text-sm text-gray-900">
-            គន្លឹះគ្រប់គ្រងស្តុកស្បែកជើង (Smart Inventory Forecast):
+            គន្លឹះគ្រប់គ្រងស្តុកស្បែកជើងជាក់ស្តែង (Smart Inventory Forecast):
           </h4>
           <p className="text-xs text-gray-600 mt-0.5 leading-relaxed">
-            ទំហំ <b>Size 40, 41, 42</b> និងពណ៌ <b>ខ្មៅ (Black)</b> មានល្បឿនលក់លឿនជាងទំហំផ្សេងទៀត 3.4 ដង។ សូមកុម្ម៉ង់ស្តុកទំហំទាំងនេះក្នុងសមាមាត្រ 50% នៃស្តុកសរុប ដើម្បីកុំឱ្យខកខានឱកាសលក់!
+            {(() => {
+              if (variantList.length === 0) {
+                return 'មិនទាន់មានទិន្នន័យការលក់គ្រប់គ្រាន់សម្រាប់វិភាគនៅឡើយទេ។ សូមសាកល្បងជ្រើសរើស "🌐 ទាំងអស់" ដើម្បីមើលការវិភាគស្តុកលម្អិត។';
+              }
+              const sizeTotals = {};
+              const colorTotals = {};
+              variantList.forEach(v => {
+                if (v.size && v.size !== 'Standard') sizeTotals[v.size] = (sizeTotals[v.size] || 0) + v.qty;
+                if (v.color && v.color !== 'Standard') colorTotals[v.color] = (colorTotals[v.color] || 0) + v.qty;
+              });
+              const topSizes = Object.entries(sizeTotals).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([s]) => s);
+              const topColor = Object.entries(colorTotals).sort((a, b) => b[1] - a[1])[0];
+              const lowCount = variantList.filter(v => (v.stockQuantity || 0) <= 3).length;
+              return (
+                <>
+                  ទំហំលក់ដាច់ជាងគេ៖ <b>{topSizes.length > 0 ? `Size ${topSizes.join(', ')}` : 'Standard'}</b>
+                  {topColor ? <> និងពណ៌ពេញនិយម៖ <b>{topColor[0]} ({topColor[1]} ឯកតា)</b></> : null}។{' '}
+                  {lowCount > 0 ? <>បច្ចុប្បន្នមាន <b className="text-rose-600">{lowCount} ម៉ូដ/Size</b> កំពុងជិតអស់ ឬដាច់ស្តុក (≤3) គួរពិចារណានាំចូលបន្ថែម!</> : 'កម្រិតស្តុកទំនិញលក់ដាច់ទាំងអស់កំពុងមានគ្រប់គ្រាន់ល្អ។'}
+                </>
+              );
+            })()}
           </p>
         </div>
       </div>
       <button
         type="button"
-        onClick={handleOpenNewProductForm}
+        onClick={() => setActiveTab('inventory')}
         className="px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-black text-xs shadow-md shadow-orange-500/20 transition cursor-pointer shrink-0 active:scale-95"
       >
-        ➕ កុម្ម៉ង់ទំនិញចូលស្តុក
+        📦 ទៅគ្រប់គ្រងស្តុកទំនិញ
       </button>
     </div>
 
@@ -15404,7 +15870,7 @@ export default function UnifiedAdminDashboard() {
                       <button
                         type="button"
                         onClick={() => {
-                          const prod = products.find(p => p.id === item.productId);
+                          const prod = currentStoreProducts.find(p => String(p.id) === String(item.id)) || products.find(p => String(p.id) === String(item.id));
                           if (prod) {
                             setBarcodeProduct(prod);
                             setBarcodeModalOpen(true);
@@ -15792,13 +16258,12 @@ export default function UnifiedAdminDashboard() {
                   </tr>
                 ) : (
                   finalFilteredOrders.map(order => {
-                    const items = Array.isArray(order.items) ? order.items : [];
-                    const cost = items.reduce((sum, it) => {
-                      const prod = products.find(p => p.id === it.id);
-                      return sum + ((prod && prod.cost_price ? parseFloat(prod.cost_price) : 0) * (it.qty || 1));
-                    }, 0);
-                    const total = parseFloat(order.total || 0);
-                    const profit = Math.max(0, total - cost);
+                    const items = getRealOrderItems(order);
+                    const cost = getOrderCost(order);
+                    const grossTot = parseFloat(order.total_amount != null ? order.total_amount : order.total) || 0;
+                    const refAmt = parseFloat(order.refunded_amount || order.refund_details?.refunded_amount || 0);
+                    const total = Math.max(0, grossTot - refAmt);
+                    const profit = total - cost;
                     const isOnline = (order.order_type || 'POS').toUpperCase() === 'ONLINE';
 
                     return (
@@ -15843,24 +16308,33 @@ export default function UnifiedAdminDashboard() {
                           ${cost.toFixed(2)}
                         </td>
                         <td className="px-5 py-3.5 text-right font-black text-gray-900">
-                          ${total.toFixed(2)}
+                          {refAmt > 0 ? (
+                            <div className="flex flex-col items-end">
+                              <span className="text-[10px] text-gray-400 line-through">${grossTot.toFixed(2)}</span>
+                              <span className="text-rose-600 text-[10px] font-bold">-${refAmt.toFixed(2)} Refund</span>
+                              <span>${total.toFixed(2)}</span>
+                            </div>
+                          ) : (
+                            <span>${total.toFixed(2)}</span>
+                          )}
                         </td>
-                        <td className="px-5 py-3.5 text-right font-black text-emerald-600">
-                          +${profit.toFixed(2)}
+                        <td className={`px-5 py-3.5 text-right font-black ${profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                          {profit >= 0 ? '+' : ''}${profit.toFixed(2)}
                         </td>
                         <td className="px-5 py-3.5 text-center whitespace-nowrap">
                           <div className="flex items-center justify-center gap-1.5">
                             <select
                               value={order.status || 'Pending'}
+                              disabled={order.status === 'Refunded'}
                               onChange={(e) => handleUpdateOrderStatus(order.id, e.target.value)}
-                              className={`text-[11px] font-bold border rounded-xl px-2.5 py-1.5 outline-none cursor-pointer shadow-2xs transition ${
-                                order.status === 'Completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-300' :
-                                order.status === 'Shipped' ? 'bg-blue-50 text-blue-700 border-blue-300' :
-                                order.status === 'Preparing' ? 'bg-indigo-50 text-indigo-700 border-indigo-300' :
-                                order.status === 'Cancelled' ? 'bg-red-50 text-red-700 border-red-300' :
-                                order.status === 'Refunded' ? 'bg-rose-50 text-rose-700 border-rose-300 font-black' :
-                                order.status === 'Partially Refunded' ? 'bg-amber-50 text-amber-800 border-amber-300 font-black' :
-                                'bg-amber-50 text-amber-700 border-amber-300'
+                              className={`text-[11px] font-bold border rounded-xl px-2.5 py-1.5 outline-none shadow-2xs transition ${
+                                order.status === 'Completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-300 cursor-pointer' :
+                                order.status === 'Shipped' ? 'bg-blue-50 text-blue-700 border-blue-300 cursor-pointer' :
+                                order.status === 'Preparing' ? 'bg-indigo-50 text-indigo-700 border-indigo-300 cursor-pointer' :
+                                order.status === 'Cancelled' ? 'bg-red-50 text-red-700 border-red-300 cursor-pointer' :
+                                order.status === 'Refunded' ? 'bg-rose-50 text-rose-700 border-rose-300 font-black cursor-not-allowed' :
+                                order.status === 'Partially Refunded' ? 'bg-amber-50 text-amber-800 border-amber-300 font-black cursor-pointer' :
+                                'bg-amber-50 text-amber-700 border-amber-300 cursor-pointer'
                               }`}
                             >
                               <option value="Pending">🟡 រង់ចាំបញ្ជាក់ (Pending)</option>
@@ -15868,7 +16342,7 @@ export default function UnifiedAdminDashboard() {
                               <option value="Shipped">🚚 កំពុងដឹក (Out for Delivery)</option>
                               <option value="Completed">🟢 ជោគជ័យ (Delivered)</option>
                               <option value="Cancelled">❌ បោះបង់ (Cancelled)</option>
-                              <option value="Refunded">🔄 បាន Refund (Refunded)</option>
+                              <option value="Refunded">🔄 បាន Refund (ចប់រួចរាល់)</option>
                               <option value="Partially Refunded">🔄 Refund ខ្លះ (Partial)</option>
                             </select>
 
