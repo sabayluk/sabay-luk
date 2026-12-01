@@ -1895,15 +1895,20 @@ export default function WorldStandardFinanceView({
             <span>ព្រីន P&L</span>
           </button>
 
-          {/* Quick Add Capital Button */}
+          {/* Prominent Featured Capital & Equity Button */}
           <button
             type="button"
             onClick={() => openCapitalTxModal('INJECT')}
-            className="bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 px-3.5 py-2 rounded-2xl font-black text-xs transition shadow-xs flex items-center gap-1.5 cursor-pointer active:scale-95"
-            title="ដាក់ទុនបន្ថែម ឬគ្រប់គ្រងដើមទុនហាង"
+            className="bg-gradient-to-r from-violet-600 via-purple-600 to-indigo-600 hover:from-violet-700 hover:via-purple-700 hover:to-indigo-700 text-white px-5 py-2.5 rounded-2xl font-black text-xs sm:text-sm transition-all shadow-lg shadow-purple-600/30 ring-2 ring-purple-200 flex items-center gap-2 cursor-pointer active:scale-95"
+            title="ដាក់ទុនបន្ថែម ដកទុន និងគ្រប់គ្រងដើមទុនហាង (ម្ចាស់តែម្នាក់ / ភាគហ៊ុនច្រើននាក់)"
           >
-            <span>💎</span>
-            <span>+ ដើមទុន</span>
+            <span className="text-base">💎</span>
+            <span>+ ដាក់ទុន / គ្រប់គ្រងដើមទុន</span>
+            {metrics.effectiveNetCapital > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-mono font-black">
+                {formatMoney(metrics.effectiveNetCapital)}
+              </span>
+            )}
           </button>
 
           {/* Export Full Financial Audit */}
