@@ -2022,8 +2022,8 @@ export default function WorldStandardFinanceView({
         </div>
       </div>
 
-      {/* ⭐️ Navigation Sub-tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto pb-1">
+      {/* ⭐️ Navigation Sub-tabs (All 8 IFRS Tabs clearly visible without hiding) */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
         <button
           type="button"
           onClick={() => setActiveFinanceTab('pnl')}
@@ -3550,6 +3550,49 @@ export default function WorldStandardFinanceView({
             </div>
 
             <form onSubmit={handleSaveCapitalTx} className="space-y-3.5 text-xs">
+              {/* Ownership Mode Selector (2 Options right inside Modal!) */}
+              <div className="bg-purple-50/70 border border-purple-200 rounded-2xl p-2.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black text-purple-900">របៀបកម្មសិទ្ធិដើមទុន (២ ជម្រើស):</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeCapitalTxModal();
+                      setActiveFinanceTab('capital');
+                    }}
+                    className="text-[10px] font-black text-purple-700 hover:underline cursor-pointer"
+                  >
+                    បើកតារាងដើមទុនទាំងមូល ➔
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchCapitalMode('single')}
+                    className={`py-2 px-2.5 rounded-xl font-black text-[11px] border transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                      capitalLedger.mode === 'single'
+                        ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span>👤</span>
+                    <span>ម្ចាស់តែម្នាក់ (Sole)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchCapitalMode('multi')}
+                    className={`py-2 px-2.5 rounded-xl font-black text-[11px] border transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                      capitalLedger.mode === 'multi'
+                        ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span>🤝</span>
+                    <span>ភាគហ៊ុនច្រើននាក់</span>
+                  </button>
+                </div>
+              </div>
+
               {/* Type Switcher */}
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -3572,10 +3615,19 @@ export default function WorldStandardFinanceView({
                 </button>
               </div>
 
-              {/* Partner Picker (in Multi-Partner mode) */}
-              {capitalLedger.mode === 'multi' && (
+              {/* Owner / Partner Picker */}
+              {capitalLedger.mode === 'multi' ? (
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">ជ្រើសរើសម្ចាស់ភាគហ៊ុន (Shareholder)</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-slate-700">ជ្រើសរើសម្ចាស់ភាគហ៊ុន (Shareholder)</label>
+                    <button
+                      type="button"
+                      onClick={() => openPartnerModal(null)}
+                      className="text-[10px] font-black text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 px-2 py-0.5 rounded-lg border border-purple-200 transition cursor-pointer"
+                    >
+                      ➕ បន្ថែមម្ចាស់ភាគហ៊ុន
+                    </button>
+                  </div>
                   <select
                     value={capForm.partnerId}
                     onChange={(e) => setCapForm({ ...capForm, partnerId: e.target.value })}
@@ -3585,6 +3637,17 @@ export default function WorldStandardFinanceView({
                       <option key={p.id} value={p.id}>👤 {p.name} ({p.role || 'ដៃគូ'})</option>
                     ))}
                   </select>
+                </div>
+              ) : (
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">ម្ចាស់ហាងតែម្នាក់ (Owner Name)</label>
+                  <input
+                    type="text"
+                    value={capitalLedger.ownerName}
+                    onChange={(e) => persistCapitalLedger({ ...capitalLedger, ownerName: e.target.value })}
+                    placeholder="ឈ្មោះម្ចាស់អាជីវកម្ម..."
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-800 outline-none focus:border-purple-500"
+                  />
                 </div>
               )}
 
@@ -3768,7 +3831,7 @@ export default function WorldStandardFinanceView({
       {showPartnerModal && (
         <div
           onClick={() => setShowPartnerModal(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in"
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in"
         >
           <div
             onClick={(e) => e.stopPropagation()}
