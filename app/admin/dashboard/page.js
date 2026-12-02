@@ -17460,8 +17460,9 @@ export default function UnifiedAdminDashboard() {
                     <span className={`inline-block px-2.5 py-1 rounded-xl text-[10px] font-black border ${
                       staff.role === 'ADMIN' ? 'bg-amber-50 text-amber-800 border-amber-200' :
                       staff.role === 'CASHIER' ? 'bg-blue-50 text-blue-800 border-blue-200' :
-                      staff.role === 'ONLINE' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' :
-                      'bg-purple-50 text-purple-800 border-purple-200'
+                      staff.role === 'ONLINE' || staff.role === 'MANAGER' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' :
+                      staff.role === 'STOCK' ? 'bg-purple-50 text-purple-800 border-purple-200' :
+                      'bg-slate-100 text-slate-800 border-slate-300'
                     }`}>
                       {staff.roleLabel || staff.role}
                     </span>
@@ -26329,7 +26330,7 @@ export default function UnifiedAdminDashboard() {
               </p>
             </div>
             <div className="pt-2 border-t border-amber-200/60 text-[10px] font-bold text-amber-800 flex items-center gap-1">
-              <span>✅</span> សិទ្ធិគ្រប់គ្រង ១៦/១៦ ពេញលេញ
+              <span>✅</span> សិទ្ធិគ្រប់គ្រង {ALL_STAFF_PERMISSIONS.length}/{ALL_STAFF_PERMISSIONS.length} ពេញលេញ
             </div>
           </div>
 
@@ -43531,7 +43532,7 @@ export default function UnifiedAdminDashboard() {
                             {staff.name}
                           </span>
                           <span className="text-[10px] text-gray-500 font-bold block truncate">
-                            {staff.role === 'ADMIN' ? 'Super Admin' : staff.role === 'CASHIER' ? 'Cashier' : staff.role === 'STOCK' ? 'Stock Keeper' : staff.role === 'MANAGER' ? 'Manager' : (staff.roleLabel || 'Custom')}
+                            {({ ADMIN: 'Super Admin', CASHIER: 'Cashier', STOCK: 'Stock Keeper', MANAGER: 'Manager' }[staff.role]) || staff.roleLabel || 'Custom'}
                           </span>
                           {isCurrent && (
                             <span className="inline-block mt-1 text-[9px] font-black bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-md">
