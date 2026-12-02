@@ -14,6 +14,7 @@ const getXlsx = async () => {
 };
 import { CATEGORY_DEPARTMENTS, CATEGORY_ICONS_LIST, renderCategorySvg } from '../../../lib/categoryIcons';
 import WorldStandardFinanceView from '../../components/WorldStandardFinanceView';
+import StaffAnalyticsTrackerView from '../../components/StaffAnalyticsTrackerView';
 import BarcodeCameraModal from '../../components/BarcodeCameraModal';
 import BarcodeScannerSettingsModal from '../../components/BarcodeScannerSettingsModal';
 import AppInstallModal from '../../components/AppInstallModal';
@@ -718,6 +719,15 @@ export default function UnifiedAdminDashboard() {
         } catch (_) {}
       }
 
+      if (delta !== 0) {
+        logStaffActivity({
+          action_type: 'STOCK_UPDATE',
+          title: `កែស្តុក "${quickEditProduct.name}" (${oldStock} ➔ ${newStock})`,
+          details: quickEditReason || 'កែតម្រូវស្តុកជាក់ស្តែង',
+          qty: delta,
+          target_id: quickEditProduct.id
+        });
+      }
       setToastNotification(`✅ បានកែប្រែស្តុក "${quickEditProduct.name}" ទៅជា ${newStock} ឯកតាជោគជ័យ!`);
       setTimeout(() => setToastNotification(null), 3000);
       setQuickEditProduct(null);
@@ -2520,6 +2530,7 @@ export default function UnifiedAdminDashboard() {
       upload: 'upload',
       categories: 'storefront',
       cover: 'storefront',
+      finance: 'analytics',
       analytics: 'analytics',
       expenses: 'expenses',
       customers: 'customers',
@@ -2558,6 +2569,216 @@ export default function UnifiedAdminDashboard() {
   const [enteredPin, setEnteredPin] = useState('');
   const [pinError, setPinError] = useState('');
   const [showPinInTable, setShowPinInTable] = useState(false);
+
+  // ⭐️ Staff Sub-Tabs, Work Activity Logs & Shift Drawer Tracking (Full Option) ⭐️
+  const [staffSubTab, setStaffSubTab] = useState('accounts'); // 'accounts' | 'analytics' | 'shifts' | 'audit' | 'payroll'
+  const [staffActivityLogs, setStaffActivityLogs] = useState(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const sid = getActiveStore()?.id || 'store_default_sabayluk';
+      const raw = localStorage.getItem(`sabay_staff_logs_${sid}`);
+      if (raw) return JSON.parse(raw) || [];
+      const dbLogs = getActiveStore()?.settings?.staff_activity_logs;
+      return Array.isArray(dbLogs) ? dbLogs : [];
+    } catch (_) { return []; }
+  });
+  const [staffShifts, setStaffShifts] = useState(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const sid = getActiveStore()?.id || 'store_default_sabayluk';
+      const raw = localStorage.getItem(`sabay_staff_shifts_${sid}`);
+      if (raw) return JSON.parse(raw) || [];
+      const dbShifts = getActiveStore()?.settings?.staff_shifts;
+      return Array.isArray(dbShifts) ? dbShifts : [];
+    } catch (_) { return []; }
+  });
+
+  // Reload logs & shifts whenever store switches
+  useEffect(() => {
+    if (!activeStore || typeof window === 'undefined') return;
+    const sid = activeStore.id || 'store_default_sabayluk';
+    try {
+      const rawLogs = localStorage.getItem(`sabay_staff_logs_${sid}`);
+      const parsedLogs = rawLogs ? JSON.parse(rawLogs) : (activeStore.settings?.staff_activity_logs || []);
+      setStaffActivityLogs(Array.isArray(parsedLogs) ? parsedLogs : []);
+      const rawShifts = localStorage.getItem(`sabay_staff_shifts_${sid}`);
+      const parsedShifts = rawShifts ? JSON.parse(rawShifts) : (activeStore.settings?.staff_shifts || []);
+      setStaffShifts(Array.isArray(parsedShifts) ? parsedShifts : []);
+    } catch (_) {}
+  }, [activeStore?.id]);
+
+  const syncStaffTrackingToStore = async (sid, nextLogs, nextShifts) => {
+    if (!sid || typeof window === 'undefined') return;
+    try {
+      if (nextLogs) localStorage.setItem(`sabay_staff_logs_${sid}`, JSON.stringify(nextLogs.slice(0, 250)));
+      if (nextShifts) localStorage.setItem(`sabay_staff_shifts_${sid}`, JSON.stringify(nextShifts.slice(0, 120)));
+      const { data: stRow } = await supabase.from('stores').select('settings').eq('id', sid).maybeSingle();
+      const curSettings = stRow?.settings || activeStore?.settings || {};
+      const updatedSettings = {
+        ...curSettings,
+        ...(nextLogs ? { staff_activity_logs: nextLogs.slice(0, 150) } : {}),
+        ...(nextShifts ? { staff_shifts: nextShifts.slice(0, 80) } : {})
+      };
+      await supabase.from('stores').update({ settings: updatedSettings }).eq('id', sid);
+    } catch (_) {}
+  };
+
+  const logStaffActivity = ({ action_type, title, details = '', amount = null, qty = null, target_id = null, staffOverride = null }) => {
+    const sid = activeStore?.id || 'store_default_sabayluk';
+    const actor = staffOverride || currentStaff || staffList[0] || { id: 'ADMIN', name: 'Admin', role: 'ADMIN', avatar: '👑' };
+    const entry = {
+      id: `ACT_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`,
+      store_id: sid,
+      staff_id: actor.id,
+      staff_name: actor.name,
+      staff_role: actor.role || 'STAFF',
+      staff_avatar: actor.avatar || '👤',
+      action_type,
+      title,
+      details,
+      amount,
+      qty,
+      target_id,
+      created_at: new Date().toISOString()
+    };
+    setStaffActivityLogs(prev => {
+      const next = [entry, ...(prev || [])].slice(0, 250);
+      syncStaffTrackingToStore(sid, next, null);
+      return next;
+    });
+  };
+
+  const handleStartStaffShift = (staffObj, openingCash = 0, note = '') => {
+    if (guardDemoAction('បើកវេនការងារបុគ្គលិក')) return;
+    const actor = staffObj || currentStaff || staffList[0];
+    if (!actor) return;
+    const sid = activeStore?.id || 'store_default_sabayluk';
+    const newShift = {
+      id: `SHF_${Date.now().toString().slice(-6)}_${Math.floor(10 + Math.random() * 89)}`,
+      store_id: sid,
+      staff_id: actor.id,
+      staff_name: actor.name,
+      staff_role: actor.role,
+      staff_avatar: actor.avatar || '👤',
+      start_time: new Date().toISOString(),
+      end_time: null,
+      status: 'OPEN',
+      opening_cash: Number(openingCash) || 0,
+      cash_sales: 0,
+      khqr_sales: 0,
+      expected_cash: Number(openingCash) || 0,
+      actual_cash: null,
+      variance: 0,
+      notes: note || 'បើកវេនថ្មី'
+    };
+    setStaffShifts(prev => {
+      const next = [newShift, ...(prev || [])].slice(0, 120);
+      syncStaffTrackingToStore(sid, null, next);
+      return next;
+    });
+    logStaffActivity({
+      action_type: 'SHIFT_OPEN',
+      title: `បើកវេនការងារ (${actor.name})`,
+      details: `ប្រាក់អាប់ដើមថត: $${Number(openingCash || 0).toFixed(2)}${note ? ` • ${note}` : ''}`,
+      amount: Number(openingCash) || 0,
+      target_id: newShift.id,
+      staffOverride: actor
+    });
+    setToastNotification(`🟢 បានបើកវេនការងារសម្រាប់ "${actor.name}" ជោគជ័យ!`);
+    setTimeout(() => setToastNotification(null), 3000);
+  };
+
+  const handleCloseStaffShift = (shiftId, actualCash = 0, note = '', liveStats = null) => {
+    if (guardDemoAction('បិទវេនការងារបុគ្គលិក')) return;
+    const sid = activeStore?.id || 'store_default_sabayluk';
+    const targetShift = (staffShifts || []).find(s => s.id === shiftId);
+    if (!targetShift) return;
+    const expected = liveStats?.expectedCash ?? Number(targetShift.opening_cash || 0);
+    const variance = Number((Number(actualCash || 0) - expected).toFixed(2));
+    const closedAt = new Date().toISOString();
+
+    setStaffShifts(prev => {
+      const next = (prev || []).map(s => s.id === shiftId ? {
+        ...s,
+        status: 'CLOSED',
+        end_time: closedAt,
+        cash_sales: liveStats?.cashSales ?? 0,
+        khqr_sales: liveStats?.khqrSales ?? 0,
+        expected_cash: expected,
+        actual_cash: Number(actualCash || 0),
+        variance,
+        notes: note || s.notes || ''
+      } : s);
+      syncStaffTrackingToStore(sid, null, next);
+      return next;
+    });
+    logStaffActivity({
+      action_type: 'SHIFT_CLOSE',
+      title: `បិទវេន & ផ្ទៀងផ្ទាត់ថតលុយ (${targetShift.staff_name})`,
+      details: `ត្រូវមាន: $${expected.toFixed(2)} • រាប់ឃើញ: $${Number(actualCash || 0).toFixed(2)} (${variance === 0 ? 'ត្រូវ 100%' : variance > 0 ? `លើស +$${variance.toFixed(2)}` : `ខ្វះ -$${Math.abs(variance).toFixed(2)}`})`,
+      amount: Number(actualCash || 0),
+      target_id: shiftId
+    });
+    setToastNotification(`🔴 បានបិទវេន "${targetShift.staff_name}" រួចរាល់! (${variance === 0 ? 'លុយត្រូវ 100%' : variance > 0 ? `លើស +$${variance.toFixed(2)}` : `ខ្វះ -$${Math.abs(variance).toFixed(2)}`})`);
+    setTimeout(() => setToastNotification(null), 3500);
+  };
+
+  const handleUpdateStaffPayroll = (staffId, baseSalary, commissionRate) => {
+    const sid = activeStore?.id || 'store_default_sabayluk';
+    const updatedList = (staffList || []).map(s => s.id === staffId ? {
+      ...s,
+      base_salary: Number(baseSalary) || 0,
+      commission_rate: commissionRate != null && !isNaN(commissionRate) ? Number(commissionRate) : null
+    } : s);
+    setStaffList(updatedList);
+    syncStoreStaffToDatabase(sid, updatedList);
+    setToastNotification('✅ បានរក្សាទុកប្រាក់ខែគោល និងអត្រា Commission រួចរាល់!');
+    setTimeout(() => setToastNotification(null), 3000);
+  };
+
+  const handleRecordPayrollExpense = async (staffRecord, netPayUSD, periodLabel) => {
+    if (guardDemoAction('កត់ត្រាការបើកប្រាក់ខែបុគ្គលិក')) return;
+    const sid = activeStore?.id || 'store_default_sabayluk';
+    const uniqueId = `EXP_PAY_${Date.now().toString().slice(-6)}`;
+    const todayDate = new Date().toISOString().slice(0, 10);
+    const title = `បើកប្រាក់ខែ + Commission: ${staffRecord.name} (${periodLabel})`;
+    const newExp = {
+      id: uniqueId,
+      store_id: sid,
+      title,
+      category: 'salary',
+      amount: Number(netPayUSD) || 0,
+      currency: 'USD',
+      date: todayDate,
+      paymentMethod: 'Cash / ABA',
+      recipient: staffRecord.name,
+      note: `ប្រាក់ខែគោល $${Number(staffRecord.baseSalary || 0).toFixed(2)} + Comm $${Number(staffRecord.commission || 0).toFixed(2)}`,
+      created_at: new Date().toISOString()
+    };
+    setExpenses(prev => [newExp, ...(prev || [])]);
+    try {
+      await supabase.from('expenses').insert([{
+        id: uniqueId,
+        store_id: sid,
+        title,
+        category: 'salary',
+        amount: newExp.amount,
+        date: todayDate,
+        payment_method: 'Cash / ABA',
+        recipient: staffRecord.name,
+        note: newExp.note
+      }]);
+    } catch (_) {}
+    logStaffActivity({
+      action_type: 'PAYROLL',
+      title: `បើកប្រាក់ខែជូន ${staffRecord.name}`,
+      details: newExp.note,
+      amount: newExp.amount,
+      target_id: uniqueId
+    });
+    setToastNotification(`💵 បានកត់ត្រាប្រាក់ខែ $${newExp.amount.toFixed(2)} ចូលតារាងចំណាយហាងរួចរាល់!`);
+    setTimeout(() => setToastNotification(null), 3500);
+  };
 
   const [customerSearch, setCustomerSearch] = useState('');
   const [customerFilterTier, setCustomerFilterTier] = useState('all');
@@ -4158,6 +4379,13 @@ export default function UnifiedAdminDashboard() {
       if (error) throw error;
       // Update លើ UI ភ្លាមៗ
       setRealOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
+      logStaffActivity({
+        action_type: 'ORDER_STATUS',
+        title: `ប្ដូរស្ថានភាព Order #${targetOrder?.order_id || orderId} ➔ ${newStatus}`,
+        details: `${targetOrder?.customer || 'អតិថិជន'} ($${parseFloat(targetOrder?.total || 0).toFixed(2)})`,
+        amount: parseFloat(targetOrder?.total || 0) || 0,
+        target_id: targetOrder?.order_id || orderId
+      });
 
       const statusLabels = {
         'Pending': '🟡 រង់ចាំការបញ្ជាក់',
@@ -4580,6 +4808,13 @@ export default function UnifiedAdminDashboard() {
       }
 
       // ៥. រក្សាទុកក្នុង localStorage (Store Scoped Persistence)
+      logStaffActivity({
+        action_type: 'REFUND',
+        title: `បង្វិលប្រាក់ Refund #${orderDisplayId}`,
+        details: `${refundOrder.customer || 'អតិថិជន'} • ${finalReason}`,
+        amount: finalAmount,
+        target_id: orderDisplayId
+      });
       if (typeof window !== 'undefined') {
         try {
           const existing = JSON.parse(localStorage.getItem(`sabay_refunds_${storeId}`) || '[]');
@@ -7632,6 +7867,14 @@ export default function UnifiedAdminDashboard() {
         const filteredPrev = prev.filter(p => String(p.order_id || p.id).trim() !== String(newOrder.order_id || newOrder.id).trim());
         return [newOrder, ...filteredPrev];
       });
+      logStaffActivity({
+        action_type: 'POS_SALE',
+        title: `លក់ POS #${orderPayload.order_id}`,
+        details: `${resolvedCustomerName} • ${paymentMethod} (${posCart.reduce((s, it) => s + (parseInt(it.qty) || 1), 0)} ឯកតា)`,
+        amount: posTotal,
+        qty: posCart.reduce((s, it) => s + (parseInt(it.qty) || 1), 0),
+        target_id: orderPayload.order_id
+      });
 
       // ២.៥ ⭐️ គ្រប់គ្រងបំណុល (Debt Charge) និងពិន្ទុ Loyalty (Points Accrual & Redemption) ⭐️
       const matchedCust = customers.find(c => 
@@ -8782,6 +9025,13 @@ export default function UnifiedAdminDashboard() {
         }
 
         setSku(nextSkuVal);
+        logStaffActivity({
+          action_type: 'PRODUCT_SAVE',
+          title: `${editingProductId ? 'កែប្រែទំនិញ' : 'បង្កើតទំនិញថ្មី'}: ${name}`,
+          details: `SKU: ${insertPayload?.sku || sku || 'N/A'} • Stock: ${finalStockQty}`,
+          qty: finalStockQty,
+          target_id: targetProdId
+        });
         if (typeof window !== 'undefined') {
           localStorage.setItem(`sabay_last_saved_sku_${sid}`, nextSkuVal);
           localStorage.setItem(`sabay_current_sku_${sid}`, nextSkuVal);
@@ -10202,22 +10452,29 @@ export default function UnifiedAdminDashboard() {
 
               <div className="space-y-4">
                 {/* Cost Price */}
-                <div>
-                  <label className="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">
-                    តម្លៃដើមទុន / ថ្លៃទិញចូល ($)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-3 text-slate-400 font-bold">$</span>
-                    <input 
-                      type="number" 
-                      step="0.01" 
-                      value={costPrice} 
-                      onChange={(e) => setCostPrice(e.target.value)} 
-                      placeholder="0.00" 
-                      className="w-full border-2 border-slate-200 focus:border-blue-500 pl-8 pr-3.5 py-3 rounded-2xl text-sm font-black text-slate-800 bg-slate-50 focus:bg-white outline-none transition" 
-                    />
+                {hasStaffPermission('canViewCost') ? (
+                  <div>
+                    <label className="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">
+                      តម្លៃដើមទុន / ថ្លៃទិញចូល ($)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-3 text-slate-400 font-bold">$</span>
+                      <input 
+                        type="number" 
+                        step="0.01" 
+                        value={costPrice} 
+                        onChange={(e) => setCostPrice(e.target.value)} 
+                        placeholder="0.00" 
+                        className="w-full border-2 border-slate-200 focus:border-blue-500 pl-8 pr-3.5 py-3 rounded-2xl text-sm font-black text-slate-800 bg-slate-50 focus:bg-white outline-none transition" 
+                      />
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="p-3 rounded-2xl bg-slate-100 border border-slate-200 text-xs font-bold text-slate-500 flex items-center gap-2">
+                    <span>🔒</span>
+                    <span>តម្លៃដើមទុនត្រូវបានលាក់ (គ្មានសិទ្ធិមើលថ្លៃដើម)</span>
+                  </div>
+                )}
 
                 {/* Selling Price */}
                 <div>
@@ -19992,6 +20249,13 @@ export default function UnifiedAdminDashboard() {
         };
 
         setExpenses(prev => [newRecord, ...prev]);
+        logStaffActivity({
+          action_type: 'EXPENSE_LOG',
+          title: `កត់ចំណាយ: ${trimmedTitle}`,
+          details: `${finalPaymentMethod}${finalRecipient ? ` • ${finalRecipient}` : ''}`,
+          amount: numAmount,
+          target_id: uniqueId
+        });
 
         setToastNotification(`✅ បានកត់ត្រាចំណាយថ្មី $${numAmount.toFixed(2)} ជោគជ័យ!`);
         setTimeout(() => setToastNotification(null), 3500);
@@ -25904,6 +26168,71 @@ export default function UnifiedAdminDashboard() {
           </div>
         </div>
 
+        {/* ⭐️ FULL-OPTION STAFF MODULE SUB-TABS (Single Row) ⭐️ */}
+        <div className="bg-white p-2 rounded-2xl border border-gray-200/80 shadow-xs overflow-x-auto scrollbar-none">
+          <div className="flex items-center gap-1.5 min-w-max">
+            {[
+              { id: 'accounts', label: 'គណនី & សិទ្ធិ', icon: '👥', count: staffList.length },
+              { id: 'analytics', label: 'វិភាគទិន្នន័យ & ស្នាដៃ', icon: '📊', badge: 'KPI' },
+              { id: 'shifts', label: 'វេន Shift & ថតលុយ', icon: '⏱️', count: (staffShifts || []).filter(s => s.status === 'OPEN').length || null },
+              { id: 'audit', label: 'ប្រវត្តិការងារ (Audit Log)', icon: '📋', count: (staffActivityLogs || []).length || null },
+              { id: 'payroll', label: 'ប្រាក់ខែ & Commission', icon: '💵' }
+            ].map(tab => {
+              const isAct = staffSubTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStaffSubTab(tab.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black transition whitespace-nowrap cursor-pointer flex items-center gap-2 shrink-0 ${
+                    isAct
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  <span>{tab.icon}</span>
+                  <span>{tab.label}</span>
+                  {tab.count != null && tab.count > 0 && (
+                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
+                      isAct ? 'bg-amber-400 text-slate-950' : 'bg-slate-200 text-slate-700'
+                    }`}>
+                      {tab.count}
+                    </span>
+                  )}
+                  {tab.badge && (
+                    <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
+                      isAct ? 'bg-emerald-400 text-slate-950' : 'bg-blue-100 text-blue-700'
+                    }`}>
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {staffSubTab !== 'accounts' ? (
+          <StaffAnalyticsTrackerView
+            activeSubTab={staffSubTab}
+            activeStore={activeStore}
+            currentStaff={currentStaff}
+            staffList={staffList}
+            orders={currentStoreOrders}
+            products={currentStoreProducts}
+            stockMovements={stockMovements}
+            expenses={currentStoreExpenses}
+            staffActivityLogs={staffActivityLogs}
+            staffShifts={staffShifts}
+            hasCostPermission={hasStaffPermission('canViewCost')}
+            onStartShift={handleStartStaffShift}
+            onCloseShift={handleCloseStaffShift}
+            onRecordPayrollExpense={handleRecordPayrollExpense}
+            onUpdateStaffPayroll={handleUpdateStaffPayroll}
+          />
+        ) : (
+          <>
+
         {/* ⭐️ STORE PLAN & STAFF LIMIT BANNER ⭐️ */}
         <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-4 sm:p-5 rounded-3xl border border-indigo-500/30 text-white flex flex-col sm:flex-row items-center justify-between gap-4 shadow-lg">
           <div className="flex items-center gap-3.5">
@@ -25967,7 +26296,7 @@ export default function UnifiedAdminDashboard() {
               </p>
             </div>
             <div className="pt-2 border-t border-amber-200/60 text-[10px] font-bold text-amber-800 flex items-center gap-1">
-              <span>✅</span> សិទ្ធិគ្រប់គ្រង ១៥/១៥ ពេញលេញ
+              <span>✅</span> សិទ្ធិគ្រប់គ្រង ១៦/១៦ ពេញលេញ
             </div>
           </div>
 
@@ -26171,6 +26500,8 @@ export default function UnifiedAdminDashboard() {
           </div>
 
         </div>
+          </>
+        )}
 
         {/* ⭐️ ADD / EDIT STAFF MODAL (WITH GRANULAR PERMISSIONS) ⭐️ */}
         {staffModalOpen && (
@@ -27354,6 +27685,13 @@ export default function UnifiedAdminDashboard() {
           }]);
         } catch (logErr) {}
 
+        logStaffActivity({
+          action_type: 'STOCK_UPDATE',
+          title: `កែស្តុករហ័ស "${product.name}" (${currentQty} ➔ ${newQty})`,
+          details: delta > 0 ? 'បន្ថែមចំនួន (+)' : 'ដកចំនួន (-)',
+          qty: delta,
+          target_id: product.id
+        });
         setToastNotification(`✅ បានកែប្រែស្តុក "${product.name}": ${currentQty} ➔ ${newQty}`);
         setTimeout(() => setToastNotification(null), 2500);
       } catch (err) {
@@ -27552,11 +27890,15 @@ export default function UnifiedAdminDashboard() {
             <div className="mt-1.5 sm:mt-3">
               <div className="flex items-baseline gap-1">
                 <span className="text-xl sm:text-3xl font-black text-amber-700">
-                  ${totalCostValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {hasStaffPermission('canViewCost')
+                    ? `$${totalCostValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                    : '🔒 លាក់'}
                 </span>
               </div>
-              <p className="text-[10px] sm:text-[11px] text-amber-800/90 font-bold mt-0.5 truncate" title={`គណនាពី៖ ចំនួនទំនិញ (${totalUnits} ឯកតា) × ថ្លៃដើមទិញចូល`}>
-                🧮 {totalUnits} ឯកតា × ថ្លៃដើម (~ ៛{Math.round(totalCostValue * 4100).toLocaleString()})
+              <p className="text-[10px] sm:text-[11px] text-amber-800/90 font-bold mt-0.5 truncate" title={hasStaffPermission('canViewCost') ? `គណនាពី៖ ចំនួនទំនិញ (${totalUnits} ឯកតា) × ថ្លៃដើមទិញចូល` : 'គ្មានសិទ្ធិមើលថ្លៃដើម'}>
+                {hasStaffPermission('canViewCost')
+                  ? `🧮 ${totalUnits} ឯកតា × ថ្លៃដើម (~ ៛${Math.round(totalCostValue * 4100).toLocaleString()})`
+                  : '🔒 លាក់ថ្លៃដើម (Restricted)'}
               </p>
               <div className="text-[9px] sm:text-[10px] font-bold text-amber-700/80 mt-2 pt-1.5 border-t border-amber-100 flex items-center justify-between">
                 <span>⚡ ទុនស្តុកសរុប</span>
@@ -27604,7 +27946,9 @@ export default function UnifiedAdminDashboard() {
                 </span>
               </div>
               <p className="text-[10px] sm:text-[11px] text-emerald-800/90 font-bold mt-0.5 truncate" title={`គណនាពី៖ ចំនួនទំនិញ (${totalUnits} ឯកតា) × តម្លៃលក់រាយ`}>
-                🧮 {totalUnits} ឯកតា × តម្លៃរាយ (ចំណេញ: +${(totalRetailValue - totalCostValue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
+                {hasStaffPermission('canViewCost')
+                  ? `🧮 ${totalUnits} ឯកតា × តម្លៃរាយ (ចំណេញ: +$${(totalRetailValue - totalCostValue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`
+                  : `🧮 ${totalUnits} ឯកតា × តម្លៃលក់រាយ`}
               </p>
               <div className="text-[9px] sm:text-[10px] font-bold text-emerald-700/80 mt-2 pt-1.5 border-t border-emerald-100 flex items-center justify-between">
                 <span>📈 តម្លៃលក់រាយសរុប</span>
@@ -28144,7 +28488,7 @@ export default function UnifiedAdminDashboard() {
                                   </div>
                                 ) : null}
 
-                                {Number(product.cost_price) > 0 ? (
+                                {hasStaffPermission('canViewCost') && Number(product.cost_price) > 0 ? (
                                   <div className="text-[10px] text-gray-400 font-medium mt-0.5">
                                     ដើម: ${parseFloat(product.cost_price).toFixed(2)}
                                   </div>
@@ -28359,9 +28703,11 @@ export default function UnifiedAdminDashboard() {
                               ) : null}
                             </div>
 
-                            <div className="text-[10px] text-gray-500 font-bold">
-                              ថ្លៃដើម: <span className="text-gray-700 font-black">${parseFloat(product.cost_price || 0).toFixed(2)}</span>
-                            </div>
+                            {hasStaffPermission('canViewCost') && (
+                              <div className="text-[10px] text-gray-500 font-bold">
+                                ថ្លៃដើម: <span className="text-gray-700 font-black">${parseFloat(product.cost_price || 0).toFixed(2)}</span>
+                              </div>
+                            )}
                           </div>
 
                           {/* Size Stock Breakdown Pills (Mobile) */}
@@ -29056,12 +29402,18 @@ export default function UnifiedAdminDashboard() {
                               </span>
                             </td>
                             <td className="px-5 py-4 text-right">
-                              <span className="block font-black text-emerald-700 text-xs">
-                                ${totalCost.toFixed(2)}
-                              </span>
-                              <span className="text-[10px] text-gray-400 block">
-                                (@${unitCost.toFixed(2)})
-                              </span>
+                              {hasStaffPermission('canViewCost') ? (
+                                <>
+                                  <span className="block font-black text-emerald-700 text-xs">
+                                    ${totalCost.toFixed(2)}
+                                  </span>
+                                  <span className="text-[10px] text-gray-400 block">
+                                    (@${unitCost.toFixed(2)})
+                                  </span>
+                                </>
+                              ) : (
+                                <span className="text-[11px] font-bold text-gray-400">🔒 លាក់</span>
+                              )}
                             </td>
                             <td className="px-5 py-4 text-gray-600">
                               <span className="inline-block bg-gray-100 text-gray-700 text-[11px] font-bold px-2 py-0.5 rounded-lg">
@@ -29115,9 +29467,15 @@ export default function UnifiedAdminDashboard() {
 
                         <div className="flex items-center justify-between text-[11px] pt-1.5 border-t border-gray-50">
                           <div className="text-gray-500 font-bold">
-                            ដើម: <span className="font-mono text-gray-700">${unitCost.toFixed(2)}</span>
-                            <span className="mx-1 text-gray-300">|</span>
-                            សរុប: <span className="font-mono font-black text-emerald-600">${totalCost.toFixed(2)}</span>
+                            {hasStaffPermission('canViewCost') ? (
+                              <>
+                                ដើម: <span className="font-mono text-gray-700">${unitCost.toFixed(2)}</span>
+                                <span className="mx-1 text-gray-300">|</span>
+                                សរុប: <span className="font-mono font-black text-emerald-600">${totalCost.toFixed(2)}</span>
+                              </>
+                            ) : (
+                              <span>🔒 ថ្លៃដើម: លាក់</span>
+                            )}
                           </div>
                           <span className="text-[10px] text-gray-400 font-mono">
                             {new Date(log.created_at).toLocaleDateString('en-GB')} {new Date(log.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -29444,23 +29802,29 @@ export default function UnifiedAdminDashboard() {
 
                 {/* 2. Prices Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
-                      ដើមទុន ($ Cost)
-                    </label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-2.5 text-gray-400 font-bold text-xs">$</span>
-                      <input 
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={quickEditCostPrice}
-                        onChange={(e) => setQuickEditCostPrice(e.target.value)}
-                        placeholder="0.00"
-                        className="w-full pl-7 pr-3 py-2 border border-gray-200 focus:border-blue-500 rounded-xl text-xs font-black text-gray-800 outline-none"
-                      />
+                  {hasStaffPermission('canViewCost') ? (
+                    <div>
+                      <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
+                        ដើមទុន ($ Cost)
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-2.5 text-gray-400 font-bold text-xs">$</span>
+                        <input 
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={quickEditCostPrice}
+                          onChange={(e) => setQuickEditCostPrice(e.target.value)}
+                          placeholder="0.00"
+                          className="w-full pl-7 pr-3 py-2 border border-gray-200 focus:border-blue-500 rounded-xl text-xs font-black text-gray-800 outline-none"
+                        />
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="flex items-center justify-center bg-gray-50 border border-gray-200 rounded-xl p-2 text-[11px] font-bold text-gray-400">
+                      🔒 ដើមទុន: លាក់
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-[11px] font-black text-gray-700 uppercase mb-1">
@@ -29899,7 +30263,7 @@ export default function UnifiedAdminDashboard() {
                     </div>
 
                     {/* Unit Cost Valuation for Stock In */}
-                    {stockActionType === 'IN' && costPrice > 0 && qtyNum > 0 && (
+                    {hasStaffPermission('canViewCost') && stockActionType === 'IN' && costPrice > 0 && qtyNum > 0 && (
                       <div className="mt-2.5 pt-2 border-t border-emerald-200/70 flex items-center justify-between text-xs font-bold text-emerald-900">
                         <span>💵 ដើមទុននាំចូលសរុបលើកនេះ ({qtyNum} x ${costPrice.toFixed(2)}):</span>
                         <span className="font-black font-mono text-sm bg-white px-2 py-0.5 rounded-md border border-emerald-300">
@@ -30200,7 +30564,7 @@ export default function UnifiedAdminDashboard() {
                                 {row.category}
                               </span>
                             </td>
-                            <td className="p-3 text-right text-gray-500 font-mono">${row.cost_price.toFixed(2)}</td>
+                            <td className="p-3 text-right text-gray-500 font-mono">{hasStaffPermission('canViewCost') ? `$${row.cost_price.toFixed(2)}` : '🔒'}</td>
                             <td className="p-3 text-right font-black text-emerald-600 font-mono">${row.price.toFixed(2)}</td>
                             <td className="p-3 text-center">
                               <span className={`px-2 py-0.5 rounded-lg font-black text-[11px] ${row.stock_qty <= 5 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
@@ -41235,7 +41599,7 @@ export default function UnifiedAdminDashboard() {
                 title: 'ហិរញ្ញវត្ថុ & អតិថិជន',
                 icon: '📈',
                 tabs: [
-                  { id: 'finance', name: 'ហិរញ្ញវត្ថុ IFRS & ចំណេញខាត', icon: '🏛️', perm: 'expenses', tag: 'ស្តង់ដារពិភពលោក', iconColor: 'text-emerald-400' },
+                  { id: 'finance', name: 'ហិរញ្ញវត្ថុ IFRS & ចំណេញខាត', icon: '🏛️', perm: 'analytics', tag: 'ស្តង់ដារពិភពលោក', iconColor: 'text-emerald-400' },
                   { id: 'analytics', name: 'វិភាគទិន្នន័យ (P&L)', icon: '📊', perm: 'analytics', iconColor: 'text-emerald-400' },
                   { id: 'expenses', name: 'កត់ត្រាចំណាយ (Expenses)', icon: '💸', perm: 'expenses', iconColor: 'text-rose-400' },
                   { id: 'customers', name: 'អតិថិជន (CRM)', icon: '👥', perm: 'customers', iconColor: 'text-teal-400' },
@@ -43034,7 +43398,7 @@ export default function UnifiedAdminDashboard() {
                             {staff.name}
                           </span>
                           <span className="text-[10px] text-gray-500 font-bold block truncate">
-                            {staff.role === 'ADMIN' ? 'Super Admin' : staff.role === 'CASHIER' ? 'Cashier' : 'Stock'}
+                            {staff.role === 'ADMIN' ? 'Super Admin' : staff.role === 'CASHIER' ? 'Cashier' : staff.role === 'STOCK' ? 'Stock Keeper' : staff.role === 'MANAGER' ? 'Manager' : (staff.roleLabel || 'Custom')}
                           </span>
                           {isCurrent && (
                             <span className="inline-block mt-1 text-[9px] font-black bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-md">
@@ -43051,10 +43415,11 @@ export default function UnifiedAdminDashboard() {
               {/* PIN Input Section */}
               {(() => {
                 const targetStaff = selectedStaffToLogin || currentStaff || staffList[0];
+                const expectedPinLen = Math.min(6, Math.max(4, String(targetStaff?.pin || '1234').trim().length));
                 const handleVerifyPin = (pinToTest) => {
                   const checkPin = pinToTest || enteredPin;
                   if (!targetStaff) return;
-                  if (checkPin === targetStaff.pin) {
+                  if (checkPin === String(targetStaff.pin || '').trim()) {
                     setCurrentStaff(targetStaff);
                     setSwitchStaffModalOpen(false);
                     setSelectedStaffToLogin(null);
@@ -43071,11 +43436,11 @@ export default function UnifiedAdminDashboard() {
                 };
 
                 const handleKeyClick = (val) => {
-                  if (enteredPin.length >= 4) return;
+                  if (enteredPin.length >= expectedPinLen) return;
                   const nextPin = enteredPin + val;
                   setEnteredPin(nextPin);
                   setPinError('');
-                  if (nextPin.length === 4) {
+                  if (nextPin.length === expectedPinLen) {
                     handleVerifyPin(nextPin);
                   }
                 };
@@ -43089,13 +43454,13 @@ export default function UnifiedAdminDashboard() {
                   <div className="bg-gray-50 p-4 sm:p-5 rounded-2xl border border-gray-200 text-center space-y-4">
                     <div className="flex items-center justify-center gap-2">
                       <span className="text-xs sm:text-sm font-bold text-gray-700">
-                        វាយបញ្ចូលកូដ PIN (៤ ខ្ទង់) របស់ <b className="text-gray-900">{targetStaff?.name}</b>:
+                        វាយបញ្ចូលកូដ PIN ({expectedPinLen} ខ្ទង់) របស់ <b className="text-gray-900">{targetStaff?.name}</b>:
                       </span>
                     </div>
 
                     {/* PIN Dots */}
                     <div className="flex items-center justify-center gap-3 py-1">
-                      {[0, 1, 2, 3].map(idx => (
+                      {Array.from({ length: expectedPinLen }, (_, idx) => (
                         <div
                           key={idx}
                           className={`w-4 h-4 rounded-full border-2 transition-all ${
