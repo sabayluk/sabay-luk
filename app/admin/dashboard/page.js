@@ -2530,17 +2530,21 @@ export default function UnifiedAdminDashboard() {
       upload: 'upload',
       categories: 'storefront',
       cover: 'storefront',
+      coupons: 'storefront',
       finance: 'analytics',
       analytics: 'analytics',
       expenses: 'expenses',
       customers: 'customers',
+      debt_management: 'customers',
+      loyalty_system: 'customers',
       feedbacks: 'feedbacks',
       barcode: 'barcode',
       settings: 'settings',
       invoice: 'invoice',
       staff: 'staff',
       upgrade_plan: 'staff',
-      api: 'api'
+      api: 'api',
+      stores: 'stores'
     };
 
     const requiredPerm = tabPermMap[activeTab];
@@ -20602,14 +20606,16 @@ export default function UnifiedAdminDashboard() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab('analytics')}
-              className="bg-gray-100 hover:bg-gray-200 active:scale-95 text-gray-700 font-bold text-xs px-4 py-2.5 rounded-2xl border border-gray-200 transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
-            >
-              <span>📊</span>
-              <span>វិភាគទិន្នន័យ (Analytics)</span>
-            </button>
+            {hasStaffPermission('analytics') && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('analytics')}
+                className="bg-gray-100 hover:bg-gray-200 active:scale-95 text-gray-700 font-bold text-xs px-4 py-2.5 rounded-2xl border border-gray-200 transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+              >
+                <span>📊</span>
+                <span>វិភាគទិន្នន័យ (Analytics)</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleExportExcel}
@@ -20720,17 +20726,21 @@ export default function UnifiedAdminDashboard() {
               </div>
               <div className="mt-3">
                 <div className="text-2xl font-black text-rose-600 font-mono tracking-tight">
-                  ${periodCOGS.toFixed(2)}
+                  {hasStaffPermission('canViewCost') ? `$${periodCOGS.toFixed(2)}` : '🔒 លាក់'}
                 </div>
                 <div className="text-[10px] font-bold text-gray-400 mt-0.5 font-mono">
-                  {(periodCOGS * exchangeRate).toLocaleString()} ៛
+                  {hasStaffPermission('canViewCost') ? `${(periodCOGS * exchangeRate).toLocaleString()} ៛` : 'គ្មានសិទ្ធិមើលថ្លៃដើម'}
                 </div>
               </div>
             </div>
             <div className="flex items-end justify-between mt-4 pt-3 border-t border-gray-100">
               <div>
                 <span className="inline-flex items-center gap-1 text-[11px] font-black text-rose-700 bg-rose-50 border border-rose-100 px-2 py-0.5 rounded-md font-mono">
-                  <span>{periodRevenue > 0 ? ((periodCOGS / periodRevenue) * 100).toFixed(1) : 0}%</span> <span>នៃចំណូល</span>
+                  {hasStaffPermission('canViewCost') ? (
+                    <><span>{periodRevenue > 0 ? ((periodCOGS / periodRevenue) * 100).toFixed(1) : 0}%</span> <span>នៃចំណូល</span></>
+                  ) : (
+                    <span>🔒 Restricted</span>
+                  )}
                 </span>
                 <span className="block text-[9.5px] text-gray-400 font-medium mt-0.5">ធៀបនឹងមុន</span>
               </div>
@@ -20798,21 +20808,25 @@ export default function UnifiedAdminDashboard() {
               </div>
               <div className="mt-3">
                 <div className={`text-2xl font-black tracking-tight font-mono ${
-                  isProfitable ? 'text-emerald-600' : 'text-rose-600'
+                  !hasStaffPermission('canViewCost') ? 'text-slate-500' : (isProfitable ? 'text-emerald-600' : 'text-rose-600')
                 }`}>
-                  {isProfitable ? `+$${periodNetProfit.toFixed(2)}` : `-$${Math.abs(periodNetProfit).toFixed(2)}`}
+                  {hasStaffPermission('canViewCost')
+                    ? (isProfitable ? `+$${periodNetProfit.toFixed(2)}` : `-$${Math.abs(periodNetProfit).toFixed(2)}`)
+                    : '🔒 លាក់'}
                 </div>
                 <div className="text-[10px] font-bold text-gray-400 mt-0.5 font-mono">
-                  {(periodNetProfit * exchangeRate).toLocaleString()} ៛
+                  {hasStaffPermission('canViewCost') ? `${(periodNetProfit * exchangeRate).toLocaleString()} ៛` : 'គ្មានសិទ្ធិមើលប្រាក់ចំណេញ'}
                 </div>
               </div>
             </div>
             <div className="flex items-end justify-between mt-4 pt-3 border-t border-gray-100">
               <div>
                 <span className={`inline-flex items-center gap-1 text-[11px] font-black px-2 py-0.5 rounded-md font-mono ${
-                  isProfitable ? 'text-emerald-700 bg-emerald-50 border border-emerald-100' : 'text-rose-700 bg-rose-50 border border-rose-100'
+                  !hasStaffPermission('canViewCost')
+                    ? 'text-slate-600 bg-slate-100 border border-slate-200'
+                    : (isProfitable ? 'text-emerald-700 bg-emerald-50 border border-emerald-100' : 'text-rose-700 bg-rose-50 border border-rose-100')
                 }`}>
-                  <span>{netMarginPercent.toFixed(1)}% Margin</span>
+                  <span>{hasStaffPermission('canViewCost') ? `${netMarginPercent.toFixed(1)}% Margin` : '🔒 Restricted'}</span>
                 </span>
                 <span className="block text-[9.5px] text-gray-400 font-medium mt-0.5">
                   {isProfitable ? 'ចំណេញសុទ្ធពិត' : 'ខាតបង់ប្រតិបត្តិការ'}
@@ -42287,8 +42301,8 @@ export default function UnifiedAdminDashboard() {
 
 
 
-        {activeTab === 'pos' && PosView()}
-        {activeTab === 'finance' && (
+        {activeTab === 'pos' && hasStaffPermission('pos') && PosView()}
+        {activeTab === 'finance' && hasStaffPermission('analytics') && (
           <WorldStandardFinanceView
             realOrders={currentStoreOrders}
             products={currentStoreProducts}
@@ -42307,23 +42321,23 @@ export default function UnifiedAdminDashboard() {
             onNavigateTab={(tabId) => setActiveTab(tabId)}
           />
         )}
-        {activeTab === 'analytics' && AnalyticsView()}
-        {activeTab === 'inventory' && InventoryView()}
-        {activeTab === 'upload' && UploadView()}
-        {activeTab === 'categories' && CategoryView()}
-        {activeTab === 'cover' && CoverManagementView()}
-        {activeTab === 'orders' && OrdersView()}
-        {activeTab === 'expenses' && ExpensesView()}
-        {activeTab === 'customers' && CustomersView('all')}
-        {activeTab === 'debt_management' && CustomersView('debt')}
-        {activeTab === 'loyalty_system' && CustomersView('loyalty')}
-        {activeTab === 'feedbacks' && FeedbacksView()}
-            {activeTab === 'coupons' && CouponsManagementView()}
-        {activeTab === 'api' && ApiView()}
-        {activeTab === 'settings' && StoreSettingsView()}
-        {activeTab === 'invoice' && InvoiceSettingsView()}
-        {activeTab === 'staff' && StaffManagementView()}
-        {activeTab === 'upgrade_plan' && UpgradePlanFullView()}
+        {activeTab === 'analytics' && hasStaffPermission('analytics') && AnalyticsView()}
+        {activeTab === 'inventory' && hasStaffPermission('inventory') && InventoryView()}
+        {activeTab === 'upload' && hasStaffPermission('upload') && UploadView()}
+        {activeTab === 'categories' && hasStaffPermission('storefront') && CategoryView()}
+        {activeTab === 'cover' && hasStaffPermission('storefront') && CoverManagementView()}
+        {activeTab === 'orders' && hasStaffPermission('orders') && OrdersView()}
+        {activeTab === 'expenses' && hasStaffPermission('expenses') && ExpensesView()}
+        {activeTab === 'customers' && hasStaffPermission('customers') && CustomersView('all')}
+        {activeTab === 'debt_management' && hasStaffPermission('customers') && CustomersView('debt')}
+        {activeTab === 'loyalty_system' && hasStaffPermission('customers') && CustomersView('loyalty')}
+        {activeTab === 'feedbacks' && hasStaffPermission('feedbacks') && FeedbacksView()}
+        {activeTab === 'coupons' && hasStaffPermission('storefront') && CouponsManagementView()}
+        {activeTab === 'api' && hasStaffPermission('api') && ApiView()}
+        {activeTab === 'settings' && hasStaffPermission('settings') && StoreSettingsView()}
+        {activeTab === 'invoice' && hasStaffPermission('invoice') && InvoiceSettingsView()}
+        {activeTab === 'staff' && hasStaffPermission('staff') && StaffManagementView()}
+        {activeTab === 'upgrade_plan' && hasStaffPermission('staff') && UpgradePlanFullView()}
         {activeTab === 'stores' && canManageStores && MasterStoresManagementView()}
       </main>
 
@@ -46850,62 +46864,70 @@ export default function UnifiedAdminDashboard() {
       {/* ⭐️ WORLD-CLASS MOBILE APP BOTTOM DOCK (NAVIGATION BAR) ⭐️ */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 backdrop-blur-lg border-t border-slate-800/90 shadow-[0_-4px_25px_rgba(0,0,0,0.5)] px-2 py-1 flex items-center justify-around select-none pb-safe">
         {/* 1. POS */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('pos')}
-          className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-1 transition active:scale-95 cursor-pointer ${
-            activeTab === 'pos' ? 'text-orange-400 font-black' : 'text-slate-400 font-bold'
-          }`}
-        >
-          <span className="text-lg leading-none">🛒</span>
-          <span className="text-[10px] leading-tight">លក់ (POS)</span>
-          {posCart.length > 0 && (
-            <span className="absolute -top-1 right-2 w-4 h-4 rounded-full bg-orange-500 text-white text-[9px] font-black flex items-center justify-center animate-pulse shadow-sm">
-              {posCart.reduce((s, it) => s + (it.quantity || 1), 0)}
-            </span>
-          )}
-        </button>
+        {hasStaffPermission('pos') && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('pos')}
+            className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-1 transition active:scale-95 cursor-pointer ${
+              activeTab === 'pos' ? 'text-orange-400 font-black' : 'text-slate-400 font-bold'
+            }`}
+          >
+            <span className="text-lg leading-none">🛒</span>
+            <span className="text-[10px] leading-tight">លក់ (POS)</span>
+            {posCart.length > 0 && (
+              <span className="absolute -top-1 right-2 w-4 h-4 rounded-full bg-orange-500 text-white text-[9px] font-black flex items-center justify-center animate-pulse shadow-sm">
+                {posCart.reduce((s, it) => s + (it.quantity || 1), 0)}
+              </span>
+            )}
+          </button>
+        )}
 
         {/* 2. Stock / Inventory */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('inventory')}
-          className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-1 transition active:scale-95 cursor-pointer ${
-            activeTab === 'inventory' ? 'text-orange-400 font-black' : 'text-slate-400 font-bold'
-          }`}
-        >
-          <span className="text-lg leading-none">📦</span>
-          <span className="text-[10px] leading-tight">ស្តុក</span>
-        </button>
+        {hasStaffPermission('inventory') && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('inventory')}
+            className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-1 transition active:scale-95 cursor-pointer ${
+              activeTab === 'inventory' ? 'text-orange-400 font-black' : 'text-slate-400 font-bold'
+            }`}
+          >
+            <span className="text-lg leading-none">📦</span>
+            <span className="text-[10px] leading-tight">ស្តុក</span>
+          </button>
+        )}
 
         {/* 3. Orders */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('orders')}
-          className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-1 transition active:scale-95 cursor-pointer ${
-            activeTab === 'orders' ? 'text-orange-400 font-black' : 'text-slate-400 font-bold'
-          }`}
-        >
-          <span className="text-lg leading-none">📋</span>
-          <span className="text-[10px] leading-tight">កុម្ម៉ង់</span>
-          {totalPendingActionCount > 0 && (
-            <span className="absolute -top-1 right-2 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center animate-ping">
-              {totalPendingActionCount}
-            </span>
-          )}
-        </button>
+        {hasStaffPermission('orders') && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('orders')}
+            className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-1 transition active:scale-95 cursor-pointer ${
+              activeTab === 'orders' ? 'text-orange-400 font-black' : 'text-slate-400 font-bold'
+            }`}
+          >
+            <span className="text-lg leading-none">📋</span>
+            <span className="text-[10px] leading-tight">កុម្ម៉ង់</span>
+            {totalPendingActionCount > 0 && (
+              <span className="absolute -top-1 right-2 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center animate-ping">
+                {totalPendingActionCount}
+              </span>
+            )}
+          </button>
+        )}
 
         {/* 4. Reports / Analytics */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('analytics')}
-          className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-1 transition active:scale-95 cursor-pointer ${
-            activeTab === 'analytics' || activeTab === 'finance' ? 'text-orange-400 font-black' : 'text-slate-400 font-bold'
-          }`}
-        >
-          <span className="text-lg leading-none">📊</span>
-          <span className="text-[10px] leading-tight">របាយការណ៍</span>
-        </button>
+        {hasStaffPermission('analytics') && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('analytics')}
+            className={`relative flex flex-col items-center justify-center gap-0.5 min-w-[56px] py-1 transition active:scale-95 cursor-pointer ${
+              activeTab === 'analytics' || activeTab === 'finance' ? 'text-orange-400 font-black' : 'text-slate-400 font-bold'
+            }`}
+          >
+            <span className="text-lg leading-none">📊</span>
+            <span className="text-[10px] leading-tight">របាយការណ៍</span>
+          </button>
+        )}
 
         {/* 5. Full Menu */}
         <button
