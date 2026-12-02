@@ -3,9 +3,36 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: 'Noto Sans Khmer';
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('/fonts/NotoSansKhmer-khmer.woff2') format('woff2');
+  unicode-range: U+1780-17FF, U+19E0-19FF, U+200C-200D, U+25CC;
+}
+
+@font-face {
+  font-family: 'Noto Sans Khmer';
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('/fonts/NotoSansKhmer-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('/fonts/Inter-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212, U+FEFF, U+FFFD;
+}
+
 @theme inline {
-  --font-sans: var(--font-inter), var(--font-noto-khmer), "Noto Sans Khmer", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-code), var(--font-noto-khmer), ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "Inter", "Noto Sans Khmer", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "Noto Sans Khmer", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 :root {
@@ -14,7 +41,7 @@
 
 html,
 body {
-  font-family: var(--font-inter), var(--font-noto-khmer), "Noto Sans Khmer", ui-sans-serif, system-ui, sans-serif;
+  font-family: "Inter", "Noto Sans Khmer", ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }

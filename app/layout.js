@@ -1,28 +1,6 @@
 import './globals.css';
-import { Noto_Sans_Khmer, Inter, JetBrains_Mono } from 'next/font/google';
 import PWAInstaller from './components/PWAInstaller';
 import TelegramWebAppIntegration from './components/TelegramWebAppIntegration';
-
-const notoSansKhmer = Noto_Sans_Khmer({
-  subsets: ['khmer', 'latin'],
-  weight: ['300', '400', '500', '600', '700', '800', '900'],
-  variable: '--font-noto-khmer',
-  display: 'swap',
-});
-
-const inter = Inter({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800', '900'],
-  variable: '--font-inter',
-  display: 'swap',
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '600', '700'],
-  variable: '--font-code',
-  display: 'swap',
-});
 
 export const metadata = {
   title: 'Sabay Luk POS • ប្រព័ន្ធគ្រប់គ្រងការលក់ និងស្តុកទំនិញទំនើប',
@@ -44,7 +22,7 @@ export const viewport = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="km" className={`${notoSansKhmer.variable} ${inter.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
+    <html lang="km" suppressHydrationWarning>
       <head>
         <meta name="theme-color" content="#ff6a00" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
