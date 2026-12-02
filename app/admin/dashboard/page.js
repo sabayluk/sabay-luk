@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { supabase, normalizeEnableTax } from '../../../supabase';
-import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, deleteStoreRecord, STORE_PLANS, checkStorePlanLimit, getStorePlanExpiryInfo, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, approveStoreDirectly, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
+import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, STORE_PLANS, checkStorePlanLimit, getStorePlanExpiryInfo, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, approveStoreDirectly, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
 import { sendStorePlanExpiryTelegramAlert, sendAllExpiringStoresTelegramAlerts, filterExpiringStores } from '../../../lib/planExpiryAlertEngine';
 // ⭐️ Lazy-loaded XLSX for fast initial bundle & zero page freeze ⭐️
 let _cachedXlsx = null;
@@ -1762,9 +1762,11 @@ export default function UnifiedAdminDashboard() {
   const [limitModalTierKey, setLimitModalTierKey] = useState('STARTER');
   const [limitModalCycle, setLimitModalCycle] = useState('monthly');
 
-  // Edit store modal for master owner
+  // Edit & Inspect store modals for master owner ONLY
   const [editStoreModalOpen, setEditStoreModalOpen] = useState(false);
   const [storeFormToEdit, setStoreFormToEdit] = useState(null);
+  const [inspectRegStore, setInspectRegStore] = useState(null);
+  const [showRegPinInInspect, setShowRegPinInInspect] = useState(false);
   const [storeSearchQuery, setStoreSearchQuery] = useState('');
   const [storeFilterPlan, setStoreFilterPlan] = useState('ALL');
   const [storeFilterStatus, setStoreFilterStatus] = useState('ALL');
@@ -1782,12 +1784,16 @@ export default function UnifiedAdminDashboard() {
     return (registeredStores || []).filter(s => s.status === 'SUSPENDED');
   }, [registeredStores]);
 
-  // Sync active store on change
+  // Sync active store on change (Strict tenant isolation: non-master ONLY holds own store!)
   useEffect(() => {
     const handleStoreChange = () => {
       const cur = getActiveStore();
       setActiveStoreState(cur);
-      setRegisteredStores(getLocalStores());
+      if (canManageStoresRef.current) {
+        setRegisteredStores(getLocalStores());
+      } else {
+        setRegisteredStores(cur ? [cur] : []);
+      }
     };
     window.addEventListener('sabay_store_changed', handleStoreChange);
     return () => window.removeEventListener('sabay_store_changed', handleStoreChange);
@@ -2526,6 +2532,29 @@ export default function UnifiedAdminDashboard() {
       currentStaff?.permissions?.stores === true
     ))
   );
+  const canManageStoresRef = useRef(false);
+  canManageStoresRef.current = canManageStores;
+
+  // ⭐️ Strict Multi-Tenant Scope Guard: Non-master stores NEVER hold other stores' registration records or payments ⭐️
+  useEffect(() => {
+    const curId = activeStore?.id || 'store_default_sabayluk';
+    if (canManageStores && curId === 'store_default_sabayluk') {
+      fetchAllStores().then(synced => {
+        if (Array.isArray(synced)) setRegisteredStores(synced);
+      });
+      setAllSubscriptionPayments(getSubscriptionPayments());
+    } else if (curId && curId !== 'store_default_sabayluk') {
+      setNewStoreAlert(null);
+      fetchSingleStoreStrict(curId).then(onlyOwn => {
+        if (Array.isArray(onlyOwn) && onlyOwn.length > 0) {
+          setRegisteredStores(onlyOwn);
+        } else if (activeStore) {
+          setRegisteredStores([activeStore]);
+        }
+      });
+      setAllSubscriptionPayments(getSubscriptionPayments(curId));
+    }
+  }, [canManageStores, activeStore?.id]);
 
   // ⭐️ Helper ពិនិត្យមើលសិទ្ធិរបស់បុគ្គលិកបច្ចុប្បន្ន (hasStaffPermission) ⭐️
   const hasStaffPermission = (permissionKey) => {
@@ -3699,13 +3728,22 @@ export default function UnifiedAdminDashboard() {
     fetchProducts();
     fetchCategories();
 
-    // ⭐️ ធ្វើបច្ចុប្បន្នភាពបញ្ជីហាងពី Supabase ពេលបើក Dashboard ដំបូង ⭐️
-    fetchAllStores().then(synced => {
+    // ⭐️ ធ្វើបច្ចុប្បន្នភាពបញ្ជីហាងពី Supabase ពេលបើក Dashboard ដំបូង (Strict Tenant Isolation!) ⭐️
+    const currentActiveInit = getActiveStore();
+    const isMasterInit = Boolean(canManageStoresRef.current && (!currentActiveInit?.id || currentActiveInit.id === 'store_default_sabayluk'));
+    const storeFetcherPromise = isMasterInit
+      ? fetchAllStores()
+      : fetchSingleStoreStrict(currentActiveInit?.id || currentActiveInit?.slug);
+
+    storeFetcherPromise.then(synced => {
       if (Array.isArray(synced)) {
         setRegisteredStores(synced);
 
         // 🚨 ត្រួតពិនិត្យប្រសិនបើហាងដែលកំពុងបើកត្រូវបានលុបចេញពី Cloud Database
         const currentActive = getActiveStore();
+        if (!isMasterInit && currentActive && currentActive.id !== 'store_default_sabayluk') {
+          setAllSubscriptionPayments(getSubscriptionPayments(currentActive.id));
+        }
         if (currentActive && currentActive.id !== 'store_default_sabayluk') {
           const stillExists = synced.some(s => s.id === currentActive.id || s.slug === currentActive.slug);
           if (!stillExists) {
@@ -4239,6 +4277,8 @@ export default function UnifiedAdminDashboard() {
       storesChannel = supabase
         .channel('admin_stores_realtime')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'stores' }, (payload) => {
+          // 🔒 Strict Admin-Only Guard: ហាមដាច់ខាតកុំឱ្យដំណឹងចុះឈ្មោះហាងថ្មីបែកធ្លាយទៅហាងដទៃ!
+          if (!canManageStoresRef.current) return;
           if (payload?.eventType === 'INSERT') {
             playNewOrderSound();
             fetchAllStores().then(stores => setRegisteredStores(stores));
@@ -4261,6 +4301,8 @@ export default function UnifiedAdminDashboard() {
       subChannel = supabase
         .channel('admin_sub_payments_realtime')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'subscription_payments' }, (payload) => {
+          // 🔒 Strict Admin-Only Guard: ហាមដាច់ខាតកុំឱ្យដំណឹង Slip បង់ប្រាក់បែកធ្លាយទៅហាងដទៃ!
+          if (!canManageStoresRef.current) return;
           playNewOrderSound();
           if (typeof getSubscriptionPayments === 'function') {
             setAllSubscriptionPayments(getSubscriptionPayments());
@@ -4288,12 +4330,15 @@ export default function UnifiedAdminDashboard() {
       if (e && e.key === 'sabay_new_order_alert' && e.newValue) {
         try {
           const parsed = JSON.parse(e.newValue);
+          const curStoreId = getActiveStore()?.id || 'store_default_sabayluk';
+          if (parsed?.store_id && parsed.store_id !== curStoreId && curStoreId !== 'store_default_sabayluk') return;
           playNewOrderSound();
           fetchRealOrders();
           setNewOrderAlert(parsed);
         } catch (err) {}
       }
       if (e && (e.key === 'sabay_new_store_alert' || e.key === 'sabay_subscription_alert') && e.newValue) {
+        if (!canManageStoresRef.current) return;
         try {
           const parsed = JSON.parse(e.newValue);
           playNewOrderSound();
@@ -4318,6 +4363,8 @@ export default function UnifiedAdminDashboard() {
       bc = new BroadcastChannel('sabay_orders_sync');
       bc.onmessage = (event) => {
         if (event.data && event.data.type === 'NEW_ORDER') {
+          const curStoreId = getActiveStore()?.id || 'store_default_sabayluk';
+          if (event.data?.store_id && event.data.store_id !== curStoreId && curStoreId !== 'store_default_sabayluk') return;
           playNewOrderSound();
           fetchRealOrders();
           setNewOrderAlert(event.data);
@@ -4326,6 +4373,7 @@ export default function UnifiedAdminDashboard() {
 
       bcStores = new BroadcastChannel('sabay_stores_sync');
       bcStores.onmessage = (event) => {
+        if (!canManageStoresRef.current) return;
         playNewOrderSound();
         setRegisteredStores(getLocalStores());
         fetchAllStores().then(stores => setRegisteredStores(stores));
@@ -4339,6 +4387,7 @@ export default function UnifiedAdminDashboard() {
 
       bcSubs = new BroadcastChannel('sabay_subscription_sync');
       bcSubs.onmessage = (event) => {
+        if (!canManageStoresRef.current) return;
         playNewOrderSound();
         if (typeof getSubscriptionPayments === 'function') {
           setAllSubscriptionPayments(getSubscriptionPayments());
@@ -23651,6 +23700,21 @@ export default function UnifiedAdminDashboard() {
                             >
                               🔗 /store/{st.slug} ↗
                             </a>
+                            <div className="flex flex-wrap items-center gap-1 mt-1">
+                              {(() => {
+                                const tplMeta = getDefaultDeptAndIconForStore(st)?.template;
+                                return tplMeta ? (
+                                  <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-md border ${tplMeta.badgeColor}`}>
+                                    {tplMeta.shortLabel}
+                                  </span>
+                                ) : null;
+                              })()}
+                              {(st.email_verified || st.settings?.email_verified || st.settings?.registration_record?.email_verified) && (
+                                <span className="text-[9px] font-black px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  ✓ OTP Verified
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </td>
@@ -23989,6 +24053,18 @@ export default function UnifiedAdminDashboard() {
                             </button>
                           );
                         })()}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInspectRegStore(st);
+                            setShowRegPinInInspect(false);
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-black text-[11px] transition shadow-2xs cursor-pointer"
+                          title="ពិនិត្យព័ត៌មានចុះឈ្មោះទាំងអស់របស់ហាងនេះ (Admin Only)"
+                        >
+                          📋 ពិនិត្យចុះឈ្មោះ
+                        </button>
 
                         <button
                           type="button"
@@ -24996,6 +25072,224 @@ export default function UnifiedAdminDashboard() {
             </div>
           </div>
         )}
+
+        {/* ========================================================================= */}
+        {/* 📋 ADMIN-ONLY STORE REGISTRATION DOSSIER MODAL (ពិនិត្យព័ត៌មានចុះឈ្មោះហាងថ្មីទាំងអស់) */}
+        {/* ========================================================================= */}
+        {canManageStores && inspectRegStore && (() => {
+          const st = inspectRegStore;
+          const reg = st.settings?.registration_record || {};
+          const ownerEmail = reg.owner_email || st.owner_email || st.settings?.owner_email || st.email || '—';
+          const ownerUsername = reg.owner_username || st.owner_username || '—';
+          const storePin = st.pin || st.settings?.pin || st.password || st.settings?.owner_password || '—';
+          const bType = reg.business_type || st.business_type || 'retail';
+          const tplMeta = getDefaultDeptAndIconForStore(st)?.template;
+          const billingCycle = reg.billing_cycle || st.billingCycle || st.settings?.billingCycle || 'monthly';
+          const regSlip = reg.slip_url || st.settings?.slip_url || st.settings?.slipUrl || st.slip_url || '';
+          const regRef = reg.payment_tx_ref || st.settings?.payment_tx_ref || '';
+          const regAddress = reg.address || st.address || st.settings?.address || 'រាជធានីភ្នំពេញ';
+          const regPhone = reg.phone || st.phone || st.settings?.phone || '—';
+          const regTg = (reg.telegram || st.telegram || st.settings?.telegram || '').replace(/^@/, '').trim();
+          const regDate = reg.registered_at || st.created_at;
+          const isEmailVerified = Boolean(reg.email_verified ?? st.email_verified ?? st.settings?.email_verified);
+          const planInfo = STORE_PLANS[st.plan || 'FREE'] || STORE_PLANS.FREE;
+
+          return (
+            <div className="fixed inset-0 bg-black/75 z-[110] flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in">
+              <div className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
+                <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-5 text-white flex items-center justify-between gap-3 shrink-0">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-xl shrink-0">
+                      📋
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-base font-black truncate">
+                        ព័ត៌មានចុះឈ្មោះលំអិត៖ {st.name}
+                      </h3>
+                      <p className="text-[11px] text-indigo-300 font-mono truncate">
+                        🔒 ពិនិត្យផ្តាច់មុខដោយ Super Admin • ID: {st.id}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setInspectRegStore(null)}
+                    className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white font-black text-sm flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="p-6 overflow-y-auto space-y-5 text-xs">
+                  <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-3">
+                    <h4 className="font-black text-slate-900 text-xs uppercase tracking-wide flex items-center gap-2">
+                      <span>🏪</span> ១. ព័ត៌មានហាង (Store Details)
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="bg-white p-3 rounded-xl border border-slate-200/80">
+                        <span className="text-[10px] text-slate-400 font-bold block">ឈ្មោះហាង (Store Name)</span>
+                        <span className="font-black text-slate-900 text-sm">{st.name}</span>
+                      </div>
+                      <div className="bg-white p-3 rounded-xl border border-slate-200/80">
+                        <span className="text-[10px] text-slate-400 font-bold block">ប្រភេទអាជីវកម្ម (Business Type)</span>
+                        <span className="font-black text-indigo-700">
+                          {tplMeta ? tplMeta.label : bType} <code className="text-[10px] text-slate-400">({bType})</code>
+                        </span>
+                      </div>
+                      <div className="bg-white p-3 rounded-xl border border-slate-200/80">
+                        <span className="text-[10px] text-slate-400 font-bold block">តំណភ្ជាប់ហាង (Store URL Slug)</span>
+                        <a href={`/store/${st.slug}`} target="_blank" rel="noreferrer" className="font-mono font-black text-orange-600 hover:underline">
+                          /store/{st.slug} ↗
+                        </a>
+                      </div>
+                      <div className="bg-white p-3 rounded-xl border border-slate-200/80">
+                        <span className="text-[10px] text-slate-400 font-bold block">លេខទូរស័ព្ទ & Telegram</span>
+                        <span className="font-mono font-bold text-slate-800 block">📞 {regPhone}</span>
+                        {regTg ? (
+                          <a href={`https://t.me/${regTg}`} target="_blank" rel="noreferrer" className="font-mono font-bold text-sky-600 hover:underline">
+                            ✈️ @{regTg} ↗
+                          </a>
+                        ) : (
+                          <span className="text-slate-400">✈️ គ្មាន Telegram</span>
+                        )}
+                      </div>
+                      <div className="bg-white p-3 rounded-xl border border-slate-200/80 sm:col-span-2">
+                        <span className="text-[10px] text-slate-400 font-bold block">ទីតាំងហាង (Address)</span>
+                        <span className="font-bold text-slate-800">📍 {regAddress}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bg-blue-50/60 rounded-2xl p-4 border border-blue-200 space-y-3">
+                    <h4 className="font-black text-blue-950 text-xs uppercase tracking-wide flex items-center gap-2">
+                      <span>👤</span> ២. គណនីម្ចាស់ហាង & សុវត្ថិភាព (Owner Account — Admin Eyes Only)
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="bg-white p-3 rounded-xl border border-blue-100">
+                        <span className="text-[10px] text-slate-400 font-bold block">ឈ្មោះម្ចាស់ហាង</span>
+                        <span className="font-black text-slate-900">{st.owner_name || '—'}</span>
+                      </div>
+                      <div className="bg-white p-3 rounded-xl border border-blue-100">
+                        <span className="text-[10px] text-slate-400 font-bold block">អាសយដ្ឋាន Gmail & ផ្ទៀងផ្ទាត់ OTP</span>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <span className="font-mono font-black text-blue-700 break-all">{ownerEmail}</span>
+                          {isEmailVerified && (
+                            <span className="text-[9px] bg-emerald-100 text-emerald-700 font-black px-2 py-0.5 rounded-full">✓ OTP Verified</span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="bg-white p-3 rounded-xl border border-blue-100">
+                        <span className="text-[10px] text-slate-400 font-bold block">Username ចូលប្រើ</span>
+                        <span className="font-mono font-black text-slate-800">{ownerUsername}</span>
+                      </div>
+                      <div className="bg-white p-3 rounded-xl border border-blue-100 flex items-center justify-between gap-2">
+                        <div>
+                          <span className="text-[10px] text-slate-400 font-bold block">លេខសម្ងាត់ / PIN ម្ចាស់ហាង</span>
+                          <span className="font-mono font-black text-slate-900">
+                            {showRegPinInInspect ? storePin : '••••••'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowRegPinInInspect(v => !v)}
+                          className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[10px] cursor-pointer"
+                        >
+                          {showRegPinInInspect ? '🙈 លាក់' : '👁️ មើល'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bg-amber-50/70 rounded-2xl p-4 border border-amber-200 space-y-3">
+                    <h4 className="font-black text-amber-950 text-xs uppercase tracking-wide flex items-center gap-2">
+                      <span>💎</span> ៣. កញ្ចប់សេវា, ស្ថានភាព & កាលបរិច្ឆេទចុះឈ្មោះ
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="bg-white p-3 rounded-xl border border-amber-100">
+                        <span className="text-[10px] text-slate-400 font-bold block">គម្រោង & វដ្តបង់ប្រាក់</span>
+                        <span className="font-black text-slate-900 block">{planInfo.name} ({st.plan || 'FREE'})</span>
+                        <span className="text-[10px] font-bold text-amber-700">
+                          {billingCycle === 'yearly' ? '📅 បង់ប្រចាំឆ្នាំ (Yearly)' : '🗓️ បង់ប្រចាំខែ (Monthly)'}
+                        </span>
+                      </div>
+                      <div className="bg-white p-3 rounded-xl border border-amber-100">
+                        <span className="text-[10px] text-slate-400 font-bold block">ស្ថានភាព & ការបង់ប្រាក់</span>
+                        <span className="font-black text-slate-900 block">{st.status || 'ACTIVE'}</span>
+                        <span className="text-[10px] font-mono text-slate-600">{st.payment_status || 'FREE'} {regRef ? `• Ref: ${regRef}` : ''}</span>
+                      </div>
+                      <div className="bg-white p-3 rounded-xl border border-amber-100">
+                        <span className="text-[10px] text-slate-400 font-bold block">កាលបរិច្ឆេទចុះឈ្មោះ</span>
+                        <span className="font-mono font-bold text-slate-800 block">
+                          {regDate ? new Date(regDate).toLocaleString('km-KH') : '—'}
+                        </span>
+                        <span className="text-[10px] text-slate-500">ដែនកំណត់: {st.max_products || 15} មុខទំនិញ</span>
+                      </div>
+                    </div>
+
+                    {regSlip && (
+                      <div className="bg-white p-3 rounded-xl border border-amber-200 space-y-2">
+                        <span className="text-[11px] font-black text-slate-800 block">🧾 បង្កាន់ដៃបង់ប្រាក់ពេលចុះឈ្មោះ (Payment Slip):</span>
+                        <a href={regSlip} target="_blank" rel="noreferrer" className="block max-h-56 overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+                          <img src={regSlip} alt="Payment Slip" className="w-full max-h-56 object-contain mx-auto" />
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="p-4 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const summaryText = `ហាង: ${st.name} (/store/${st.slug})\nប្រភេទ: ${bType}\nម្ចាស់ហាង: ${st.owner_name || '-'}\nGmail: ${ownerEmail}\nទូរស័ព្ទ: ${regPhone}\nTelegram: ${regTg ? '@' + regTg : '-'}\nទីតាំង: ${regAddress}\nគម្រោង: ${st.plan || 'FREE'} (${billingCycle})`;
+                      navigator.clipboard?.writeText(summaryText);
+                      setToastNotification('📋 បានចម្លងព័ត៌មានចុះឈ្មោះរបស់ហាងចូល Clipboard!');
+                      setTimeout(() => setToastNotification(null), 2500);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-black text-xs cursor-pointer"
+                  >
+                    📋 Copy ព័ត៌មាន
+                  </button>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {st.status === 'PENDING_APPROVAL' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInspectRegStore(null);
+                          handleApproveStoreDirectly(st.id);
+                        }}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-sm cursor-pointer"
+                      >
+                        ✔️ អនុម័ត (Approve)
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveStore(st);
+                        setActiveStoreState(st);
+                        setInspectRegStore(null);
+                        setToastNotification(`🔑 បានប្តូរទៅគ្រប់គ្រងហាង "${st.name}"!`);
+                        setTimeout(() => setToastNotification(null), 3000);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-black text-white font-black text-xs cursor-pointer"
+                    >
+                      🔑 ចូលគ្រប់គ្រងហាង
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInspectRegStore(null)}
+                      className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs cursor-pointer"
+                    >
+                      បិទ
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* ========================================================================= */}
         {/* 🔐 MODAL បញ្ជាក់លេខសម្ងាត់ ADMIN ពេលប្តូរកញ្ចប់គម្រោងហាង (PASSWORD CONFIRMATION) 🔐 */}
@@ -41315,10 +41609,10 @@ export default function UnifiedAdminDashboard() {
 
       setIsLoggingIn(true);
 
-      // Sync latest stores from Cloud (Supabase) + LocalStorage
-      let allStores = getLocalStores();
+      // Sync ONLY matching account's store(s) from Cloud (Strict Tenant Isolation — never expose other stores!)
+      let allStores = [];
       try {
-        const syncedStores = await fetchAllStores();
+        const syncedStores = await lookupStoresByLoginIdentifier(input);
         if (Array.isArray(syncedStores) && syncedStores.length > 0) {
           allStores = syncedStores;
           setRegisteredStores(syncedStores);

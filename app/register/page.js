@@ -236,8 +236,12 @@ function RegisterStoreForm() {
       const newStore = await registerNewStore({
         ...finalData,
         email_verified: true,
+        email_verified_at: new Date().toISOString(),
         payment_status: isPaid ? 'PENDING_APPROVAL' : 'FREE',
-        status: isPaid ? 'PENDING_APPROVAL' : 'ACTIVE'
+        status: isPaid ? 'PENDING_APPROVAL' : 'ACTIVE',
+        slip_url: slipUrl || '',
+        paymentTxRef: paymentTxRef || '',
+        plan_amount: amount
       });
 
       // 💳 ករណីកញ្ចប់បង់ប្រាក់ (PAID PLAN): កត់ត្រា Slip និងរង់ចាំ Admin Approve ដាច់ខាត (មិនឱ្យ Login ភ្លាមៗឡើយ)
