@@ -5461,11 +5461,21 @@ export default function UnifiedAdminDashboard() {
       try {
         supabase
           .from('stores')
-          .update({
-            settings: updated,
-            updated_at: new Date().toISOString()
-          })
+          .select('settings')
           .eq('id', storeId)
+          .maybeSingle()
+          .then(({ data: curRow }) => {
+            const preservedFallback = !telegramVaultMeta?.vaultActive && curRow?.settings?.telegramBotToken
+              ? { telegramBotToken: curRow.settings.telegramBotToken }
+              : {};
+            return supabase
+              .from('stores')
+              .update({
+                settings: { ...updated, ...preservedFallback },
+                updated_at: new Date().toISOString()
+              })
+              .eq('id', storeId);
+          })
           .then(({ error }) => {
             if (error) console.warn('Cloud store settings auto-sync error:', error);
           });
@@ -5581,6 +5591,7 @@ export default function UnifiedAdminDashboard() {
     const storeId = activeStore?.id || 'store_default_sabayluk';
     let vaultSavedConfigured = Boolean(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured);
     let vaultAbaConfigured = Boolean(storeSettings.abaKeyConfigured || telegramVaultMeta?.abaKeyConfigured);
+    let savedToVaultFlag = Boolean(telegramVaultMeta?.vaultActive);
 
     // 🔐 ប្រសិនបើរក្សាទុក Telegram ឬ Payway: បញ្ជូន Bot Token / API Key ទៅ Server /api/store-secrets ផ្ដាច់មុខ!
     if (sectionType === 'telegram' || sectionType === 'payway' || newBotTokenInput.trim() || newAbaApiKeyInput.trim()) {
@@ -5599,20 +5610,25 @@ export default function UnifiedAdminDashboard() {
           })
         });
         const secData = await secRes.json();
-        if (secData?.success) {
-          vaultSavedConfigured = Boolean(secData.configured);
-          cleanBotUser = secData.botUsername || cleanBotUser;
-          if (newAbaApiKeyInput.trim()) vaultAbaConfigured = true;
-          setTelegramVaultMeta({
-            configured: vaultSavedConfigured,
-            tokenMasked: secData.tokenMasked || '',
-            vaultActive: Boolean(secData.savedToVault),
-            abaKeyConfigured: vaultAbaConfigured,
-            source: secData.savedToVault ? 'store_secrets' : 'fallback'
-          });
-          setNewBotTokenInput('');
-          setNewAbaApiKeyInput('');
+        if (!secRes.ok || !secData?.success) {
+          const errMsg = secData?.message || 'មិនអាចរក្សាទុក Bot Token បានទេ!';
+          setTelegramStatusMsg('❌ ' + errMsg);
+          alert('❌ ' + errMsg);
+          return;
         }
+        vaultSavedConfigured = Boolean(secData.configured);
+        savedToVaultFlag = Boolean(secData.savedToVault);
+        cleanBotUser = secData.botUsername || cleanBotUser;
+        if (newAbaApiKeyInput.trim()) vaultAbaConfigured = true;
+        setTelegramVaultMeta({
+          configured: vaultSavedConfigured,
+          tokenMasked: secData.tokenMasked || '',
+          vaultActive: savedToVaultFlag,
+          abaKeyConfigured: vaultAbaConfigured,
+          source: savedToVaultFlag ? 'store_secrets' : 'fallback'
+        });
+        setNewBotTokenInput('');
+        setNewAbaApiKeyInput('');
       } catch (secErr) {
         console.warn('Vault save error:', secErr);
       }
@@ -5680,23 +5696,30 @@ export default function UnifiedAdminDashboard() {
     setExchangeRate(Number(updatedSettings.exchangeRate) || 4100);
 
     // ⭐️ SYNC TO SUPABASE CLOUD DATABASE (stores table) ⭐️
+    // ចំណាំ: បើ sectionType === 'telegram' | 'payway' គឺ /api/store-secrets បាន Sync រួចហើយ (ហាមសរសេរជាន់លុប Token ពេល Vault មិនទាន់បើក!)
     try {
-      const { error: dbErr } = await supabase
-        .from('stores')
-        .update({
-          name: updatedSettings.storeName || activeStore?.name || 'SABAY LUK',
-          phone: updatedSettings.phone || activeStore?.phone || '',
-          telegram: cleanTg || activeStore?.telegram || '',
-          address: updatedSettings.address || activeStore?.address || '',
-          settings: updatedSettings,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', storeId);
+      if (sectionType !== 'telegram' && sectionType !== 'payway') {
+        const { data: curRow } = await supabase.from('stores').select('settings').eq('id', storeId).maybeSingle();
+        const preservedFallback = !savedToVaultFlag && curRow?.settings?.telegramBotToken
+          ? { telegramBotToken: curRow.settings.telegramBotToken }
+          : {};
+        const { error: dbErr } = await supabase
+          .from('stores')
+          .update({
+            name: updatedSettings.storeName || activeStore?.name || 'SABAY LUK',
+            phone: updatedSettings.phone || activeStore?.phone || '',
+            telegram: cleanTg || activeStore?.telegram || '',
+            address: updatedSettings.address || activeStore?.address || '',
+            settings: { ...updatedSettings, ...preservedFallback },
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', storeId);
 
-      if (dbErr) {
-        console.warn('Supabase store update warning:', dbErr);
-      } else {
-        console.log('✅ Successfully synced store settings to Supabase for store:', storeId);
+        if (dbErr) {
+          console.warn('Supabase store update warning:', dbErr);
+        } else {
+          console.log('✅ Successfully synced store settings to Supabase for store:', storeId);
+        }
       }
     } catch (err) {
       console.warn('Failed to update Supabase stores table:', err);

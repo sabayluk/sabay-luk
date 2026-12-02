@@ -794,9 +794,16 @@ export async function POST(request) {
 
     const data = await res.json();
     if (!data.ok) {
+      const desc = data.description || 'ការផ្ញើសារតាម Telegram បរាជ័យ';
+      const isUnauthorized = desc.toLowerCase().includes('unauthorized') || res.status === 401;
+      const targetLabel = isFallbackToCentralBot
+        ? `${storeName || storeSlug || storeId} (ប្រើ Central Bot @sabayluk_alert_bot)`
+        : (storeName || storeSlug || storeId);
       return NextResponse.json({
         success: false,
-        message: data.description || 'ការផ្ញើសារតាម Telegram បរាជ័យ'
+        message: isUnauthorized
+          ? `Unauthorized — Bot Token របស់ហាង "${targetLabel}" ត្រូវបាន Revoke ឬមិនត្រឹមត្រូវ! សូមបើក @BotFather (/mybots -> API Token) យក Token ថ្មី មកបិទភ្ជាប់ហើយចុច "រក្សាទុក Telegram Bot" ក្នុង API & Bot ជាមុនសិន។`
+          : desc
       }, { status: 400 });
     }
 

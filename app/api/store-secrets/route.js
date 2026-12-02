@@ -95,8 +95,24 @@ export async function POST(request) {
       });
     }
 
-    // 3. Auto-detect bot @username cleanly on the server (never expose token to client!)
-    if (finalToken && !finalBotUser) {
+    // 3. Validate & auto-detect bot @username cleanly on the server (never expose token to client!)
+    if (finalToken && telegramBotToken !== undefined && String(telegramBotToken).trim() !== '') {
+      try {
+        const meRes = await fetch(`https://api.telegram.org/bot${finalToken}/getMe`);
+        const meData = await meRes.json();
+        if (!meData?.ok) {
+          return NextResponse.json({
+            success: false,
+            message: `Bot Token នេះមិនត្រឹមត្រូវ ឬត្រូវបាន Revoke រួចហើយ (${meData?.description || 'Unauthorized'})! សូម Copy Token ថ្មីពី @BotFather ម្តងទៀត។`
+          }, { status: 400 });
+        }
+        if (meData?.result?.username) {
+          finalBotUser = meData.result.username;
+        }
+      } catch (meNetErr) {
+        console.warn('Telegram getMe verify notice:', meNetErr);
+      }
+    } else if (finalToken && !finalBotUser) {
       try {
         const meRes = await fetch(`https://api.telegram.org/bot${finalToken}/getMe`);
         const meData = await meRes.json();
