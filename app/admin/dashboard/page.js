@@ -8340,14 +8340,30 @@ export default function UnifiedAdminDashboard() {
     });
   };
 
-  // មុខងារជ្រើសរើសរូបភាពច្រើនសន្លឹក (Multi-Image Select)
+  // កំណត់ចំនួនរូបភាពអតិបរមាដើម្បីសន្សំ Memory & Storage ហាង
+  const MAX_PRODUCT_IMAGES = 4;
+
+  // មុខងារជ្រើសរើសរូបភាពច្រើនសន្លឹក (Multi-Image Select - Limited to 4 photos)
   const handleImageChange = async (e) => {
     const selectedFiles = Array.from(e.target.files || []);
     if (selectedFiles.length === 0) return;
 
+    const remainingSlots = Math.max(0, MAX_PRODUCT_IMAGES - productImages.length);
+    if (remainingSlots <= 0) {
+      alert(`⚠️ អនុញ្ញាតឱ្យដាក់រូបភាពទំនិញអតិបរមាត្រឹម ${MAX_PRODUCT_IMAGES} សន្លឹកប៉ុណ្ណោះ (ដើម្បីសន្សំ Memory)! សូមលុបរូបចាស់ចេញសិន។`);
+      e.target.value = '';
+      return;
+    }
+
+    let filesToProcess = selectedFiles;
+    if (selectedFiles.length > remainingSlots) {
+      alert(`ℹ️ បងអាចបន្ថែមបានត្រឹម ${remainingSlots} សន្លឹកទៀតប៉ុណ្ណោះ (អតិបរមា ${MAX_PRODUCT_IMAGES} សន្លឹក/ទំនិញ ដើម្បីសន្សំ Memory) — ប្រព័ន្ធនឹងយកតែ ${remainingSlots} សន្លឹកដំបូង!`);
+      filesToProcess = selectedFiles.slice(0, remainingSlots);
+    }
+
     // ⚡ បង្រួមទំហំរូបភាពស្វ័យប្រវត្តិតាម Smart Image Optimizer (សន្សំ Memory Server & Phone)
     const processedFiles = await Promise.all(
-      selectedFiles.map(async (f) => {
+      filesToProcess.map(async (f) => {
         if (f.type.startsWith('image/')) {
           return await compressImage(f, 'product');
         }
@@ -8363,10 +8379,7 @@ export default function UnifiedAdminDashboard() {
       sizeKb: Math.round(f.size / 1024)
     }));
 
-    setProductImages(prev => {
-      const updated = [...prev, ...newItems];
-      return updated;
-    });
+    setProductImages(prev => [...prev, ...newItems].slice(0, MAX_PRODUCT_IMAGES));
 
     if (processedFiles[0]) {
       setFile(processedFiles[0]);
@@ -8388,13 +8401,26 @@ export default function UnifiedAdminDashboard() {
     setSelectedCoverIndex(idx);
   };
 
-  // មុខងារជ្រើសរើសរូបភាពពិពណ៌នាលម្អិតច្រើនសន្លឹក (Detail Images Change - 1688 Style)
+  // មុខងារជ្រើសរើសរូបភាពពិពណ៌នាលម្អិតច្រើនសន្លឹក (Detail Images Change - Limited to 4 photos to save memory)
   const handleDetailImageChange = async (e) => {
     const selectedFiles = Array.from(e.target.files || []);
     if (selectedFiles.length === 0) return;
 
+    const remainingSlots = Math.max(0, MAX_PRODUCT_IMAGES - detailImages.length);
+    if (remainingSlots <= 0) {
+      alert(`⚠️ រូបភាពពិពណ៌នាលម្អិតអនុញ្ញាតត្រឹម ${MAX_PRODUCT_IMAGES} សន្លឹកប៉ុណ្ណោះ (ដើម្បីសន្សំ Memory)!`);
+      e.target.value = '';
+      return;
+    }
+
+    let filesToProcess = selectedFiles;
+    if (selectedFiles.length > remainingSlots) {
+      alert(`ℹ️ អាចបន្ថែមរូបភាពលម្អិតបានត្រឹម ${remainingSlots} សន្លឹកទៀតប៉ុណ្ណោះ (អតិបរមា ${MAX_PRODUCT_IMAGES} សន្លឹក)!`);
+      filesToProcess = selectedFiles.slice(0, remainingSlots);
+    }
+
     const processedFiles = await Promise.all(
-      selectedFiles.map(async (f) => {
+      filesToProcess.map(async (f) => {
         if (f.type.startsWith('image/')) {
           return await compressImage(f, 'product');
         }
@@ -8410,7 +8436,7 @@ export default function UnifiedAdminDashboard() {
       sizeKb: Math.round(f.size / 1024)
     }));
 
-    setDetailImages(prev => [...prev, ...newItems]);
+    setDetailImages(prev => [...prev, ...newItems].slice(0, MAX_PRODUCT_IMAGES));
     e.target.value = '';
   };
 
@@ -9509,39 +9535,58 @@ export default function UnifiedAdminDashboard() {
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2.5">
                   <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center text-base font-black">📸</span>
-                  <div>
-                    <h3 className="text-base font-black text-slate-900">២. វិចិត្រសាលរូបភាព (Media Gallery)</h3>
-                    <p className="text-[11px] text-slate-400">រូបភាពទំនិញច្បាស់ៗជួយទាក់ទាញភ្ញៀវឱ្យទិញកាន់តែច្រើន</p>
-                  </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900">២. វិចិត្រសាលរូបភាព (Media Gallery)</h3>
+                  <p className="text-[11px] text-slate-400">កំណត់អតិបរមាត្រឹម 4 សន្លឹក / ទំនិញ ដើម្បីសន្សំ Memory និងដើរលឿន</p>
                 </div>
-                <span className="text-xs font-black text-slate-700 bg-slate-100 px-3 py-1 rounded-xl">
-                  {productImages.length} សន្លឹក
+                </div>
+                <span className={`text-xs font-black px-3 py-1 rounded-xl border ${
+                  productImages.length >= MAX_PRODUCT_IMAGES
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-slate-100 text-slate-700 border-slate-200'
+                }`}>
+                  {productImages.length} / {MAX_PRODUCT_IMAGES} សន្លឹក
                 </span>
               </div>
 
               {/* Upload Dropzone */}
-              <label className="border-2 border-dashed border-blue-200 hover:border-[#ff6a00] bg-blue-50/30 hover:bg-orange-50/20 rounded-3xl p-7 flex flex-col items-center justify-center cursor-pointer transition text-center group space-y-2">
+              <label className={`border-2 border-dashed rounded-3xl p-7 flex flex-col items-center justify-center transition text-center group space-y-2 ${
+                productImages.length >= MAX_PRODUCT_IMAGES
+                  ? 'border-amber-300 bg-amber-50/40 cursor-not-allowed opacity-85'
+                  : 'border-blue-200 hover:border-[#ff6a00] bg-blue-50/30 hover:bg-orange-50/20 cursor-pointer'
+              }`}>
                 <input 
                   type="file" 
                   multiple 
                   accept="image/*" 
+                  disabled={productImages.length >= MAX_PRODUCT_IMAGES}
                   onChange={handleImageChange} 
                   className="hidden" 
                 />
-                <div className="w-14 h-14 bg-white group-hover:bg-[#ff6a00] text-blue-600 group-hover:text-white rounded-2xl flex items-center justify-center text-2xl shadow-sm transition transform group-hover:scale-110">
-                  📸
+                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-2xl shadow-sm transition ${
+                  productImages.length >= MAX_PRODUCT_IMAGES
+                    ? 'bg-amber-100 text-amber-700'
+                    : 'bg-white group-hover:bg-[#ff6a00] text-blue-600 group-hover:text-white transform group-hover:scale-110'
+                }`}>
+                  {productImages.length >= MAX_PRODUCT_IMAGES ? '✅' : '📸'}
                 </div>
                 <div>
-                  <p className="font-black text-sm text-slate-800 group-hover:text-[#ff6a00] transition">
-                    ចុច ឬទម្លាក់រូបភាពនៅទីនេះ (ជ្រើសរើសបានច្រើនសន្លឹកក្នុងពេលតែមួយ)
+                  <p className={`font-black text-sm transition ${
+                    productImages.length >= MAX_PRODUCT_IMAGES
+                      ? 'text-amber-800'
+                      : 'text-slate-800 group-hover:text-[#ff6a00]'
+                  }`}>
+                    {productImages.length >= MAX_PRODUCT_IMAGES
+                      ? `បានបញ្ចូលគ្រប់អតិបរមា ${MAX_PRODUCT_IMAGES}/${MAX_PRODUCT_IMAGES} សន្លឹកហើយ (សូមលុបរូបចាស់បើចង់ប្តូរថ្មី)`
+                      : `ចុច ឬទម្លាក់រូបភាពនៅទីនេះ (អតិបរមា ${MAX_PRODUCT_IMAGES} សន្លឹក)`}
                   </p>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    គាំទ្រទម្រង់ JPG, PNG, WEBP (រូបខាងមុខ ចំហៀង បាត ឬពេលពាក់ជាក់ស្តែង)
+                    គាំទ្រទម្រង់ JPG, PNG, WEBP (រូបខាងមុខ ចំហៀង បាត ឬពេលពាក់ជាក់ស្តែង • សល់ {Math.max(0, MAX_PRODUCT_IMAGES - productImages.length)} កន្លែង)
                   </p>
                 </div>
                 <div className="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 px-3 py-1 rounded-xl text-[11px] font-black border border-emerald-200 mt-1">
                   <span>⚡ Smart Image Optimizer:</span>
-                  <span className="font-normal text-emerald-800">បង្រួមទំហំរូបស្វ័យប្រវត្តិតាម Canvas ឱ្យ Upload លឿន & ច្បាស់ HD</span>
+                  <span className="font-normal text-emerald-800">បង្រួមទំហំរូបស្វ័យប្រវត្តិតាម Canvas ឱ្យ Upload លឿន &amp; សន្សំ Memory (Max 4 រូប)</span>
                 </div>
               </label>
 
@@ -10512,28 +10557,35 @@ export default function UnifiedAdminDashboard() {
                   </div>
                 </div>
                 <span className="text-xs font-black text-white bg-[#ff6a00] px-3 py-1 rounded-full shadow-xs">
-                  {detailImages.length} សន្លឹក
+                  {detailImages.length} / {MAX_PRODUCT_IMAGES} សន្លឹក
                 </span>
               </div>
 
               {/* Upload Drop Zone & Controls */}
               <div className="space-y-3">
-                <label className="border-2 border-dashed border-orange-300 hover:border-[#ff6a00] bg-orange-50/40 hover:bg-orange-50/80 rounded-2xl p-5 flex flex-col items-center justify-center cursor-pointer transition text-center group">
+                <label className={`border-2 border-dashed rounded-2xl p-5 flex flex-col items-center justify-center transition text-center group ${
+                  detailImages.length >= MAX_PRODUCT_IMAGES
+                    ? 'border-amber-300 bg-amber-50/40 cursor-not-allowed opacity-80'
+                    : 'border-orange-300 hover:border-[#ff6a00] bg-orange-50/40 hover:bg-orange-50/80 cursor-pointer'
+                }`}>
                   <input
                     type="file"
                     multiple
                     accept="image/*"
+                    disabled={detailImages.length >= MAX_PRODUCT_IMAGES}
                     onChange={handleDetailImageChange}
                     className="hidden"
                   />
                   <span className="w-12 h-12 rounded-2xl bg-white shadow-sm flex items-center justify-center text-2xl group-hover:scale-110 transition">
-                    📸
+                    {detailImages.length >= MAX_PRODUCT_IMAGES ? '✅' : '📸'}
                   </span>
                   <span className="mt-2 text-xs font-black text-slate-800">
-                    ចុចទីនេះដើម្បី Upload រូបភាពពិពណ៌នាលម្អិតច្រើនសន្លឹក
+                    {detailImages.length >= MAX_PRODUCT_IMAGES
+                      ? `បានបញ្ចូលគ្រប់អតិបរមា ${MAX_PRODUCT_IMAGES}/${MAX_PRODUCT_IMAGES} សន្លឹកហើយ`
+                      : `ចុចទីនេះដើម្បី Upload រូបភាពពិពណ៌នាលម្អិត (អតិបរមា ${MAX_PRODUCT_IMAGES} សន្លឹក)`}
                   </span>
                   <span className="text-[11px] text-slate-400 mt-0.5">
-                    (PNG, JPG, WEBP — ប្រព័ន្ធនឹងបង្រួមទំហំដោយស្វ័យប្រវត្តិដើម្បីដើរលឿន)
+                    (PNG, JPG, WEBP — ប្រព័ន្ធនឹងបង្រួមទំហំដោយស្វ័យប្រវត្តិដើម្បីសន្សំ Memory)
                   </span>
                 </label>
 
@@ -10550,6 +10602,10 @@ export default function UnifiedAdminDashboard() {
                     type="button"
                     onClick={() => {
                       if (!detailImageUrlInput.trim()) return;
+                      if (detailImages.length >= MAX_PRODUCT_IMAGES) {
+                        alert(`⚠️ អនុញ្ញាតត្រឹម ${MAX_PRODUCT_IMAGES} សន្លឹកប៉ុណ្ណោះ (ដើម្បីសន្សំ Memory)!`);
+                        return;
+                      }
                       setDetailImages(prev => [
                         ...prev,
                         {
@@ -10557,7 +10613,7 @@ export default function UnifiedAdminDashboard() {
                           url: detailImageUrlInput.trim(),
                           isExisting: true
                         }
-                      ]);
+                      ].slice(0, MAX_PRODUCT_IMAGES));
                       setDetailImageUrlInput('');
                     }}
                     className="bg-slate-900 hover:bg-black text-white px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer active:scale-95"
