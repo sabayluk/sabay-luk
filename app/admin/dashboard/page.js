@@ -12,7 +12,16 @@ const getXlsx = async () => {
   }
   return _cachedXlsx;
 };
-import { CATEGORY_DEPARTMENTS, CATEGORY_ICONS_LIST, renderCategorySvg } from '../../../lib/categoryIcons';
+import {
+  CATEGORY_DEPARTMENTS,
+  CATEGORY_ICONS_LIST,
+  renderCategorySvg,
+  BUSINESS_CATEGORY_TEMPLATES,
+  detectStoreBusinessTemplateKey,
+  getDefaultCategoriesForStore,
+  getDefaultDeptAndIconForStore,
+  isLegacyShoePlaceholderList
+} from '../../../lib/categoryIcons';
 import WorldStandardFinanceView from '../../components/WorldStandardFinanceView';
 import StaffAnalyticsTrackerView from '../../components/StaffAnalyticsTrackerView';
 import BarcodeCameraModal from '../../components/BarcodeCameraModal';
@@ -3840,51 +3849,7 @@ export default function UnifiedAdminDashboard() {
   }
 
   async function fetchCategories(targetStoreId) {
-    const storeId = targetStoreId || activeStore?.id || 'store_default_sabayluk';
-    try {
-      let query = supabase.from('categories').select('*');
-      if (storeId === 'store_default_sabayluk') {
-        query = query.or(`store_id.eq.${storeId},store_id.is.null`);
-      } else {
-        query = query.eq('store_id', storeId);
-      }
-      const { data, error } = await query.order('created_at', { ascending: true });
-      if (!error && data) {
-        setCategories(data);
-        if (data.length > 0) {
-          setCategory(prev => data.find(c => c.name === prev) ? prev : data[0].name);
-        } else {
-          const defaultCats = [
-            { id: '1', name: 'ស្បែកជើងបុរស', icon: 'shoe', store_id: storeId },
-            { id: '2', name: 'ស្បែកជើងនារី', icon: 'heel', store_id: storeId },
-            { id: '3', name: 'កាបូប & ខ្សែក្រវាត់', icon: 'bag', store_id: storeId },
-            { id: '4', name: 'សម្លៀកបំពាក់', icon: 'shirt', store_id: storeId },
-            { id: '5', name: 'ទូទៅ', icon: 'box', store_id: storeId }
-          ];
-          setCategories(defaultCats);
-          setCategory('ស្បែកជើងបុរស');
-        }
-      } else {
-        const defaultCats = [
-          { id: '1', name: 'ស្បែកជើងបុរស', icon: 'shoe', store_id: storeId },
-          { id: '2', name: 'ស្បែកជើងនារី', icon: 'heel', store_id: storeId },
-          { id: '3', name: 'កាបូប & ខ្សែក្រវាត់', icon: 'bag', store_id: storeId },
-          { id: '4', name: 'សម្លៀកបំពាក់', icon: 'shirt', store_id: storeId },
-          { id: '5', name: 'ទូទៅ', icon: 'box', store_id: storeId }
-        ];
-        setCategories(defaultCats);
-        setCategory('ស្បែកជើងបុរស');
-      }
-    } catch (e) {
-      const defaultCats = [
-        { id: '1', name: 'ស្បែកជើងបុរស', icon: 'shoe', store_id: storeId },
-        { id: '2', name: 'ស្បែកជើងនារី', icon: 'heel', store_id: storeId },
-        { id: '3', name: 'កាបូប & ខ្សែក្រវាត់', icon: 'bag', store_id: storeId },
-        { id: '4', name: 'សម្លៀកបំពាក់', icon: 'shirt', store_id: storeId }
-      ];
-      setCategories(defaultCats);
-      setCategory('ស្បែកជើងបុរស');
-    }
+    return fetchCategoriesFromDB(targetStoreId);
   }
 
     // ================= ប្រព័ន្ធ POS STATES កម្រិតស្តង់ដារ =================
@@ -4174,15 +4139,29 @@ export default function UnifiedAdminDashboard() {
     });
   }, [expenses, activeStore?.id]);
 
+  const [catPrefs, setCatPrefs] = useState({ order: [], hiddenIds: [], notes: {} });
+
   const currentStoreCategories = useMemo(() => {
     const storeId = activeStore?.id || 'store_default_sabayluk';
-    return categories.filter(c => {
+    const scoped = categories.filter(c => {
       if (storeId === 'store_default_sabayluk') {
         return !c.store_id || c.store_id === 'store_default_sabayluk';
       }
       return c.store_id === storeId;
     });
-  }, [categories, activeStore?.id]);
+    const orderList = Array.isArray(catPrefs?.order) ? catPrefs.order.map(String) : [];
+    if (orderList.length === 0) return scoped;
+    return [...scoped].sort((a, b) => {
+      const idxA = orderList.indexOf(String(a.id));
+      const idxB = orderList.indexOf(String(b.id));
+      const posA = idxA !== -1 ? idxA : orderList.indexOf(String(a.name));
+      const posB = idxB !== -1 ? idxB : orderList.indexOf(String(b.name));
+      if (posA !== -1 && posB !== -1) return posA - posB;
+      if (posA !== -1) return -1;
+      if (posB !== -1) return 1;
+      return 0;
+    });
+  }, [categories, activeStore?.id, catPrefs?.order]);
 
   const currentStoreCustomers = useMemo(() => {
     const storeId = activeStore?.id || 'store_default_sabayluk';
@@ -11382,17 +11361,28 @@ export default function UnifiedAdminDashboard() {
     );
   };
 
-  // ================= ផ្នែក Category Management (មានប៊ូតុង Edit & Delete) =================
+  // ================= ផ្នែក Category Management (Full Option + Smart Industry Isolation) =================
   const [newCatName, setNewCatName] = useState('');
-  const [newCatIcon, setNewCatIcon] = useState('shoe');
+  const [newCatIcon, setNewCatIcon] = useState('box');
+  const [newCatNote, setNewCatNote] = useState('');
+  const [newCatVisible, setNewCatVisible] = useState(true);
   const [catMessage, setCatMessage] = useState('');
-  
+
   // State សម្រាប់ដឹងថា កំពុង Edit មួយណា
   const [editingCategoryId, setEditingCategoryId] = useState(null);
   const [editingCatName, setEditingCatName] = useState('');
   const [editingCatIcon, setEditingCatIcon] = useState('');
+  const [editingCatNote, setEditingCatNote] = useState('');
 
-  // ⭐️ បញ្ជី Icon ទាំងអស់ពី categoryIcons helper (គាំទ្រហាងគ្រប់មុខ 60+ Icons បែងចែកតាម 12 ផ្នែក) ⭐️
+  // Full Option States: Search, Filter, Bulk Selection, Industry Template Picker
+  const [catTableSearch, setCatTableSearch] = useState('');
+  const [catTableFilter, setCatTableFilter] = useState('ALL');
+  const [selectedCatIds, setSelectedCatIds] = useState([]);
+  const [showTemplateDrawer, setShowTemplateDrawer] = useState(false);
+  const [selectedTemplateKey, setSelectedTemplateKey] = useState('computer_pc');
+  const [isApplyingTemplate, setIsApplyingTemplate] = useState(false);
+
+  // ⭐️ បញ្ជី Icon ទាំងអស់ពី categoryIcons helper (គាំទ្រហាងគ្រប់មុខ 70+ Icons បែងចែកតាម 12 ផ្នែក) ⭐️
   const quickIcons = CATEGORY_ICONS_LIST;
   const [activeDeptTab, setActiveDeptTab] = useState('ALL');
   const [catIconSearch, setCatIconSearch] = useState('');
@@ -11403,23 +11393,105 @@ export default function UnifiedAdminDashboard() {
     }
   };
 
-    // មុខងាររំកិលលំដាប់ Category ឡើងលើ / ចុះក្រោម
-  const moveCategoryOrder = (index, direction) => {
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= categories.length) return;
-    const newCats = [...categories];
-    const temp = newCats[index];
-    newCats[index] = newCats[targetIndex];
-    newCats[targetIndex] = temp;
-    setCategories(newCats);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('sabay_categories_cache', JSON.stringify(newCats));
-      window.dispatchEvent(new Event('storage'));
+  // Helper: អាន & រក្សាទុក Category Prefs (Sort Order, Hidden on Storefront, Notes) ដាច់ដោយឡែកតាម Store
+  const loadCategoryPrefsForStore = (storeObj) => {
+    const storeId = storeObj?.id || 'store_default_sabayluk';
+    let prefs = { order: [], hiddenIds: [], notes: {} };
+    if (storeObj?.settings?.categoryPrefs) {
+      prefs = {
+        order: Array.isArray(storeObj.settings.categoryPrefs.order) ? storeObj.settings.categoryPrefs.order : [],
+        hiddenIds: Array.isArray(storeObj.settings.categoryPrefs.hiddenIds) ? storeObj.settings.categoryPrefs.hiddenIds : [],
+        notes: storeObj.settings.categoryPrefs.notes && typeof storeObj.settings.categoryPrefs.notes === 'object' ? storeObj.settings.categoryPrefs.notes : {},
+      };
+    } else if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(`sabay_categories_prefs_${storeId}`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          prefs = {
+            order: Array.isArray(parsed?.order) ? parsed.order : [],
+            hiddenIds: Array.isArray(parsed?.hiddenIds) ? parsed.hiddenIds : [],
+            notes: parsed?.notes && typeof parsed.notes === 'object' ? parsed.notes : {},
+          };
+        }
+      } catch (_) {}
     }
+    return prefs;
+  };
+
+  const saveCategoryPrefsForStore = async (nextPrefs, targetStoreId) => {
+    const storeId = targetStoreId || activeStore?.id || 'store_default_sabayluk';
+    setCatPrefs(nextPrefs);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(`sabay_categories_prefs_${storeId}`, JSON.stringify(nextPrefs));
+        const storeObj = registeredStores.find(s => s.id === storeId) || (activeStore?.id === storeId ? activeStore : null);
+        if (storeObj) {
+          const updatedStore = {
+            ...storeObj,
+            settings: { ...(storeObj.settings || {}), categoryPrefs: nextPrefs }
+          };
+          const localList = getLocalStores();
+          if (localList.some(s => s.id === storeId)) {
+            saveLocalStores(localList.map(s => (s.id === storeId ? updatedStore : s)));
+          }
+          if (activeStore?.id === storeId) {
+            setActiveStoreState(updatedStore);
+            setActiveStore(updatedStore);
+          }
+          setRegisteredStores(prev => prev.map(s => (s.id === storeId ? updatedStore : s)));
+          await supabase.from('stores').update({ settings: updatedStore.settings }).eq('id', storeId);
+        }
+      } catch (_) {}
+      window.dispatchEvent(new Event('storage'));
+      window.dispatchEvent(new Event('sabay_store_changed'));
+    }
+  };
+
+  // មុខងាររំកិលលំដាប់ Category ឡើងលើ / ចុះក្រោម (Strict Store Isolation + Persist)
+  const moveCategoryOrder = async (index, direction) => {
+    const storeId = activeStore?.id || 'store_default_sabayluk';
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= currentStoreCategories.length) return;
+    const reordered = [...currentStoreCategories];
+    const temp = reordered[index];
+    reordered[index] = reordered[targetIndex];
+    reordered[targetIndex] = temp;
+
+    const newOrderIds = reordered.map(c => String(c.id || c.name));
+    const nextPrefs = { ...catPrefs, order: newOrderIds };
+    setCategories(prev => {
+      const others = prev.filter(c => {
+        const cStore = c.store_id || 'store_default_sabayluk';
+        return cStore !== storeId;
+      });
+      return [...reordered, ...others];
+    });
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(`sabay_categories_cache_${storeId}`, JSON.stringify(reordered));
+    }
+    await saveCategoryPrefsForStore(nextPrefs, storeId);
   };
 
   async function fetchCategoriesFromDB(targetStoreId) {
     const storeId = targetStoreId || activeStore?.id || 'store_default_sabayluk';
+    const storeObj = registeredStores.find(s => s.id === storeId) || (activeStore?.id === storeId ? activeStore : null) || { id: storeId };
+    const loadedPrefs = loadCategoryPrefsForStore(storeObj);
+    setCatPrefs(loadedPrefs);
+
+    const resolveFallbackForStore = () => {
+      if (typeof window !== 'undefined') {
+        try {
+          const cached = localStorage.getItem(`sabay_categories_cache_${storeId}`);
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          }
+        } catch (_) {}
+      }
+      return getDefaultCategoriesForStore(storeObj);
+    };
+
     try {
       let query = supabase.from('categories').select('*');
       if (storeId === 'store_default_sabayluk') {
@@ -11429,19 +11501,82 @@ export default function UnifiedAdminDashboard() {
       }
       const { data, error } = await query.order('created_at', { ascending: true });
       if (!error && data) {
-        setCategories(data);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(`sabay_categories_cache_${storeId}`, JSON.stringify(data));
-          window.dispatchEvent(new Event('storage'));
+        if (data.length > 0) {
+          setCategories(data);
+          setCategory(prev => (data.find(c => c.name === prev) ? prev : data[0].name));
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(`sabay_categories_cache_${storeId}`, JSON.stringify(data));
+            window.dispatchEvent(new Event('storage'));
+          }
+          return;
         }
-      } else if (storeId !== 'store_default_sabayluk') {
-        setCategories([]);
+
+        // data.length === 0 for a brand-new or empty store:
+        if (storeId === 'store_default_sabayluk') {
+          const flagshipDefaults = getDefaultCategoriesForStore(storeObj);
+          setCategories(flagshipDefaults);
+          setCategory(flagshipDefaults[0]?.name || '');
+          return;
+        }
+
+        // ហាងថ្មី (ឧ. ហាងលក់កុំព្យូទ័រ PC / ទូរស័ព្ទ / កាហ្វេ...)៖ Auto-seed ប្រភេទតាមអាជីវកម្មម្តងគត់ ចូល Supabase ដោយស្វ័យប្រវត្តិ (មិនទាញស្បែកជើង Sabay Luk មកឡើយ!)
+        const alreadySeeded = typeof window !== 'undefined' && localStorage.getItem(`sabay_cat_autoseeded_${storeId}`) === '1';
+        if (!alreadySeeded) {
+          const smartDefaults = getDefaultCategoriesForStore(storeObj);
+          const dbRows = smartDefaults.map(c => ({
+            name: c.name,
+            icon: c.icon,
+            store_id: storeId,
+          }));
+          try {
+            const { data: insertedRows, error: seedErr } = await supabase
+              .from('categories')
+              .insert(dbRows)
+              .select('*');
+            if (typeof window !== 'undefined') {
+              localStorage.setItem(`sabay_cat_autoseeded_${storeId}`, '1');
+            }
+            if (!seedErr && Array.isArray(insertedRows) && insertedRows.length > 0) {
+              setCategories(insertedRows);
+              setCategory(insertedRows[0]?.name || '');
+              if (typeof window !== 'undefined') {
+                localStorage.setItem(`sabay_categories_cache_${storeId}`, JSON.stringify(insertedRows));
+                window.dispatchEvent(new Event('storage'));
+              }
+              return;
+            }
+          } catch (_) {}
+          setCategories(smartDefaults);
+          setCategory(smartDefaults[0]?.name || '');
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(`sabay_categories_cache_${storeId}`, JSON.stringify(smartDefaults));
+          }
+        } else {
+          setCategories([]);
+          setCategory('');
+        }
+      } else {
+        const fb = resolveFallbackForStore();
+        setCategories(fb);
+        setCategory(fb[0]?.name || '');
       }
-    } catch (e) {}
+    } catch (e) {
+      const fb = resolveFallbackForStore();
+      setCategories(fb);
+      setCategory(fb[0]?.name || '');
+    }
   }
 
   useEffect(() => {
     if (activeStore) {
+      const defaults = getDefaultDeptAndIconForStore(activeStore);
+      setActiveDeptTab(defaults.defaultDept || 'ALL');
+      setNewCatIcon(defaults.defaultIcon || 'box');
+      setSelectedTemplateKey(defaults.templateKey || 'other');
+      setSelectedCatIds([]);
+      setCatTableSearch('');
+      setCatTableFilter('ALL');
+      setEditingCategoryId(null);
       fetchCategoriesFromDB(activeStore.id);
     }
   }, [activeStore?.id]);
@@ -11449,30 +11584,227 @@ export default function UnifiedAdminDashboard() {
   const handleAddCategory = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (guardDemoAction("បន្ថែមប្រភេទមុខទំនិញ")) return;
-    e.preventDefault();
-    if (!newCatName.trim()) return;
+    const cleanName = newCatName.trim();
+    if (!cleanName) return;
+
+    const duplicate = currentStoreCategories.find(
+      c => (c.name || '').trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (duplicate) {
+      setCatMessage(`⚠️ ប្រភេទ "${cleanName}" មានរួចហើយនៅក្នុងហាងនេះ!`);
+      setTimeout(() => setCatMessage(''), 3500);
+      return;
+    }
+
+    const storeId = activeStore?.id || 'store_default_sabayluk';
     setCatMessage('⏳ កំពុងបញ្ចូល...');
 
     try {
-      const { error } = await supabase.from('categories').insert([
-        { name: newCatName.trim(), icon: newCatIcon, store_id: activeStore?.id || 'store_default_sabayluk' }
-      ]);
+      const { data: inserted, error } = await supabase
+        .from('categories')
+        .insert([{ name: cleanName, icon: newCatIcon, store_id: storeId }])
+        .select('*');
       if (error) throw error;
-      setCatMessage('🎉 បង្កើតប្រភេទផលិតផលជោគជ័យ!');
+
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(`sabay_cat_autoseeded_${storeId}`, '1');
+      }
+
+      const newRow = Array.isArray(inserted) && inserted[0] ? inserted[0] : null;
+      const newKey = String(newRow?.id || cleanName);
+      const nextNotes = { ...(catPrefs.notes || {}) };
+      if (newCatNote.trim()) {
+        nextNotes[newKey] = newCatNote.trim();
+      }
+      const nextHidden = newCatVisible
+        ? (catPrefs.hiddenIds || [])
+        : Array.from(new Set([...(catPrefs.hiddenIds || []), newKey]));
+      if (newCatNote.trim() || !newCatVisible) {
+        await saveCategoryPrefsForStore({ ...catPrefs, notes: nextNotes, hiddenIds: nextHidden }, storeId);
+      }
+
+      const defaults = getDefaultDeptAndIconForStore(activeStore);
+      setCatMessage(`🎉 បង្កើតប្រភេទ "${cleanName}" ជោគជ័យ!`);
       setNewCatName('');
-      setNewCatIcon('shoe');
-      fetchCategoriesFromDB();
+      setNewCatNote('');
+      setNewCatVisible(true);
+      setNewCatIcon(defaults.defaultIcon || 'box');
+      setTimeout(() => setCatMessage(''), 3500);
+      fetchCategoriesFromDB(storeId);
     } catch (err) {
       setCatMessage('❌ មានបញ្ហា: ' + err.message);
     }
+  };
+
+  // ⚡ ផ្លាស់ប្តូរ ឬ បន្ថែមគំរូប្រភេទផលិតផលតាមមុខរបរ (Industry Template Engine) ⚡
+  const handleApplyCategoryTemplate = async (templateKey, mode = 'replace') => {
+    if (guardDemoAction("ប្រើគំរូប្រភេទផលិតផលតាមមុខរបរ")) return;
+    const storeId = activeStore?.id || 'store_default_sabayluk';
+    const tpl = BUSINESS_CATEGORY_TEMPLATES[templateKey] || BUSINESS_CATEGORY_TEMPLATES.other;
+
+    if (mode === 'replace') {
+      const ok = await showConfirmModal({
+        title: `ប្តូរមកប្រើគំរូ "${tpl.label}"`,
+        message: `ប្រព័ន្ធនឹងជំនួសប្រភេទចាស់ទាំង ${currentStoreCategories.length} ចោល ហើយបង្កើតប្រភេទស្តង់ដារចំនួន ${tpl.categories.length} សម្រាប់ហាងរបស់អ្នក (មិនប៉ះពាល់ទំនិញក្នុងស្តុកទេ)។ តើបងយល់ព្រមទេ?`,
+        confirmText: '⚡ យល់ព្រមប្តូរឥឡូវ',
+        cancelText: 'បោះបង់',
+        type: 'warning',
+        icon: '✨'
+      });
+      if (!ok) return;
+    }
+
+    setIsApplyingTemplate(true);
+    setCatMessage(`⏳ កំពុងរៀបចំប្រភេទផលិតផល "${tpl.shortLabel}"...`);
+    try {
+      if (mode === 'replace') {
+        const realIds = currentStoreCategories
+          .map(c => c.id)
+          .filter(id => id && !String(id).startsWith('tpl_') && !['1', '2', '3', '4', '5'].includes(String(id)));
+        if (realIds.length > 0) {
+          await supabase.from('categories').delete().in('id', realIds);
+        }
+        const rowsToInsert = tpl.categories.map(c => ({
+          name: c.name,
+          icon: c.icon,
+          store_id: storeId,
+        }));
+        const { error: insErr } = await supabase.from('categories').insert(rowsToInsert);
+        if (insErr) throw insErr;
+        await saveCategoryPrefsForStore({ order: [], hiddenIds: [], notes: {} }, storeId);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem(`sabay_cat_autoseeded_${storeId}`, '1');
+        }
+        setCatMessage(`🎉 បានផ្លាស់ប្តូរទៅជាគំរូ "${tpl.label}" (${tpl.categories.length} ប្រភេទ) ដោយជោគជ័យ!`);
+      } else {
+        const existingLower = new Set(currentStoreCategories.map(c => (c.name || '').trim().toLowerCase()));
+        const missingRows = tpl.categories
+          .filter(c => !existingLower.has(c.name.trim().toLowerCase()))
+          .map(c => ({ name: c.name, icon: c.icon, store_id: storeId }));
+        if (missingRows.length === 0) {
+          setCatMessage(`ℹ️ ប្រភេទទាំងអស់នៅក្នុងគំរូ "${tpl.shortLabel}" មានរួចហើយនៅក្នុងហាងនេះ!`);
+          setIsApplyingTemplate(false);
+          setTimeout(() => setCatMessage(''), 3500);
+          return;
+        }
+        const { error: addErr } = await supabase.from('categories').insert(missingRows);
+        if (addErr) throw addErr;
+        if (typeof window !== 'undefined') {
+          localStorage.setItem(`sabay_cat_autoseeded_${storeId}`, '1');
+        }
+        setCatMessage(`✅ បានបន្ថែមប្រភេទថ្មីចំនួន ${missingRows.length} ពីគំរូ "${tpl.shortLabel}" ជោគជ័យ!`);
+      }
+
+      setActiveDeptTab(tpl.defaultDept || 'ALL');
+      setNewCatIcon(tpl.defaultIcon || 'box');
+      setSelectedCatIds([]);
+      setShowTemplateDrawer(false);
+      await fetchCategoriesFromDB(storeId);
+      setTimeout(() => setCatMessage(''), 4500);
+    } catch (err) {
+      setCatMessage('❌ មិនអាចដំណើរការគំរូបានទេ: ' + err.message);
+    } finally {
+      setIsApplyingTemplate(false);
+    }
+  };
+
+  const handleToggleCategoryVisibility = async (cat) => {
+    const storeId = activeStore?.id || 'store_default_sabayluk';
+    const keyId = String(cat.id || cat.name);
+    const hiddenSet = new Set((catPrefs.hiddenIds || []).map(String));
+    if (hiddenSet.has(keyId) || hiddenSet.has(String(cat.name))) {
+      hiddenSet.delete(keyId);
+      hiddenSet.delete(String(cat.name));
+    } else {
+      hiddenSet.add(keyId);
+    }
+    await saveCategoryPrefsForStore({ ...catPrefs, hiddenIds: Array.from(hiddenSet) }, storeId);
+  };
+
+  const handleBulkVisibility = async (visible) => {
+    if (selectedCatIds.length === 0) return;
+    const storeId = activeStore?.id || 'store_default_sabayluk';
+    const hiddenSet = new Set((catPrefs.hiddenIds || []).map(String));
+    selectedCatIds.forEach(id => {
+      if (visible) hiddenSet.delete(String(id));
+      else hiddenSet.add(String(id));
+    });
+    await saveCategoryPrefsForStore({ ...catPrefs, hiddenIds: Array.from(hiddenSet) }, storeId);
+    setCatMessage(visible ? `👁️ បានបើកបង្ហាញ ${selectedCatIds.length} ប្រភេទលើមុខហាង!` : `🙈 បានលាក់ ${selectedCatIds.length} ប្រភេទបណ្ដោះអាសន្ន!`);
+    setSelectedCatIds([]);
+    setTimeout(() => setCatMessage(''), 3000);
+  };
+
+  const handleBulkDeleteCategories = async () => {
+    if (guardDemoAction("លុបប្រភេទមុខទំនិញជាក្រុម")) return;
+    if (selectedCatIds.length === 0) return;
+    const ok = await showConfirmModal({
+      title: `លុបប្រភេទទំនិញចំនួន ${selectedCatIds.length}`,
+      message: `តើបងពិតជាចង់លុបប្រភេទដែលបានជ្រើសរើសទាំង ${selectedCatIds.length} ចេញពីហាងនេះមែនទេ?`,
+      confirmText: '🗑️ យល់ព្រមលុបទាំងអស់',
+      cancelText: 'បោះបង់',
+      type: 'danger',
+      icon: '🗂️'
+    });
+    if (!ok) return;
+
+    const storeId = activeStore?.id || 'store_default_sabayluk';
+    const realIds = selectedCatIds.filter(id => !String(id).startsWith('tpl_') && !['1', '2', '3', '4', '5'].includes(String(id)));
+    if (realIds.length > 0) {
+      const { error } = await supabase.from('categories').delete().in('id', realIds);
+      if (error) {
+        alert('❌ មិនអាចលុបបានទេ: ' + error.message);
+        return;
+      }
+    }
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(`sabay_cat_autoseeded_${storeId}`, '1');
+    }
+    setSelectedCatIds([]);
+    setCatMessage(`✅ បានលុបប្រភេទចំនួន ${selectedCatIds.length} ដោយជោគជ័យ!`);
+    setTimeout(() => setCatMessage(''), 3000);
+    fetchCategoriesFromDB(storeId);
+  };
+
+  const handleExportCategoriesCsv = () => {
+    const rows = [
+      ['លំដាប់', 'ឈ្មោះប្រភេទ', 'Icon ID', 'សម្គាល់', 'ស្ថានភាពមុខហាង', 'ចំនួនមុខទំនិញ', 'ចំនួនស្តុកសរុប']
+    ];
+    const hiddenSet = new Set((catPrefs.hiddenIds || []).map(String));
+    currentStoreCategories.forEach((cat, idx) => {
+      const matchedProducts = currentStoreProducts.filter(
+        p => (p.category || '').trim().toLowerCase() === (cat.name || '').trim().toLowerCase()
+      );
+      const totalUnits = matchedProducts.reduce((sum, p) => sum + (Number(p.stock_qty) || 0), 0);
+      const isHidden = hiddenSet.has(String(cat.id)) || hiddenSet.has(String(cat.name));
+      const note = catPrefs.notes?.[String(cat.id)] || '';
+      rows.push([
+        idx + 1,
+        `"${(cat.name || '').replace(/"/g, '""')}"`,
+        cat.icon || 'box',
+        `"${note.replace(/"/g, '""')}"`,
+        isHidden ? 'លាក់បណ្ដោះអាសន្ន' : 'បង្ហាញលើមុខហាង',
+        matchedProducts.length,
+        totalUnits
+      ]);
+    });
+    const csvContent = '\uFEFF' + rows.map(r => r.join(',')).join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `categories-${activeStore?.slug || 'store'}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleDeleteCategory = async (catItem) => {
     if (guardDemoAction("លុបប្រភេទមុខទំនិញ")) return;
     const catId = catItem.id;
     const catName = catItem.name;
-    const productCount = products.filter(p => (p.category || '').trim().toLowerCase() === (catName || '').trim().toLowerCase()).length;
-    
+    const storeId = activeStore?.id || 'store_default_sabayluk';
+    const productCount = currentStoreProducts.filter(p => (p.category || '').trim().toLowerCase() === (catName || '').trim().toLowerCase()).length;
+
     let confirmMsg = `តើបងពិតជាចង់លុបប្រភេទ "${catName}" មែនទេ?`;
     if (productCount > 0) {
       confirmMsg = `⚠️ ប្រភេទ "${catName}" មានទំនិញចំនួន ${productCount} កំពុងប្រើប្រាស់! ប្រសិនបើបងលុប ផលិតផលទាំងនោះអាចនឹងគ្មានប្រភេទ។ តើបងពិតជាចង់លុបមែនទេ?`;
@@ -11487,14 +11819,20 @@ export default function UnifiedAdminDashboard() {
       icon: '🗂️'
     });
     if (ok) {
-      const { error } = await supabase.from('categories').delete().eq('id', catId);
-      if (!error) {
-        setCatMessage(`✅ បានលុបប្រភេទ "${catName}" ដោយជោគជ័យ!`);
-        setTimeout(() => setCatMessage(''), 3000);
-        fetchCategoriesFromDB();
-      } else {
-        alert('❌ មិនអាចលុបបានទេ: ' + error.message);
+      const isSynthetic = !catId || String(catId).startsWith('tpl_') || ['1', '2', '3', '4', '5'].includes(String(catId));
+      if (!isSynthetic) {
+        const { error } = await supabase.from('categories').delete().eq('id', catId);
+        if (error) {
+          alert('❌ មិនអាចលុបបានទេ: ' + error.message);
+          return;
+        }
       }
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(`sabay_cat_autoseeded_${storeId}`, '1');
+      }
+      setCatMessage(`✅ បានលុបប្រភេទ "${catName}" ដោយជោគជ័យ!`);
+      setTimeout(() => setCatMessage(''), 3000);
+      fetchCategoriesFromDB(storeId);
     }
   };
 
@@ -11505,85 +11843,375 @@ export default function UnifiedAdminDashboard() {
   const handleCatDragOver = (e, index) => {
     e.preventDefault();
     if (draggedCatIndex === null || draggedCatIndex === index) return;
-    const newCats = [...categories];
-    const draggedItem = newCats[draggedCatIndex];
-    newCats.splice(draggedCatIndex, 1);
-    newCats.splice(index, 0, draggedItem);
+    const storeId = activeStore?.id || 'store_default_sabayluk';
+    const reordered = [...currentStoreCategories];
+    const draggedItem = reordered[draggedCatIndex];
+    if (!draggedItem) return;
+    reordered.splice(draggedCatIndex, 1);
+    reordered.splice(index, 0, draggedItem);
     setDraggedCatIndex(index);
-    setCategories(newCats);
+    setCategories(prev => {
+      const others = prev.filter(c => (c.store_id || 'store_default_sabayluk') !== storeId);
+      return [...reordered, ...others];
+    });
+    setCatPrefs(prev => ({ ...prev, order: reordered.map(c => String(c.id || c.name)) }));
   };
-  const handleCatDragEnd = () => { setDraggedCatIndex(null); };
+  const handleCatDragEnd = async () => {
+    setDraggedCatIndex(null);
+    const storeId = activeStore?.id || 'store_default_sabayluk';
+    const orderIds = currentStoreCategories.map(c => String(c.id || c.name));
+    await saveCategoryPrefsForStore({ ...catPrefs, order: orderIds }, storeId);
+  };
 
-  // មុខងារ Update Category (ទាំងឈ្មោះ និង Icon)
-  const handleUpdateCategory = async (id) => {
-    if (!editingCatName.trim()) return;
+  // មុខងារ Update Category (ទាំងឈ្មោះ, Icon, សម្គាល់ & Sync ឈ្មោះទំនិញក្នុងស្តុក)
+  const handleUpdateCategory = async (catObj) => {
+    const id = typeof catObj === 'object' ? catObj.id : catObj;
+    const oldName = typeof catObj === 'object' ? catObj.name : '';
+    const cleanNewName = editingCatName.trim();
+    if (!cleanNewName) return;
+    const storeId = activeStore?.id || 'store_default_sabayluk';
+
     try {
-      const { error } = await supabase
-        .from('categories')
-        .update({ name: editingCatName.trim(), icon: editingCatIcon })
-        .eq('id', id);
+      const isSynthetic = !id || String(id).startsWith('tpl_') || ['1', '2', '3', '4', '5'].includes(String(id));
+      let savedId = id;
+      if (isSynthetic) {
+        const { data: inserted, error } = await supabase
+          .from('categories')
+          .insert([{ name: cleanNewName, icon: editingCatIcon, store_id: storeId }])
+          .select('*');
+        if (error) throw error;
+        if (inserted?.[0]?.id) savedId = inserted[0].id;
+      } else {
+        const { error } = await supabase
+          .from('categories')
+          .update({ name: cleanNewName, icon: editingCatIcon })
+          .eq('id', id);
+        if (error) throw error;
+      }
 
-      if (error) throw error;
+      // ប្រសិនបើប្តូរឈ្មោះប្រភេទ ត្រូវ Sync ឈ្មោះប្រភេទលើផលិតផលដែលកំពុងប្រើផងដែរ
+      if (oldName && oldName.trim() !== cleanNewName) {
+        const matchingProducts = currentStoreProducts.filter(
+          p => (p.category || '').trim().toLowerCase() === oldName.trim().toLowerCase()
+        );
+        if (matchingProducts.length > 0) {
+          await supabase
+            .from('products')
+            .update({ category: cleanNewName })
+            .eq('store_id', storeId)
+            .eq('category', oldName);
+          fetchProducts(storeId);
+        }
+      }
+
+      const nextNotes = { ...(catPrefs.notes || {}) };
+      if (editingCatNote.trim()) {
+        nextNotes[String(savedId)] = editingCatNote.trim();
+      } else {
+        delete nextNotes[String(savedId)];
+      }
+      await saveCategoryPrefsForStore({ ...catPrefs, notes: nextNotes }, storeId);
+
       setCatMessage('✅ កែប្រែប្រភេទផលិតផល និង Icon ជោគជ័យ!');
       setEditingCategoryId(null);
-      fetchCategoriesFromDB();
+      setTimeout(() => setCatMessage(''), 3500);
+      fetchCategoriesFromDB(storeId);
     } catch (err) {
       alert('❌ មិនអាចកែប្រែបានទេ: ' + err.message);
     }
   };
 
   const CategoryView = () => {
+    const storeId = activeStore?.id || 'store_default_sabayluk';
+    const storeDefaults = getDefaultDeptAndIconForStore(activeStore);
+    const detectedTplKey = storeDefaults.templateKey;
+    const detectedTpl = storeDefaults.template;
+    const hiddenSet = new Set((catPrefs.hiddenIds || []).map(String));
+
     // គណនាទិន្នន័យស្ថិតិប្រភេទសម្រាប់ហាងបច្ចុប្បន្ន
     const totalCatCount = currentStoreCategories.length;
-    const totalProdCount = currentStoreProducts.length;
+    const visibleCatCount = currentStoreCategories.filter(c => !hiddenSet.has(String(c.id)) && !hiddenSet.has(String(c.name))).length;
+    const hiddenCatCount = totalCatCount - visibleCatCount;
+    const emptyCatCount = currentStoreCategories.filter(
+      c => !currentStoreProducts.some(p => (p.category || '').trim().toLowerCase() === (c.name || '').trim().toLowerCase())
+    ).length;
+
+    // ពិនិត្យមើលថាតើហាងថ្មី (ឧ. ហាងលក់ PC/Phone/Coffee) កំពុងជាប់ប្រភេទស្បែកជើងចាស់ឬអត់
+    const hasMismatchedShoeDefaults =
+      storeId !== 'store_default_sabayluk' &&
+      detectedTplKey !== 'shoes_fashion' &&
+      isLegacyShoePlaceholderList(currentStoreCategories);
+
+    // Filter តារាងប្រភេទផលិតផល
+    const filteredCategories = currentStoreCategories.filter(cat => {
+      const pCount = currentStoreProducts.filter(
+        p => (p.category || '').trim().toLowerCase() === (cat.name || '').trim().toLowerCase()
+      ).length;
+      const isHidden = hiddenSet.has(String(cat.id)) || hiddenSet.has(String(cat.name));
+      const q = catTableSearch.trim().toLowerCase();
+      const matchSearch = !q || (cat.name || '').toLowerCase().includes(q) || (cat.icon || '').toLowerCase().includes(q);
+      if (!matchSearch) return false;
+      if (catTableFilter === 'VISIBLE') return !isHidden;
+      if (catTableFilter === 'HIDDEN') return isHidden;
+      if (catTableFilter === 'HAS_PRODUCTS') return pCount > 0;
+      if (catTableFilter === 'EMPTY') return pCount === 0;
+      return true;
+    });
+
+    const isAllFilteredSelected =
+      filteredCategories.length > 0 &&
+      filteredCategories.every(c => selectedCatIds.includes(String(c.id || c.name)));
+
+    const existingCatNamesLower = new Set(currentStoreCategories.map(c => (c.name || '').trim().toLowerCase()));
+    const quickSuggestions = (detectedTpl?.categories || []).filter(
+      s => !existingCatNamesLower.has(s.name.trim().toLowerCase())
+    );
+
+    const activeTplPreview = BUSINESS_CATEGORY_TEMPLATES[selectedTemplateKey] || detectedTpl;
 
     return (
-      <div className="animate-in fade-in max-w-5xl mx-auto pb-16 space-y-6">
-        
-        {/* Header & Stats Banner */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-gray-200/80 shadow-xs">
-          <div className="flex items-center gap-3">
-            <span className="p-3 bg-gradient-to-tr from-blue-600 to-indigo-600 text-white rounded-2xl text-xl shadow-md shadow-blue-500/20">
-              🏷️
-            </span>
-            <div>
-              <h2 className="text-2xl font-black text-gray-900 tracking-tight flex items-center gap-2">
-                គ្រប់គ្រងប្រភេទផលិតផល <span className="text-xs font-black bg-blue-100 text-blue-700 px-2.5 py-0.5 rounded-full uppercase">Standard Categories</span>
-              </h2>
-              <p className="text-xs text-gray-500 mt-0.5">
-                កែប្រែឈ្មោះ, ជ្រើសរើស Icon SVG ស្តង់ដារ និងរៀបចំលំដាប់លំដោយសម្រាប់បង្ហាញលើទំព័រមុខហាង
-              </p>
+      <div className="animate-in fade-in max-w-6xl mx-auto pb-16 space-y-5">
+
+        {/* ⚠️ Smart Mismatch Recovery Banner (ករណីហាងលក់ PC/អេឡិចត្រូនិក... ធ្លាប់ជាប់ប្រភេទស្បែកជើងពីមុន) */}
+        {hasMismatchedShoeDefaults && (
+          <div className="bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 border-2 border-amber-300 rounded-3xl p-5 shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-amber-500 text-white flex items-center justify-center text-xl shadow-md shrink-0">
+                ⚡
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-amber-950 flex flex-wrap items-center gap-2">
+                  រកឃើញប្រភេទផលិតផលលំនាំដើម (ស្បែកជើង) មិនត្រូវនឹងប្រភេទហាង "{activeStore?.name}"!
+                </h3>
+                <p className="text-xs text-amber-800 mt-1 font-medium">
+                  ប្រព័ន្ធសម្គាល់ឃើញថាហាងរបស់អ្នកគឺជា <span className="font-black underline">{detectedTpl.label}</span>។ ចុចប៊ូតុងខាងស្ដាំដើម្បីជំនួសជាប្រភេទស្តង់ដារត្រឹមត្រូវ ({detectedTpl.categories.length} ប្រភេទ) ភ្លាមៗ!
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={isApplyingTemplate}
+              onClick={() => handleApplyCategoryTemplate(detectedTplKey, 'replace')}
+              className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-5 py-3 rounded-2xl font-black text-xs shadow-lg shadow-blue-500/25 transition cursor-pointer shrink-0 flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <span>⚡</span> ប្តូរទៅជាប្រភេទ {detectedTpl.shortLabel} ភ្លាមៗ
+            </button>
+          </div>
+        )}
+
+        {/* Header & 4 KPI Stats + Quick Toolbar */}
+        <div className="bg-white p-6 rounded-3xl border border-gray-200/80 shadow-xs space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <span className="p-3.5 bg-gradient-to-tr from-blue-600 to-indigo-600 text-white rounded-2xl text-xl shadow-md shadow-blue-500/20 shrink-0">
+                🏷️
+              </span>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
+                    គ្រប់គ្រងប្រភេទផលិតផល
+                  </h2>
+                  <span className={`text-[11px] font-black px-3 py-0.5 rounded-full border ${detectedTpl.badgeColor}`}>
+                    {detectedTpl.label}
+                  </span>
+                </div>
+                <p className="text-xs text-gray-500 mt-1">
+                  Full Option៖ ទិន្នន័យដាច់ដោយឡែកតាមហាង, គំរូតាមមុខរបរ ១ចុច, បើក/លាក់មុខហាង, ស្វែងរក, រៀបលំដាប់ និងនាំចេញ CSV
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowTemplateDrawer(prev => !prev)}
+                className={`px-4 py-2.5 rounded-2xl text-xs font-black border transition cursor-pointer flex items-center gap-2 ${
+                  showTemplateDrawer
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-md shadow-indigo-500/25'
+                    : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                }`}
+              >
+                <span>✨</span> គំរូប្រភេទតាមមុខរបរ (Templates)
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCategoriesCsv}
+                className="px-4 py-2.5 rounded-2xl text-xs font-black bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition cursor-pointer flex items-center gap-1.5"
+              >
+                <span>📥</span> Export CSV
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="bg-blue-50 px-4 py-2 rounded-2xl border border-blue-100 text-center">
-              <span className="text-[10px] font-bold text-blue-600 uppercase">ប្រភេទសរុប</span>
-              <p className="text-lg font-black text-blue-900 leading-tight">{totalCatCount}</p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="bg-blue-50/80 px-4 py-3 rounded-2xl border border-blue-100 flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-bold text-blue-600 uppercase">ប្រភេទសរុប</span>
+                <p className="text-xl font-black text-blue-950">{totalCatCount}</p>
+              </div>
+              <span className="text-xl">🗂️</span>
             </div>
-            <div className="bg-emerald-50 px-4 py-2 rounded-2xl border border-emerald-100 text-center">
-              <span className="text-[10px] font-bold text-emerald-600 uppercase">ទំនិញសរុប</span>
-              <p className="text-lg font-black text-emerald-900 leading-tight">{totalProdCount}</p>
+            <div className="bg-emerald-50/80 px-4 py-3 rounded-2xl border border-emerald-100 flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-bold text-emerald-600 uppercase">បង្ហាញលើមុខហាង</span>
+                <p className="text-xl font-black text-emerald-950">{visibleCatCount}</p>
+              </div>
+              <span className="text-xl">👁️</span>
+            </div>
+            <div className="bg-slate-50 px-4 py-3 rounded-2xl border border-slate-200 flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-bold text-slate-600 uppercase">កំពុងលាក់</span>
+                <p className="text-xl font-black text-slate-900">{hiddenCatCount}</p>
+              </div>
+              <span className="text-xl">🙈</span>
+            </div>
+            <div className="bg-amber-50/80 px-4 py-3 rounded-2xl border border-amber-100 flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-bold text-amber-700 uppercase">ប្រភេទគ្មានទំនិញ</span>
+                <p className="text-xl font-black text-amber-950">{emptyCatCount}</p>
+              </div>
+              <span className="text-xl">📭</span>
             </div>
           </div>
         </div>
 
+        {/* ✨ Industry Template Switcher Drawer (1-Click Preset Packs) ✨ */}
+        {showTemplateDrawer && (
+          <div className="bg-white p-6 rounded-3xl border-2 border-indigo-200 shadow-lg space-y-5 animate-in fade-in">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                  <span>✨</span> ទាញយកឈុតប្រភេទផលិតផលស្តង់ដារតាមមុខរបរ (1-Click Industry Packs)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  ជ្រើសរើសប្រភេទអាជីវកម្មរបស់អ្នក រួចចុច "ជំនួស" ឬ "បន្ថែមខ្វះចូល" ដោយមិនបាច់អង្គុយបង្កើតម្ដងមួយៗឡើយ
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTemplateDrawer(false)}
+                className="text-xs font-bold text-slate-500 hover:text-slate-800 bg-slate-100 px-3 py-1.5 rounded-xl self-start cursor-pointer"
+              >
+                ✕ បិទ
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {Object.values(BUSINESS_CATEGORY_TEMPLATES).map(tpl => {
+                const isActiveTpl = selectedTemplateKey === tpl.key;
+                const isRecommended = tpl.key === detectedTplKey;
+                return (
+                  <button
+                    key={tpl.key}
+                    type="button"
+                    onClick={() => setSelectedTemplateKey(tpl.key)}
+                    className={`p-3 rounded-2xl border-2 text-left transition cursor-pointer relative ${
+                      isActiveTpl
+                        ? 'border-indigo-600 bg-indigo-50/80 shadow-md shadow-indigo-500/10'
+                        : 'border-slate-200 bg-slate-50/50 hover:border-indigo-300 hover:bg-white'
+                    }`}
+                  >
+                    {isRecommended && (
+                      <span className="absolute -top-2 right-2 bg-emerald-600 text-white text-[9px] font-black px-2 py-0.5 rounded-full shadow-xs">
+                        ត្រូវនឹងហាងអ្នក
+                      </span>
+                    )}
+                    <p className="text-xs font-black text-slate-900 leading-snug">{tpl.label}</p>
+                    <p className="text-[11px] font-bold text-indigo-600 mt-1">{tpl.categories.length} ប្រភេទស្តង់ដារ</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {activeTplPreview && (
+              <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="text-xs font-black text-slate-800">
+                    បញ្ជីប្រភេទក្នុងឈុត "{activeTplPreview.label}"៖
+                  </span>
+                  <span className="text-[11px] font-bold text-slate-500">
+                    សរុប {activeTplPreview.categories.length} មុខ
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {activeTplPreview.categories.map((item, i) => (
+                    <span
+                      key={i}
+                      className="inline-flex items-center gap-1.5 bg-white border border-slate-200 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 shadow-2xs"
+                    >
+                      <span className="text-indigo-600">{renderCategorySvg(item.icon, 'w-3.5 h-3.5')}</span>
+                      {item.name}
+                    </span>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-200/80">
+                  <button
+                    type="button"
+                    disabled={isApplyingTemplate}
+                    onClick={() => handleApplyCategoryTemplate(activeTplPreview.key, 'replace')}
+                    className="bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-indigo-500/20 transition cursor-pointer disabled:opacity-50"
+                  >
+                    ⚡ ជំនួសទាំងអស់ជាឈុតនេះ (Replace)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isApplyingTemplate}
+                    onClick={() => handleApplyCategoryTemplate(activeTplPreview.key, 'append')}
+                    className="bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 px-5 py-2.5 rounded-xl text-xs font-black transition cursor-pointer disabled:opacity-50"
+                  >
+                    ➕ បន្ថែមតែប្រភេទដែលខ្វះ (Append Missing)
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {catMessage && (
-          <div className={`p-4 rounded-2xl font-black text-xs flex items-center gap-2 animate-in fade-in ${catMessage.includes('❌') ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
+          <div className={`p-4 rounded-2xl font-black text-xs flex items-center gap-2 animate-in fade-in ${catMessage.includes('❌') ? 'bg-red-50 text-red-700 border border-red-200' : catMessage.includes('⚠️') || catMessage.includes('ℹ️') ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
             <span>{catMessage.includes('❌') ? '⚠️' : '✅'}</span> {catMessage}
           </div>
         )}
 
         {/* Form បន្ថែម Category ថ្មី (Full Option Card) */}
-        <form onSubmit={handleAddCategory} className="bg-white p-7 rounded-3xl border border-gray-200/90 shadow-sm space-y-6">
+        <form onSubmit={handleAddCategory} className="bg-white p-6 sm:p-7 rounded-3xl border border-gray-200/90 shadow-sm space-y-6">
+          {/* Quick Industry Suggestions Bar */}
+          {quickSuggestions.length > 0 && (
+            <div className="bg-blue-50/70 border border-blue-200/80 rounded-2xl p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-black text-blue-900 flex items-center gap-1.5">
+                  <span>💡</span> ណែនាំរហ័សសម្រាប់ហាង {detectedTpl.shortLabel} (ចុចដើម្បីបំពេញឈ្មោះ & Icon ស្វ័យប្រវត្តិ)៖
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {quickSuggestions.slice(0, 8).map((sug, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      setNewCatName(sug.name);
+                      setNewCatIcon(sug.icon);
+                      const iconMeta = quickIcons.find(q => q.id === sug.icon);
+                      if (iconMeta?.department) setActiveDeptTab(iconMeta.department);
+                    }}
+                    className="inline-flex items-center gap-1.5 bg-white hover:bg-blue-600 hover:text-white text-slate-700 border border-blue-200 px-3 py-1 rounded-xl text-[11px] font-bold transition cursor-pointer shadow-2xs"
+                  >
+                    {renderCategorySvg(sug.icon, 'w-3.5 h-3.5')}
+                    <span>+ {sug.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide flex items-center gap-2">
-                  <span>✨</span> ១. ជ្រើសរើសរូបសញ្ញា Icon SVG តាមផ្នែកទំនិញ (ហាងគ្រប់មុខ — General Store)
+                  <span>✨</span> ១. ជ្រើសរើសរូបសញ្ញា Icon SVG តាមផ្នែកទំនិញ ({quickIcons.length}+ Icons)
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  រូបសញ្ញា SVG ស្តង់ដារជាង ៦០ មុខ បែងចែកតាមផ្នែក ដើម្បីបង្ហាញលើ Sidebar & Mobile Bar មុខហាង
+                  រួមបញ្ចូល Icon កុំព្យូទ័រ/PC, ទូរស័ព្ទ, ស្បែកជើង, សម្លៀកបំពាក់, កាហ្វេ, សម្រស់ & ទូទៅ សម្រាប់បង្ហាញលើ Sidebar មុខហាង
                 </p>
               </div>
 
@@ -11608,30 +12236,28 @@ export default function UnifiedAdminDashboard() {
               })()}
             </div>
 
-            {/* ⭐️ Filter តាមផ្នែកទំនិញ (Department Pills Switcher — ធំ ស្អាត រស់រវើក) ⭐️ */}
+            {/* Department Pills Switcher */}
             <div className="relative group/dept py-1">
-              {/* Left Arrow Button for Smooth Navigation */}
               <button
                 type="button"
                 onClick={() => scrollDeptTabs(-280)}
                 aria-label="Scroll left"
                 title="រំកិលទៅឆ្វេង"
-                className="hidden md:flex absolute -left-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-2xl bg-white/95 dark:bg-slate-800/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-700 shadow-md text-slate-700 dark:text-slate-200 hover:text-orange-600 hover:border-orange-300 hover:scale-110 active:scale-95 transition-all items-center justify-center cursor-pointer shadow-slate-200/50"
+                className="hidden md:flex absolute -left-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-md text-slate-700 hover:text-orange-600 hover:border-orange-300 hover:scale-110 active:scale-95 transition-all items-center justify-center cursor-pointer"
               >
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
                 </svg>
               </button>
 
-              {/* Scrollable Department Pills Container */}
-              <div 
+              <div
                 ref={deptScrollRef}
-                className="flex items-center gap-2 sm:gap-2.5 overflow-x-auto p-2 sm:p-2.5 bg-gradient-to-r from-slate-100/90 via-slate-50 to-slate-100/90 dark:from-slate-900/90 dark:via-slate-800/80 dark:to-slate-900/90 rounded-3xl border border-slate-200/90 dark:border-slate-700/80 shadow-inner scroll-smooth no-scrollbar"
+                className="flex items-center gap-2 sm:gap-2.5 overflow-x-auto p-2 sm:p-2.5 bg-gradient-to-r from-slate-100/90 via-slate-50 to-slate-100/90 rounded-3xl border border-slate-200/90 shadow-inner scroll-smooth no-scrollbar"
                 style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
               >
                 {CATEGORY_DEPARTMENTS.map(dept => {
-                  const count = dept.id === 'ALL' 
-                    ? quickIcons.length 
+                  const count = dept.id === 'ALL'
+                    ? quickIcons.length
                     : quickIcons.filter(i => i.department === dept.id).length;
                   const isActive = activeDeptTab === dept.id;
                   return (
@@ -11641,29 +12267,20 @@ export default function UnifiedAdminDashboard() {
                       onClick={() => setActiveDeptTab(dept.id)}
                       className={`group/btn relative px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-2xl text-xs sm:text-sm font-black whitespace-nowrap transition-all duration-200 cursor-pointer flex items-center gap-2.5 shrink-0 select-none ${
                         isActive
-                          ? `bg-gradient-to-r ${dept.color || 'from-[#ff6a00] to-[#ee5d00]'} text-white shadow-lg ${dept.shadow || 'shadow-orange-500/30'} scale-[1.03] ring-2 ring-white/60 dark:ring-white/20`
-                          : 'bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/70 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700 shadow-2xs hover:shadow-md hover:-translate-y-0.5 active:scale-95'
+                          ? `bg-gradient-to-r ${dept.color || 'from-[#ff6a00] to-[#ee5d00]'} text-white shadow-lg ${dept.shadow || 'shadow-orange-500/30'} scale-[1.03] ring-2 ring-white/60`
+                          : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/90 shadow-2xs hover:shadow-md hover:-translate-y-0.5 active:scale-95'
                       }`}
                     >
-                      {/* Icon Squircle Badge */}
                       <span className={`w-7 h-7 sm:w-8 sm:h-8 rounded-xl flex items-center justify-center text-sm sm:text-base shrink-0 transition-transform duration-200 ${
                         isActive
-                          ? 'bg-white/25 backdrop-blur-xs text-white ring-1 ring-white/40 shadow-inner'
-                          : 'bg-slate-100 dark:bg-slate-700/80 text-slate-800 dark:text-slate-100 shadow-2xs group-hover/btn:scale-110 group-hover/btn:rotate-6'
+                          ? 'bg-white/25 text-white ring-1 ring-white/40 shadow-inner'
+                          : 'bg-slate-100 text-slate-800 shadow-2xs group-hover/btn:scale-110'
                       }`}>
                         {dept.icon}
                       </span>
-
-                      {/* Label Text */}
-                      <span className="font-black tracking-wide">
-                        {dept.label}
-                      </span>
-
-                      {/* Count Badge */}
+                      <span className="font-black tracking-wide">{dept.label}</span>
                       <span className={`text-[11px] sm:text-xs font-mono font-black px-2 sm:px-2.5 py-0.5 rounded-full transition-colors shrink-0 ${
-                        isActive
-                          ? 'bg-white/30 text-white ring-1 ring-white/40 shadow-xs'
-                          : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 group-hover/btn:bg-slate-200 dark:group-hover/btn:bg-slate-600'
+                        isActive ? 'bg-white/30 text-white ring-1 ring-white/40' : 'bg-slate-100 text-slate-500'
                       }`}>
                         {count}
                       </span>
@@ -11672,13 +12289,12 @@ export default function UnifiedAdminDashboard() {
                 })}
               </div>
 
-              {/* Right Arrow Button for Smooth Navigation */}
               <button
                 type="button"
                 onClick={() => scrollDeptTabs(280)}
                 aria-label="Scroll right"
                 title="រំកិលទៅស្តាំ"
-                className="hidden md:flex absolute -right-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-2xl bg-white/95 dark:bg-slate-800/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-700 shadow-md text-slate-700 dark:text-slate-200 hover:text-orange-600 hover:border-orange-300 hover:scale-110 active:scale-95 transition-all items-center justify-center cursor-pointer shadow-slate-200/50"
+                className="hidden md:flex absolute -right-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-md text-slate-700 hover:text-orange-600 hover:border-orange-300 hover:scale-110 active:scale-95 transition-all items-center justify-center cursor-pointer"
               >
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
@@ -11686,27 +12302,27 @@ export default function UnifiedAdminDashboard() {
               </button>
             </div>
 
-            {/* 🔍 Search Icon Bar */}
+            {/* Search Icon Bar */}
             <div className="relative max-w-sm">
               <input
                 type="text"
                 value={catIconSearch}
                 onChange={(e) => setCatIconSearch(e.target.value)}
-                placeholder="🔍 ស្វែងរក Icon (ឧ. អាវ, ស្បែកជើង, កាបូប, ទូរស័ព្ទ, កាហ្វេ, ថ្នាំ...)..."
+                placeholder="🔍 ស្វែងរក Icon (ឧ. laptop, monitor, pc, phone, ស្បែកជើង, កាហ្វេ...)..."
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 outline-none focus:border-blue-500 focus:bg-white transition"
               />
               {catIconSearch && (
                 <button
                   type="button"
                   onClick={() => setCatIconSearch('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer"
                 >
                   ✕
                 </button>
               )}
             </div>
 
-            {/* ⭐️ Icons Grid បង្ហាញតាមផ្នែក និង Search ⭐️ */}
+            {/* Icons Grid */}
             {(() => {
               const filtered = quickIcons.filter(item => {
                 const matchDept = activeDeptTab === 'ALL' || item.department === activeDeptTab;
@@ -11724,7 +12340,7 @@ export default function UnifiedAdminDashboard() {
               }
 
               return (
-                <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-12 gap-2 max-h-72 overflow-y-auto p-2 border border-slate-200/80 rounded-2xl bg-slate-50/50">
+                <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-12 gap-2 max-h-64 overflow-y-auto p-2 border border-slate-200/80 rounded-2xl bg-slate-50/50">
                   {filtered.map(item => {
                     const isSelected = newCatIcon === item.id;
                     return (
@@ -11734,8 +12350,8 @@ export default function UnifiedAdminDashboard() {
                         onClick={() => setNewCatIcon(item.id)}
                         title={`${item.label} (${item.id})`}
                         className={`p-2 rounded-2xl border-2 transition-all flex flex-col items-center justify-center gap-1 font-bold text-xs cursor-pointer group ${
-                          isSelected 
-                            ? 'border-blue-600 bg-gradient-to-b from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 scale-105 z-10' 
+                          isSelected
+                            ? 'border-blue-600 bg-gradient-to-b from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 scale-105 z-10'
                             : 'border-slate-200/80 bg-white hover:border-blue-300 hover:shadow-xs text-slate-700'
                         }`}
                       >
@@ -11753,20 +12369,42 @@ export default function UnifiedAdminDashboard() {
             })()}
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-gray-700 uppercase mb-2">២. ឈ្មោះប្រភេទផលិតផលថ្មី (Category Name)</label>
-            <div className="flex flex-col sm:flex-row gap-3">
-              <input 
-                type="text" 
-                value={newCatName} 
-                onChange={(e) => setNewCatName(e.target.value)} 
-                placeholder="ឧ. ស្បែកជើងបុរស, ស្បែកជើងកែងនារី, កាបូបយួរ..." 
-                required 
-                className="flex-1 border-2 border-gray-200 p-3.5 rounded-2xl text-sm font-bold focus:border-blue-500 outline-none bg-white transition"
+          <div className="space-y-3 pt-2 border-t border-slate-100">
+            <label className="block text-xs font-bold text-gray-700 uppercase">
+              ២. ឈ្មោះប្រភេទផលិតផលថ្មី & សម្គាល់ (Category Name & Note)
+            </label>
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+              <input
+                type="text"
+                value={newCatName}
+                onChange={(e) => setNewCatName(e.target.value)}
+                placeholder={storeDefaults.placeholderExample}
+                required
+                className="md:col-span-5 border-2 border-gray-200 p-3.5 rounded-2xl text-sm font-bold focus:border-blue-500 outline-none bg-white transition"
               />
-              <button 
-                type="submit" 
-                className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-8 py-3.5 rounded-2xl font-black text-xs shadow-lg shadow-blue-600/30 transition transform hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 cursor-pointer shrink-0"
+              <input
+                type="text"
+                value={newCatNote}
+                onChange={(e) => setNewCatNote(e.target.value)}
+                placeholder="សម្គាល់ / ពណ៌នាខ្លីៗ (Optional)..."
+                className="md:col-span-4 border-2 border-gray-200 p-3.5 rounded-2xl text-xs font-bold focus:border-blue-500 outline-none bg-slate-50 focus:bg-white transition"
+              />
+              <label className="md:col-span-3 flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-2.5 cursor-pointer select-none">
+                <span className="text-xs font-black text-slate-700">
+                  {newCatVisible ? '👁️ បង្ហាញមុខហាង' : '🙈 លាក់សិន'}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={newCatVisible}
+                  onChange={(e) => setNewCatVisible(e.target.checked)}
+                  className="w-4 h-4 accent-blue-600 cursor-pointer"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                className="w-full sm:w-auto bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-8 py-3.5 rounded-2xl font-black text-xs shadow-lg shadow-blue-600/30 transition transform hover:scale-[1.01] active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <span>➕</span> បន្ថែមប្រភេទថ្មី
               </button>
@@ -11774,58 +12412,175 @@ export default function UnifiedAdminDashboard() {
           </div>
         </form>
 
-        {/* តារាងបង្ហាញបញ្ជី Categories (Drag / Move Up / Down & Edit) */}
+        {/* តារាងបង្ហាញបញ្ជី Categories (Search, Filter, Bulk Actions, Visibility Toggle, Drag/Drop & Edit) */}
         <div className="bg-white rounded-3xl shadow-sm border border-gray-200/90 overflow-hidden">
-          <div className="p-5 border-b border-gray-100 flex items-center justify-between">
-            <h3 className="font-black text-sm text-gray-900 uppercase tracking-wide flex items-center gap-2">
-              <span>📋</span> បញ្ជីប្រភេទផលិតផលដែលមានស្រាប់ ({currentStoreCategories.length})
-            </h3>
-            <span className="text-[11px] text-gray-400 font-bold hidden sm:inline">
-              (អាចចុច ▲ / ▼ ឬអូស Drag ដើម្បីរៀបលំដាប់លើមុខហាង)
-            </span>
+          <div className="p-5 border-b border-gray-100 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h3 className="font-black text-sm text-gray-900 uppercase tracking-wide flex items-center gap-2">
+                <span>📋</span> បញ្ជីប្រភេទផលិតផលដែលមានស្រាប់ ({filteredCategories.length}/{currentStoreCategories.length})
+              </h3>
+              <span className="text-[11px] text-gray-400 font-bold hidden sm:inline">
+                (អាចចុច ▲ / ▼ ឬអូស Drag ដើម្បីរៀបលំដាប់លើមុខហាង)
+              </span>
+            </div>
+
+            {/* Search & Filter Toolbar */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="relative flex-1 max-w-md">
+                <input
+                  type="text"
+                  value={catTableSearch}
+                  onChange={(e) => setCatTableSearch(e.target.value)}
+                  placeholder="🔍 ស្វែងរកឈ្មោះប្រភេទផលិតផល..."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800 outline-none focus:border-blue-500 focus:bg-white transition"
+                />
+                {catTableSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setCatTableSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: 'ALL', label: `ទាំងអស់ (${totalCatCount})` },
+                  { id: 'VISIBLE', label: `👁️ បង្ហាញ (${visibleCatCount})` },
+                  { id: 'HIDDEN', label: `🙈 លាក់ (${hiddenCatCount})` },
+                  { id: 'HAS_PRODUCTS', label: '📦 មានទំនិញ' },
+                  { id: 'EMPTY', label: `📭 គ្មានទំនិញ (${emptyCatCount})` },
+                ].map(tab => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setCatTableFilter(tab.id)}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition cursor-pointer ${
+                      catTableFilter === tab.id
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Bulk Action Bar */}
+            {selectedCatIds.length > 0 && (
+              <div className="bg-blue-50 border border-blue-200 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 animate-in fade-in">
+                <span className="text-xs font-black text-blue-900">
+                  បានជ្រើសរើស {selectedCatIds.length} ប្រភេទ
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleBulkVisibility(true)}
+                    className="bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-xl text-[11px] font-black cursor-pointer"
+                  >
+                    👁️ បើកបង្ហាញលើមុខហាង
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBulkVisibility(false)}
+                    className="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-3 py-1.5 rounded-xl text-[11px] font-black cursor-pointer"
+                  >
+                    🙈 លាក់បណ្ដោះអាសន្ន
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBulkDeleteCategories}
+                    className="bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-xl text-[11px] font-black cursor-pointer"
+                  >
+                    🗑️ លុបដែលបានរើស
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-gray-50/80 border-b border-gray-200 text-gray-500 uppercase font-black">
                 <tr>
-                  <th className="px-5 py-4 w-28 text-center">លំដាប់ (Sort)</th>
-                  <th className="px-5 py-4 w-24 text-center">Icon SVG</th>
-                  <th className="px-5 py-4">ឈ្មោះប្រភេទ (Category Name)</th>
-                  <th className="px-5 py-4 text-center">ចំនួនទំនិញក្នុងស្តុក</th>
-                  <th className="px-5 py-4 text-right pr-6">សកម្មភាព (Actions)</th>
+                  <th className="px-4 py-4 w-10 text-center">
+                    <input
+                      type="checkbox"
+                      checked={isAllFilteredSelected}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedCatIds(filteredCategories.map(c => String(c.id || c.name)));
+                        } else {
+                          setSelectedCatIds([]);
+                        }
+                      }}
+                      className="w-4 h-4 accent-blue-600 cursor-pointer"
+                    />
+                  </th>
+                  <th className="px-4 py-4 w-24 text-center">លំដាប់</th>
+                  <th className="px-4 py-4 w-24 text-center">Icon SVG</th>
+                  <th className="px-4 py-4">ឈ្មោះប្រភេទ & សម្គាល់</th>
+                  <th className="px-4 py-4 text-center">ទំនិញក្នុងស្តុក</th>
+                  <th className="px-4 py-4 text-center">មុខហាង</th>
+                  <th className="px-4 py-4 text-right pr-6">សកម្មភាព</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {currentStoreCategories.length === 0 ? (
+                {filteredCategories.length === 0 ? (
                   <tr>
-                    <td colSpan="5" className="p-12 text-center text-gray-400 font-bold">
-                      មិនទាន់មានប្រភេទផលិតផលសម្រាប់ហាងនេះទេ។ សូមបន្ថែមនៅផ្នែកខាងលើ!
+                    <td colSpan="7" className="p-12 text-center text-gray-400 font-bold">
+                      {currentStoreCategories.length === 0
+                        ? 'មិនទាន់មានប្រភេទផលិតផលសម្រាប់ហាងនេះទេ។ សូមបន្ថែម ឬជ្រើសរើសគំរូខាងលើ!'
+                        : 'រកមិនឃើញប្រភេទផលិតផលដែលត្រូវនឹងលក្ខខណ្ឌស្វែងរកទេ!'}
                     </td>
                   </tr>
                 ) : (
-                  currentStoreCategories.map((cat, idx) => {
+                  filteredCategories.map((cat) => {
+                    const realIdx = currentStoreCategories.findIndex(c => String(c.id || c.name) === String(cat.id || cat.name));
+                    const keyId = String(cat.id || cat.name);
                     const isEditing = editingCategoryId === cat.id;
-                    const activeIconId = isEditing ? editingCatIcon : (cat.icon || 'shoe');
+                    const activeIconId = isEditing ? editingCatIcon : (cat.icon || 'box');
                     const displayIcon = renderCategorySvg(activeIconId, 'w-5 h-5 text-blue-600');
-                    const pCount = currentStoreProducts.filter(p => (p.category || '').trim().toLowerCase() === (cat.name || '').trim().toLowerCase()).length;
+                    const matchedProducts = currentStoreProducts.filter(
+                      p => (p.category || '').trim().toLowerCase() === (cat.name || '').trim().toLowerCase()
+                    );
+                    const pCount = matchedProducts.length;
+                    const totalUnits = matchedProducts.reduce((sum, p) => sum + (Number(p.stock_qty) || 0), 0);
+                    const isHidden = hiddenSet.has(keyId) || hiddenSet.has(String(cat.name));
+                    const noteText = catPrefs.notes?.[keyId] || '';
 
                     return (
-                      <tr 
-                        key={cat.id || idx} 
-                        draggable
-                        onDragStart={() => handleCatDragStart(idx)}
-                        onDragOver={(e) => handleCatDragOver(e, idx)}
+                      <tr
+                        key={cat.id || realIdx}
+                        draggable={!catTableSearch && catTableFilter === 'ALL'}
+                        onDragStart={() => handleCatDragStart(realIdx)}
+                        onDragOver={(e) => handleCatDragOver(e, realIdx)}
                         onDragEnd={handleCatDragEnd}
-                        className="hover:bg-gray-50/70 transition"
+                        className={`hover:bg-gray-50/70 transition ${isHidden ? 'opacity-65 bg-slate-50/40' : ''}`}
                       >
+                        <td className="px-4 py-4 text-center">
+                          <input
+                            type="checkbox"
+                            checked={selectedCatIds.includes(keyId)}
+                            onChange={(e) => {
+                              setSelectedCatIds(prev =>
+                                e.target.checked ? [...prev, keyId] : prev.filter(x => x !== keyId)
+                              );
+                            }}
+                            className="w-4 h-4 accent-blue-600 cursor-pointer"
+                          />
+                        </td>
+
                         {/* ប៊ូតុងរំកិលលំដាប់ Up / Down */}
-                        <td className="px-5 py-4 text-center">
+                        <td className="px-4 py-4 text-center">
                           <div className="flex items-center justify-center gap-1">
                             <button
                               type="button"
-                              disabled={idx === 0}
-                              onClick={() => moveCategoryOrder(idx, -1)}
+                              disabled={realIdx <= 0}
+                              onClick={() => moveCategoryOrder(realIdx, -1)}
                               title="រំកិលឡើងលើ"
                               className="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center font-bold text-xs transition cursor-pointer"
                             >
@@ -11833,8 +12588,8 @@ export default function UnifiedAdminDashboard() {
                             </button>
                             <button
                               type="button"
-                              disabled={idx === categories.length - 1}
-                              onClick={() => moveCategoryOrder(idx, 1)}
+                              disabled={realIdx >= currentStoreCategories.length - 1}
+                              onClick={() => moveCategoryOrder(realIdx, 1)}
                               title="រំកិលចុះក្រោម"
                               className="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center font-bold text-xs transition cursor-pointer"
                             >
@@ -11844,12 +12599,12 @@ export default function UnifiedAdminDashboard() {
                         </td>
 
                         {/* Icon SVG */}
-                        <td className="px-5 py-4 text-center">
+                        <td className="px-4 py-4 text-center">
                           {isEditing ? (
-                            <select 
-                              value={editingCatIcon} 
+                            <select
+                              value={editingCatIcon}
                               onChange={(e) => setEditingCatIcon(e.target.value)}
-                              className="border-2 border-blue-500 rounded-xl p-1.5 text-xs font-bold outline-none bg-white shadow-xs max-w-[150px]"
+                              className="border-2 border-blue-500 rounded-xl p-1.5 text-xs font-bold outline-none bg-white shadow-xs max-w-[160px]"
                             >
                               {CATEGORY_DEPARTMENTS.filter(d => d.id !== 'ALL').map(dept => (
                                 <optgroup key={dept.id} label={`${dept.icon} ${dept.label}`}>
@@ -11866,27 +12621,41 @@ export default function UnifiedAdminDashboard() {
                           )}
                         </td>
 
-                        {/* ឈ្មោះប្រភេទ */}
-                        <td className="px-5 py-4 font-black text-gray-800 text-sm">
+                        {/* ឈ្មោះប្រភេទ & សម្គាល់ */}
+                        <td className="px-4 py-4 font-black text-gray-800 text-sm">
                           {isEditing ? (
-                            <input 
-                              type="text" 
-                              value={editingCatName} 
-                              onChange={(e) => setEditingCatName(e.target.value)}
-                              className="border-2 border-blue-500 rounded-xl p-2.5 text-sm font-bold w-full outline-none bg-white shadow-xs"
-                            />
+                            <div className="space-y-1.5">
+                              <input
+                                type="text"
+                                value={editingCatName}
+                                onChange={(e) => setEditingCatName(e.target.value)}
+                                className="border-2 border-blue-500 rounded-xl p-2 text-sm font-bold w-full outline-none bg-white shadow-xs"
+                              />
+                              <input
+                                type="text"
+                                value={editingCatNote}
+                                onChange={(e) => setEditingCatNote(e.target.value)}
+                                placeholder="សម្គាល់ (Optional)..."
+                                className="border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-bold w-full outline-none bg-slate-50"
+                              />
+                            </div>
                           ) : (
-                            <div className="flex items-center gap-2">
-                              <span>{cat.name}</span>
-                              <span className="text-[10px] text-gray-400 font-bold bg-gray-100 px-2 py-0.5 rounded-md">
-                                {cat.icon || 'shoe'}
-                              </span>
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span>{cat.name}</span>
+                                <span className="text-[10px] text-gray-400 font-bold bg-gray-100 px-2 py-0.5 rounded-md">
+                                  {cat.icon || 'box'}
+                                </span>
+                              </div>
+                              {noteText && (
+                                <p className="text-[11px] font-medium text-slate-500 mt-0.5">{noteText}</p>
+                              )}
                             </div>
                           )}
                         </td>
 
-                        {/* ចំនួនទំនិញជាក់ស្តែងក្នុង Category នេះ */}
-                        <td className="px-5 py-4 text-center">
+                        {/* ចំនួនទំនិញ & ស្តុក */}
+                        <td className="px-4 py-4 text-center">
                           <button
                             type="button"
                             onClick={() => {
@@ -11894,24 +12663,42 @@ export default function UnifiedAdminDashboard() {
                               setActiveTab('inventory');
                             }}
                             title="ចុចដើម្បីមើលទំនិញក្នុងស្តុកនៃប្រភេទនេះ"
-                            className="inline-flex items-center gap-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 px-3 py-1.5 rounded-xl text-xs font-black border border-blue-200 transition cursor-pointer shadow-2xs"
+                            className="inline-flex flex-col items-center bg-blue-50 hover:bg-blue-100 text-blue-700 px-3 py-1.5 rounded-xl text-xs font-black border border-blue-200 transition cursor-pointer shadow-2xs"
                           >
-                            <span>📦</span> {pCount} មុខទំនិញ
+                            <span>📦 {pCount} មុខទំនិញ</span>
+                            {pCount > 0 && (
+                              <span className="text-[10px] font-bold text-blue-500">សរុប {totalUnits} គ្រឿង</span>
+                            )}
+                          </button>
+                        </td>
+
+                        {/* បើក/លាក់ មុខហាង */}
+                        <td className="px-4 py-4 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleCategoryVisibility(cat)}
+                            className={`px-3 py-1.5 rounded-xl text-[11px] font-black border transition cursor-pointer ${
+                              isHidden
+                                ? 'bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-300'
+                                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                            }`}
+                          >
+                            {isHidden ? '🙈 លាក់' : '👁️ បង្ហាញ'}
                           </button>
                         </td>
 
                         {/* សកម្មភាព (Actions) */}
-                        <td className="px-5 py-4 text-right pr-6">
+                        <td className="px-4 py-4 text-right pr-6">
                           {isEditing ? (
                             <div className="flex items-center justify-end gap-1.5">
-                              <button 
+                              <button
                                 type="button"
-                                onClick={() => handleUpdateCategory(cat.id)}
+                                onClick={() => handleUpdateCategory(cat)}
                                 className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
                               >
                                 💾 រក្សាទុក
                               </button>
-                              <button 
+                              <button
                                 type="button"
                                 onClick={() => setEditingCategoryId(null)}
                                 className="bg-gray-200 hover:bg-gray-300 text-gray-700 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer"
@@ -11921,18 +12708,19 @@ export default function UnifiedAdminDashboard() {
                             </div>
                           ) : (
                             <div className="flex items-center justify-end gap-1.5">
-                              <button 
+                              <button
                                 type="button"
                                 onClick={() => {
                                   setEditingCategoryId(cat.id);
                                   setEditingCatName(cat.name);
-                                  setEditingCatIcon(cat.icon || 'shoe');
+                                  setEditingCatIcon(cat.icon || 'box');
+                                  setEditingCatNote(noteText);
                                 }}
                                 className="text-blue-600 hover:text-blue-800 text-xs font-bold bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-xl transition cursor-pointer"
                               >
                                 ✏️ កែប្រែ
                               </button>
-                              <button 
+                              <button
                                 type="button"
                                 onClick={() => handleDeleteCategory(cat)}
                                 className="text-red-500 hover:text-red-700 text-xs font-bold bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-xl transition cursor-pointer"

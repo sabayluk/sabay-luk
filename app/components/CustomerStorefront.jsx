@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { supabase, normalizeEnableTax } from '../../supabase';
-import { renderCategorySvg } from '../../lib/categoryIcons';
+import { renderCategorySvg, getDefaultCategoriesForStore } from '../../lib/categoryIcons';
 import { getActiveStore, isItemBelongsToStore, fetchStoreBySlug, DEFAULT_FLAGSHIP_STORE } from '../../lib/stores';
 import { getInvoiceUrl, openInvoiceInBrowser } from '../../lib/openInvoice';
 import LocationPickerModal from './LocationPickerModal';
@@ -1614,8 +1614,35 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     }
   };
 
-  const fetchCategoriesForStore = async (storeId) => {
-    const targetStoreId = storeId || currentStore?.id || 'store_default_sabayluk';
+  const applyCategoryPrefsForStore = (rawCats, targetStoreId, storeObj) => {
+    let prefs = storeObj?.settings?.categoryPrefs || currentStore?.settings?.categoryPrefs || null;
+    if (!prefs && typeof window !== 'undefined') {
+      try {
+        const cached = localStorage.getItem(`sabay_categories_prefs_${targetStoreId}`);
+        if (cached) prefs = JSON.parse(cached);
+      } catch (_) {}
+    }
+    const hiddenSet = new Set((prefs?.hiddenIds || []).map(String));
+    const orderList = Array.isArray(prefs?.order) ? prefs.order.map(String) : [];
+
+    const visibleCats = (rawCats || []).filter(c => !hiddenSet.has(String(c.id)) && !hiddenSet.has(String(c.name)));
+    if (orderList.length === 0) return visibleCats;
+
+    return [...visibleCats].sort((a, b) => {
+      const idxA = orderList.indexOf(String(a.id));
+      const idxB = orderList.indexOf(String(b.id));
+      const posA = idxA !== -1 ? idxA : orderList.indexOf(String(a.name));
+      const posB = idxB !== -1 ? idxB : orderList.indexOf(String(b.name));
+      if (posA !== -1 && posB !== -1) return posA - posB;
+      if (posA !== -1) return -1;
+      if (posB !== -1) return 1;
+      return 0;
+    });
+  };
+
+  const fetchCategoriesForStore = async (storeId, storeObj = null) => {
+    const targetStoreObj = storeObj || currentStore;
+    const targetStoreId = storeId || targetStoreObj?.id || 'store_default_sabayluk';
     try {
       let query = supabase.from('categories').select('*');
       if (targetStoreId === 'store_default_sabayluk') {
@@ -1623,26 +1650,23 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       } else {
         query = query.eq('store_id', targetStoreId);
       }
-      const { data: catData, error: catError } = await query;
+      const { data: catData, error: catError } = await query.order('created_at', { ascending: true });
       if (!catError && catData && catData.length > 0) {
         const scoped = catData.filter(c => isItemBelongsToStore(c, targetStoreId));
-        if (scoped.length > 0) {
-          setCategories(scoped);
-        } else if (targetStoreId === 'store_default_sabayluk') {
-          setCategories(catData);
-        } else {
-          setCategories([]);
-        }
+        const finalCats = scoped.length > 0 ? scoped : (targetStoreId === 'store_default_sabayluk' ? catData : []);
+        setCategories(applyCategoryPrefsForStore(finalCats, targetStoreId, targetStoreObj));
       } else {
         if (targetStoreId === 'store_default_sabayluk') {
-          setCategories([
+          setCategories(applyCategoryPrefsForStore([
             { id: '1', name: 'ស្បែកជើង', icon: 'shoe' },
             { id: '2', name: 'នាឡិកា', icon: 'watch' },
             { id: '3', name: 'កាបូប', icon: 'bag' },
             { id: '4', name: 'ខ្សែក្រវ៉ាត់', icon: 'belt' },
-          ]);
+          ], targetStoreId, targetStoreObj));
         } else {
-          setCategories([]);
+          // ហាងទើបបង្កើតថ្មី៖ ទាញយកប្រភេទផលិតផលតាមមុខរបររបស់ហាង (PC/Phone/Fashion/Coffee...) ជំនួសឱ្យប្រភេទស្បែកជើង
+          const smartCats = getDefaultCategoriesForStore(targetStoreObj || { id: targetStoreId });
+          setCategories(applyCategoryPrefsForStore(smartCats, targetStoreId, targetStoreObj));
         }
       }
     } catch (e) {}
@@ -1776,7 +1800,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
 
       // Fetch products and categories strictly for this store
       await fetchProductsForStore(active.id);
-      await fetchCategoriesForStore(active.id);
+      await fetchCategoriesForStore(active.id, active);
       await fetchRecentPurchases(active.id);
     };
 

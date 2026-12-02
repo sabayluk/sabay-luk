@@ -646,11 +646,12 @@ function RegisterStoreForm() {
                     className="w-full bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 focus:border-[#ff6a00] rounded-2xl px-4 py-3 text-sm font-bold text-slate-800 outline-none transition cursor-pointer"
                   >
                     <option value="shoes_fashion">👟 ស្បែកជើង និងម៉ូដសម្លៀកបំពាក់</option>
+                    <option value="computer_pc">💻 ហាងកុំព្យូទ័រ, PC Build & គ្រឿង IT</option>
+                    <option value="electronics">📱 ទូរស័ព្ទ & គ្រឿងអេឡិចត្រូនិក</option>
                     <option value="clothing">👗 សម្លៀកបំពាក់ & កាបូប</option>
                     <option value="cosmetics">💄 គ្រឿងសម្អាង & ថែរក្សាសម្រស់</option>
                     <option value="grocery">🏪 តូបលក់រាយ & គ្រឿងទេស</option>
                     <option value="coffee_drink">☕ ហាងកាហ្វេ & ភេសជ្ជៈ</option>
-                    <option value="electronics">📱 ទូរស័ព្ទ & គ្រឿងអេឡិចត្រូនិក</option>
                     <option value="other">📦 អាជីវកម្មទូទៅផ្សេងៗ</option>
                   </select>
                 </div>
