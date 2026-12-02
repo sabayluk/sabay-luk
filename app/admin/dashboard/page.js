@@ -2543,8 +2543,12 @@ export default function UnifiedAdminDashboard() {
     return !!preset[permissionKey];
   };
 
-  // Auto redirect if current staff lacks permission for active tab
+  // Auto redirect if current staff lacks permission for active tab or non-master tries to open platform stores tab
   useEffect(() => {
+    if (activeTab === 'stores' && !canManageStores) {
+      setActiveTab('pos');
+      return;
+    }
     if (!currentStaff) return;
     if (currentStaff.role === 'ADMIN') return;
 
@@ -40975,8 +40979,8 @@ export default function UnifiedAdminDashboard() {
               </div>
             </div>
 
-            {/* Store Switcher Dropdown (If multi-store) */}
-            {registeredStores && registeredStores.length > 1 && (
+            {/* Store Switcher Dropdown (ផ្តាច់មុខសម្រាប់តែ Master Owner ឬ Platform Admin — ហាមហាងតូចៗមើលឃើញហាងដទៃ!) */}
+            {(isMasterOwner || canManageStores) && registeredStores && registeredStores.length > 1 && (
               <div className="flex items-center gap-2 bg-white/10 backdrop-blur-md p-1.5 rounded-2xl border border-white/15">
                 <span className="text-xs font-bold text-slate-300 pl-2 whitespace-nowrap">ប្តូរហាងកំណត់៖</span>
                 <select
@@ -42767,15 +42771,6 @@ export default function UnifiedAdminDashboard() {
                     tag: activeStore?.plan ? `${activeStore.plan}` : 'FREE', 
                     iconColor: 'text-amber-400',
                     isSpecial: true
-                  },
-                  { 
-                    id: 'faq_support', 
-                    name: 'ជំនួយ & FAQs ម្ចាស់ហាង', 
-                    icon: '💡', 
-                    perm: 'staff', 
-                    tag: 'ជំនួយ ↗', 
-                    iconColor: 'text-amber-400',
-                    linkUrl: '/faq'
                   },
                   ...(canManageStores ? [{ id: 'stores', name: 'គ្រប់គ្រងហាងទាំងអស់', icon: '🌐', perm: 'stores', countText: inactiveStores.length > 0 ? `⚠️ ${inactiveStores.length} អសកម្ម` : `${registeredStores.length} ហាង`, iconColor: inactiveStores.length > 0 ? 'text-rose-400' : 'text-amber-400', isSpecial: true }] : [])
                 ]
