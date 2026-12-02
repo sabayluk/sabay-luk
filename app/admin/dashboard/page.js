@@ -5858,8 +5858,10 @@ export default function UnifiedAdminDashboard() {
       alert('មិនមានទិន្នន័យទំនិញសម្រាប់នាំចេញទេ!');
       return;
     }
+    const canCost = hasStaffPermission('canViewCost');
     const headers = [
-      'ID', 'ឈ្មោះទំនិញ', 'បាកូដ_SKU', 'ប្រភេទ_Category', 'តម្លៃដើមទុន_Cost($)',
+      'ID', 'ឈ្មោះទំនិញ', 'បាកូដ_SKU', 'ប្រភេទ_Category',
+      ...(canCost ? ['តម្លៃដើមទុន_Cost($)'] : []),
       'តម្លៃលក់រាយ_Price($)', 'បញ្ចុះតម្លៃរាយ($)', 'តម្លៃបោះដុំ_Wholesale($)', 'បញ្ចុះតម្លៃដុំ($)',
       'ស្តុកសរុប_Stock', 'កម្រិតស្តុកទាប_Alert', 'ស្ថានភាព_Status'
     ];
@@ -5868,7 +5870,7 @@ export default function UnifiedAdminDashboard() {
       `"${(p.name || '').replace(/"/g, '""')}"`,
       `"${(p.sku || '').replace(/"/g, '""')}"`,
       `"${(p.category || '').replace(/"/g, '""')}"`,
-      `"${parseFloat(p.cost_price || 0).toFixed(2)}"`,
+      ...(canCost ? [`"${parseFloat(p.cost_price || 0).toFixed(2)}"`] : []),
       `"${parseFloat(p.price || 0).toFixed(2)}"`,
       `"${parseFloat(p.retail_discount || 0).toFixed(2)}"`,
       `"${parseFloat(p.wholesale_price || 0).toFixed(2)}"`,
@@ -5943,19 +5945,21 @@ export default function UnifiedAdminDashboard() {
       alert('មិនមានទិន្នន័យទំនិញសម្រាប់នាំចេញទេ!');
       return;
     }
+    const canCost = hasStaffPermission('canViewCost');
     const headers = [
-      'ID', 'ឈ្មោះទំនិញ', 'បាកូដ_SKU', 'ប្រភេទ_Category', 'តម្លៃដើមទុន_Cost($)',
+      'ID', 'ឈ្មោះទំនិញ', 'បាកូដ_SKU', 'ប្រភេទ_Category',
+      ...(canCost ? ['តម្លៃដើមទុន_Cost($)'] : []),
       'តម្លៃលក់រាយ_Price($)', 'បញ្ចុះតម្លៃរាយ($)', 'តម្លៃបោះដុំ_Wholesale($)', 'បញ្ចុះតម្លៃដុំ($)',
       'ស្តុកសរុប_Stock', 'កម្រិតស្តុកទាប_Alert', 'ស្ថានភាព_Status'
     ];
-    const data = [
+    const wsData = [
       headers,
       ...products.map(p => [
         p.id,
         p.name || '',
         p.sku || '',
         p.category || '',
-        parseFloat(p.cost_price || 0),
+        ...(canCost ? [parseFloat(p.cost_price || 0)] : []),
         parseFloat(p.price || 0),
         parseFloat(p.retail_discount || 0),
         parseFloat(p.wholesale_price || 0),
@@ -5965,8 +5969,6 @@ export default function UnifiedAdminDashboard() {
         p.stock_qty <= 0 ? 'អស់ស្តុក' : p.stock_qty <= (p.low_stock_alert || 5) ? 'ស្តុកជិតអស់' : 'មានក្នុងស្តុក'
       ])
     ];
-
-    const wsData = [headers, ...rows];
     const XLSX = await getXlsx();
     const ws = XLSX.utils.aoa_to_sheet(wsData);
     ws['!cols'] = [
@@ -10514,47 +10516,60 @@ export default function UnifiedAdminDashboard() {
                 </div>
 
                 {/* ⭐️ LIVE PROFIT ANALYZER WIDGET ⭐️ */}
-                <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/50 to-white border-2 border-emerald-200 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-black uppercase text-emerald-900 flex items-center gap-1">
-                      <span>✨</span> វិភាគប្រាក់ចំណេញ (Live Profit)
-                    </span>
-                    {numCost > 0 && numRetail > 0 ? (
-                      profitMarginPct >= 35 ? (
-                        <span className="text-[10px] font-black bg-emerald-600 text-white px-2 py-0.5 rounded-md">🟢 ចំណេញខ្ពស់</span>
-                      ) : profitMarginPct >= 15 ? (
-                        <span className="text-[10px] font-black bg-amber-500 text-white px-2 py-0.5 rounded-md">🟡 ចំណេញមធ្យម</span>
-                      ) : unitProfit > 0 ? (
-                        <span className="text-[10px] font-black bg-orange-500 text-white px-2 py-0.5 rounded-md">🟠 ចំណេញស្តើង</span>
+                {hasStaffPermission('canViewCost') ? (
+                  <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/50 to-white border-2 border-emerald-200 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black uppercase text-emerald-900 flex items-center gap-1">
+                        <span>✨</span> វិភាគប្រាក់ចំណេញ (Live Profit)
+                      </span>
+                      {numCost > 0 && numRetail > 0 ? (
+                        profitMarginPct >= 35 ? (
+                          <span className="text-[10px] font-black bg-emerald-600 text-white px-2 py-0.5 rounded-md">🟢 ចំណេញខ្ពស់</span>
+                        ) : profitMarginPct >= 15 ? (
+                          <span className="text-[10px] font-black bg-amber-500 text-white px-2 py-0.5 rounded-md">🟡 ចំណេញមធ្យម</span>
+                        ) : unitProfit > 0 ? (
+                          <span className="text-[10px] font-black bg-orange-500 text-white px-2 py-0.5 rounded-md">🟠 ចំណេញស្តើង</span>
+                        ) : (
+                          <span className="text-[10px] font-black bg-rose-600 text-white px-2 py-0.5 rounded-md">🔴 ខាតដើម</span>
+                        )
                       ) : (
-                        <span className="text-[10px] font-black bg-rose-600 text-white px-2 py-0.5 rounded-md">🔴 ខាតដើម</span>
-                      )
-                    ) : (
-                      <span className="text-[10px] text-slate-400 font-bold">បញ្ចូលតម្លៃដើម្បីគិត</span>
-                    )}
-                  </div>
+                        <span className="text-[10px] text-slate-400 font-bold">បញ្ចូលតម្លៃដើម្បីគិត</span>
+                      )}
+                    </div>
 
-                  <div className="text-xs space-y-1 pt-1 border-t border-emerald-100 text-slate-700">
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-500">តម្លៃលក់ចេញពិត:</span>
-                      <b className="text-sm font-black text-emerald-700">$${finalRetail.toFixed(2)}</b>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-500">ប្រាក់ចំណេញ/១គូ:</span>
-                      <b className={`font-black ${unitProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                        {unitProfit >= 0 ? '+' : ''}$${unitProfit.toFixed(2)}
-                      </b>
-                    </div>
-                    <div className="flex justify-between items-center text-[11px]">
-                      <span className="text-slate-400">អត្រាចំណេញ (Margin):</span>
-                      <b className="font-bold text-slate-700">{profitMarginPct.toFixed(1)}%</b>
-                    </div>
-                    <div className="flex justify-between items-center text-[11px]">
-                      <span className="text-slate-400">អត្រាកំណើន (Markup):</span>
-                      <b className="font-bold text-slate-700">{markupPct.toFixed(1)}%</b>
+                    <div className="text-xs space-y-1 pt-1 border-t border-emerald-100 text-slate-700">
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-500">តម្លៃលក់ចេញពិត:</span>
+                        <b className="text-sm font-black text-emerald-700">$${finalRetail.toFixed(2)}</b>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-500">ប្រាក់ចំណេញ/១គូ:</span>
+                        <b className={`font-black ${unitProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                          {unitProfit >= 0 ? '+' : ''}$${unitProfit.toFixed(2)}
+                        </b>
+                      </div>
+                      <div className="flex justify-between items-center text-[11px]">
+                        <span className="text-slate-400">អត្រាចំណេញ (Margin):</span>
+                        <b className="font-bold text-slate-700">{profitMarginPct.toFixed(1)}%</b>
+                      </div>
+                      <div className="flex justify-between items-center text-[11px]">
+                        <span className="text-slate-400">អត្រាកំណើន (Markup):</span>
+                        <b className="font-bold text-slate-700">{markupPct.toFixed(1)}%</b>
+                      </div>
                     </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="p-4 rounded-2xl bg-slate-100 border border-slate-200 space-y-1.5 text-xs">
+                    <div className="flex justify-between items-center">
+                      <span className="text-slate-500 font-bold">តម្លៃលក់ចេញពិត:</span>
+                      <b className="text-sm font-black text-emerald-700">${finalRetail.toFixed(2)}</b>
+                    </div>
+                    <p className="text-[11px] font-bold text-slate-500 flex items-center gap-1.5">
+                      <span>🔒</span>
+                      <span>ប្រាក់ចំណេញ & Margin ត្រូវបានលាក់ (គ្មានសិទ្ធិ canViewCost)</span>
+                    </p>
+                  </div>
+                )}
 
                 {/* WHOLESALE ACCORDION */}
                 <div className="border border-slate-200 rounded-2xl overflow-hidden">
@@ -15408,11 +15423,13 @@ export default function UnifiedAdminDashboard() {
                   <span className="text-[11px] font-black text-red-800 uppercase">២. ថ្លៃដើម (COGS)</span>
                   <span className="text-sm">📦</span>
                 </div>
-                <p className="text-xl font-black text-red-600 mt-1 font-mono">-${totalCost.toFixed(2)}</p>
+                <p className="text-xl font-black text-red-600 mt-1 font-mono">
+                  {hasStaffPermission('canViewCost') ? `-$${totalCost.toFixed(2)}` : '🔒 លាក់'}
+                </p>
               </div>
               <div className="text-[10px] text-red-700 space-y-0.5 pt-1.5 border-t border-red-200">
                 <div className="flex justify-between"><span>លក់បានសុទ្ធ:</span> <b>{totalItemsSold} ឯកតា</b></div>
-                <div className="flex justify-between"><span>ធៀបចំណូល:</span> <b>{totalRevenue > 0 ? ((totalCost / totalRevenue) * 100).toFixed(1) : 0}%</b></div>
+                <div className="flex justify-between"><span>ធៀបចំណូល:</span> <b>{hasStaffPermission('canViewCost') ? `${totalRevenue > 0 ? ((totalCost / totalRevenue) * 100).toFixed(1) : 0}%` : '🔒'}</b></div>
               </div>
             </div>
 
@@ -15423,10 +15440,12 @@ export default function UnifiedAdminDashboard() {
                   <span className="text-[11px] font-black text-blue-900 uppercase">៣. ចំណេញដុល (Gross)</span>
                   <span className="text-sm">📈</span>
                 </div>
-                <p className="text-xl font-black text-blue-700 mt-1 font-mono">+${grossProfit.toFixed(2)}</p>
+                <p className="text-xl font-black text-blue-700 mt-1 font-mono">
+                  {hasStaffPermission('canViewCost') ? `+$${grossProfit.toFixed(2)}` : '🔒 លាក់'}
+                </p>
               </div>
               <div className="text-[10px] text-blue-800 space-y-0.5 pt-1.5 border-t border-blue-200">
-                <div className="flex justify-between"><span>Gross Margin:</span> <b>{profitMargin.toFixed(1)}%</b></div>
+                <div className="flex justify-between"><span>Gross Margin:</span> <b>{hasStaffPermission('canViewCost') ? `${profitMargin.toFixed(1)}%` : '🔒'}</b></div>
                 <div className="flex justify-between"><span>ពន្ធ VAT:</span> <b>${totalTaxCollected.toFixed(2)}</b></div>
               </div>
             </div>
@@ -15456,12 +15475,12 @@ export default function UnifiedAdminDashboard() {
                   <span className="text-sm">{realNetProfit >= 0 ? '🏆' : '📉'}</span>
                 </div>
                 <p className={`text-xl font-black mt-1 font-mono ${realNetProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                  {realNetProfit >= 0 ? '+' : ''}${realNetProfit.toFixed(2)}
+                  {hasStaffPermission('canViewCost') ? `${realNetProfit >= 0 ? '+' : ''}$${realNetProfit.toFixed(2)}` : '🔒 លាក់'}
                 </p>
               </div>
               <div className={`text-[10px] space-y-0.5 pt-1.5 border-t ${realNetProfit >= 0 ? 'text-emerald-800 border-emerald-200' : 'text-rose-700 border-rose-200'}`}>
-                <div className="flex justify-between"><span>Net Margin:</span> <b className="font-black">{realNetMargin.toFixed(1)}%</b></div>
-                <div className="flex justify-between"><span>គិតជាប្រាក់រៀល:</span> <b>≈ {Math.round(realNetProfit * exchangeRate).toLocaleString()} ៛</b></div>
+                <div className="flex justify-between"><span>Net Margin:</span> <b className="font-black">{hasStaffPermission('canViewCost') ? `${realNetMargin.toFixed(1)}%` : '🔒'}</b></div>
+                <div className="flex justify-between"><span>គិតជាប្រាក់រៀល:</span> <b>{hasStaffPermission('canViewCost') ? `≈ ${Math.round(realNetProfit * exchangeRate).toLocaleString()} ៛` : '🔒 លាក់'}</b></div>
               </div>
             </div>
           </div>
@@ -26749,21 +26768,59 @@ export default function UnifiedAdminDashboard() {
   const handleUpgradeSlipSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (!selectedUpgradePlan) return;
-    if (selectedUpgradePlan.priceMonthly > 0 && !upgradeSlipPreview && !upgradeSlipFile) {
+    const planInfo = STORE_PLANS[selectedUpgradePlan.key] || STORE_PLANS.PRO;
+    const rawAmount = selectedUpgradePlan.key === 'FREE'
+      ? 0
+      : (upgradeBillingCycle === 'yearly' ? selectedUpgradePlan.priceYearly : selectedUpgradePlan.priceMonthly);
+    const proration = getPlanProrationInfo(activeStore);
+    const isUpgradingPaidDiff = selectedUpgradePlan.key !== 'FREE' && selectedUpgradePlan.key !== activeStore?.plan;
+    const creditDiscount = (isUpgradingPaidDiff && proration.remainingCredit > 0 && rawAmount > 0)
+      ? Math.min(rawAmount, proration.remainingCredit)
+      : 0;
+    const totalAmount = selectedUpgradePlan.key === 'FREE'
+      ? 0
+      : Math.max(0, Number((rawAmount - creditDiscount).toFixed(2)));
+
+    if (totalAmount > 0 && !upgradeSlipPreview && !upgradeSlipFile) {
       alert('សូម Upload រូបភាពបង្កាន់ដៃផ្ទេរប្រាក់ (Slip) ជាមុនសិន!');
       return;
     }
     setUpgradeSubmitting(true);
     try {
-      const planInfo = STORE_PLANS[selectedUpgradePlan.key] || STORE_PLANS.PRO;
-      const rawAmount = upgradeBillingCycle === 'yearly' ? selectedUpgradePlan.priceYearly : selectedUpgradePlan.priceMonthly;
-      const proration = getPlanProrationInfo(activeStore);
-      const creditDiscount = (selectedUpgradePlan.key !== 'FREE' && proration.remainingCredit > 0 && rawAmount > 0)
-        ? Math.min(rawAmount, proration.remainingCredit)
-        : 0;
-      const totalAmount = Math.max(0, Number((rawAmount - creditDiscount).toFixed(2)));
+      // 1. Handle direct Free ($0) plan switch without requiring slip approval
+      if (selectedUpgradePlan.key === 'FREE') {
+        const freePlan = STORE_PLANS.FREE;
+        if (activeStore) {
+          const updatedFreeStore = {
+            ...activeStore,
+            plan: 'FREE',
+            billing_cycle: 'monthly',
+            plan_expires_at: null,
+            max_products: freePlan.maxProducts || 15,
+            max_staff: freePlan.maxStaff || 1
+          };
+          setActiveStore(updatedFreeStore);
+          setActiveStoreState(updatedFreeStore);
+          const stores = getLocalStores().map(s => s.id === updatedFreeStore.id ? updatedFreeStore : s);
+          saveLocalStores(stores);
+          try {
+            await supabase.from('stores').update({
+              plan: 'FREE',
+              max_products: updatedFreeStore.max_products,
+              max_staff: updatedFreeStore.max_staff
+            }).eq('id', updatedFreeStore.id);
+          } catch (_) {}
+        }
+        setUpgradePlanModalOpen(false);
+        setUpgradeSlipFile(null);
+        setUpgradeSlipPreview(null);
+        setUpgradeTxRef('');
+        setToastNotification('🎁 បានប្ដូរទៅគម្រោង Free ($0) រួចរាល់!');
+        setTimeout(() => setToastNotification(null), 4000);
+        return;
+      }
 
-      // 1. Upload slip image to Supabase storage if file is present
+      // 2. Upload slip image to Supabase storage if file is present
       let finalSlipUrl = upgradeSlipPreview || '';
       if (upgradeSlipFile) {
         try {
@@ -26777,7 +26834,7 @@ export default function UnifiedAdminDashboard() {
         } catch (_) {}
       }
 
-      // 2. Record payment in Supabase & local state
+      // 3. Record payment in Supabase & local state (keeps store active without resetting status)
       await submitSubscriptionPayment({
         storeId: activeStore?.id || 'store_default_sabayluk',
         storeName: activeStore?.name || 'My Store',
@@ -26790,7 +26847,7 @@ export default function UnifiedAdminDashboard() {
         notes: upgradeTxRef ? `Ref: ${upgradeTxRef} (តម្លៃដើម ${rawAmount} - កាត់កងសល់ ${creditDiscount.toFixed(2)} = ត្រូវបង់ ${totalAmount})` : `ស្នើសុំដំឡើងគម្រោង ${selectedUpgradePlan.name} (${upgradeBillingCycle === 'yearly' ? 'ប្រចាំឆ្នាំ' : 'ប្រចាំខែ'}) - កាត់កងសល់ ${creditDiscount.toFixed(2)} ត្រូវបង់ ${totalAmount}`
       });
 
-      // 3. Send instant Telegram notification to Master Admin
+      // 4. Send instant Telegram notification to Master Admin
       try {
         fetch('/api/telegram', {
           method: 'POST',
@@ -26812,23 +26869,11 @@ export default function UnifiedAdminDashboard() {
         setAllSubscriptionPayments(getSubscriptionPayments());
       }
 
-      // Update store status to pending approval if paid plan
-      if (activeStore && selectedUpgradePlan.priceMonthly > 0) {
-        const updatedStore = {
-          ...activeStore,
-          status: 'PENDING_APPROVAL'
-        };
-        setActiveStore(updatedStore);
-        setActiveStoreState(updatedStore);
-        const stores = getLocalStores().map(s => s.id === updatedStore.id ? updatedStore : s);
-        saveLocalStores(stores);
-      }
-
       setUpgradePlanModalOpen(false);
       setUpgradeSlipFile(null);
       setUpgradeSlipPreview(null);
       setUpgradeTxRef('');
-      setToastNotification(`🎉 បានផ្ញើបង្កាន់ដៃជោគជ័យ! Admin នឹងពិនិត្យ និង Approve គម្រោង ${selectedUpgradePlan.name} ជូនក្នុងពេលឆាប់ៗ!`);
+      setToastNotification(`🎉 បានផ្ញើសំណើដំឡើងគម្រោងជោគជ័យ! Admin នឹងពិនិត្យ និង Approve គម្រោង ${selectedUpgradePlan.name} ជូនក្នុងពេលឆាប់ៗ!`);
       setTimeout(() => setToastNotification(null), 5000);
     } catch (err) {
       alert('មានបញ្ហាក្នុងការផ្ញើបង្កាន់ដៃ! សូមព្យាយាមម្តងទៀត: ' + err.message);
@@ -26884,7 +26929,7 @@ export default function UnifiedAdminDashboard() {
                   <span>📦</span> ស្តុក: <b>{products.length} / {activeStore?.max_products || 15}</b>
                 </span>
                 <span className="px-3 py-1 rounded-xl bg-white/10 text-white font-bold border border-white/15 flex items-center gap-1.5">
-                  <span>👥</span> បុគ្គលិក: <b>{staffList.length} / {activeStore?.max_staff || 2}</b>
+                  <span>👥</span> បុគ្គលិក: <b>{staffList.length} / {activeStore?.max_staff || 1}</b>
                 </span>
                 <span className="px-3 py-1 rounded-xl bg-white/10 text-white font-bold border border-white/15 flex items-center gap-1.5">
                   <span>⏳</span> {expiryInfo.isExpired ? '⚠️ ផុតកំណត់ហើយ' : (expiryInfo.isNever ? '🎁 Free អចិន្ត្រៃយ៍' : `សល់ ${expiryInfo.daysLeft} ថ្ងៃ (ប្រើអស់ ${expiryInfo.daysUsed} ថ្ងៃ)`)}
@@ -29254,11 +29299,15 @@ export default function UnifiedAdminDashboard() {
                 <div className="mt-2.5">
                   <div className="flex items-baseline gap-1.5">
                     <span className="text-3xl font-black text-amber-700">
-                      ${totalInflowCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {hasStaffPermission('canViewCost')
+                        ? `$${totalInflowCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                        : '🔒 លាក់'}
                     </span>
                   </div>
                   <p className="text-[11px] text-gray-500 font-bold mt-1">
-                    ប្រមាណ: <span className="text-gray-800 font-black">៛{Math.round(totalInflowCost * 4100).toLocaleString()}</span> រៀល
+                    {hasStaffPermission('canViewCost')
+                      ? <>ប្រមាណ: <span className="text-gray-800 font-black">៛{Math.round(totalInflowCost * 4100).toLocaleString()}</span> រៀល</>
+                      : 'គ្មានសិទ្ធិមើលថ្លៃដើមទុន'}
                   </p>
                 </div>
               </div>
@@ -38921,12 +38970,13 @@ export default function UnifiedAdminDashboard() {
                         const wb = XLSX.utils.book_new();
 
                         // Sheet 1: Products
+                        const canCostBackup = hasStaffPermission('canViewCost');
                         const prodsData = products.map((p, i) => ({
                           'ល.រ': i + 1,
                           'ឈ្មោះទំនិញ': p.name,
                           'SKU': p.sku || '',
                           'ប្រភេទ': p.category || p.category_name || '',
-                          'តម្លៃដើម ($)': p.cost_price || 0,
+                          ...(canCostBackup ? { 'តម្លៃដើម ($)': p.cost_price || 0 } : {}),
                           'តម្លៃលក់ ($)': p.price || 0,
                           'ស្តុកជាក់ស្តែង': p.stock_qty || p.stock || 0
                         }));
@@ -43663,7 +43713,11 @@ export default function UnifiedAdminDashboard() {
         const targetPlan = UPGRADE_PLANS_LIST.find(p => p.key === limitModalTierKey) || UPGRADE_PLANS_LIST[1]; // default STARTER
         const isYearly = limitModalCycle === 'yearly';
         const rawPrice = isYearly ? targetPlan.priceYearly : targetPlan.priceMonthly;
-        const finalPrice = rawPrice;
+        const isUpgradingPaidDiff = targetPlan.key !== 'FREE' && targetPlan.key !== currentPlanKey;
+        const creditDiscount = (isUpgradingPaidDiff && proration.remainingCredit > 0 && rawPrice > 0)
+          ? Math.min(rawPrice, proration.remainingCredit)
+          : 0;
+        const finalPrice = Math.max(0, Number((rawPrice - creditDiscount).toFixed(2)));
         const finalPriceKHR = Math.round(finalPrice * 4100).toLocaleString();
         
         // Meter calculation
@@ -43950,10 +44004,15 @@ export default function UnifiedAdminDashboard() {
       {upgradePlanModalOpen && (() => {
         const plan = selectedUpgradePlan || UPGRADE_PLANS_LIST.find(p => p.key === 'STARTER') || UPGRADE_PLANS_LIST[1];
         const proration = getPlanProrationInfo(activeStore);
-        const rawAmount = upgradeBillingCycle === 'yearly' ? plan.priceYearly : plan.priceMonthly;
-        const totalAmount = rawAmount;
-        const creditDiscount = 0;
+        const isFreePlan = plan.key === 'FREE';
+        const rawAmount = isFreePlan ? 0 : (upgradeBillingCycle === 'yearly' ? plan.priceYearly : plan.priceMonthly);
+        const isUpgradingPaidDiff = !isFreePlan && plan.key !== activeStore?.plan;
+        const creditDiscount = (isUpgradingPaidDiff && proration.remainingCredit > 0 && rawAmount > 0)
+          ? Math.min(rawAmount, proration.remainingCredit)
+          : 0;
+        const totalAmount = isFreePlan ? 0 : Math.max(0, Number((rawAmount - creditDiscount).toFixed(2)));
         const khrAmount = Math.round(totalAmount * 4100).toLocaleString();
+        const requiresSlip = !isFreePlan && totalAmount > 0;
 
         return (
           <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-200">
@@ -43989,6 +44048,70 @@ export default function UnifiedAdminDashboard() {
 
               {/* ⭐️ SCROLLABLE 2-COLUMN RESPONSIVE BODY ⭐️ */}
               <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
+
+                {/* ⭐️ IN-MODAL BILLING CYCLE & PLAN SELECTOR CONTROLS ⭐️ */}
+                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                      <span>🔄</span>
+                      <span>ជ្រើសរើសកញ្ចប់ & វដ្តបង់ប្រាក់ក្នុងផ្ទាំងនេះផ្ទាល់:</span>
+                    </span>
+                    <div className="inline-flex p-1 bg-slate-200/80 rounded-xl border border-slate-300/60 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={() => setUpgradeBillingCycle('monthly')}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-black transition cursor-pointer ${
+                          upgradeBillingCycle === 'monthly' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        📅 ប្រចាំខែ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUpgradeBillingCycle('yearly')}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-black transition cursor-pointer flex items-center gap-1 ${
+                          upgradeBillingCycle === 'yearly' ? 'bg-gradient-to-r from-[#ff6a00] to-amber-500 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <span>🎉 ប្រចាំឆ្នាំ</span>
+                        <span className="text-[9px] bg-white/25 px-1.5 rounded-full">-20%</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Horizontal 7-Plan Pill Selector */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+                    {UPGRADE_PLANS_LIST.map((p) => {
+                      const isSel = plan.key === p.key;
+                      const isCur = activeStore?.plan === p.key;
+                      const pPrice = p.key === 'FREE' ? 0 : (upgradeBillingCycle === 'yearly' ? p.priceYearly : p.priceMonthly);
+                      return (
+                        <button
+                          key={p.key}
+                          type="button"
+                          onClick={() => setSelectedUpgradePlan(p)}
+                          className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-black whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                            isSel
+                              ? 'bg-[#ff6a00] text-white border-[#ff6a00] shadow-sm'
+                              : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          <span>{p.key}</span>
+                          <span className={`font-mono text-[10px] px-1.5 py-0.2 rounded-md ${
+                            isSel ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-800'
+                          }`}>
+                            ${pPrice}{p.key === 'FREE' ? '' : (upgradeBillingCycle === 'yearly' ? '/ឆ' : '/ខ')}
+                          </span>
+                          {isCur && (
+                            <span className={`text-[9px] px-1 rounded ${isSel ? 'bg-blue-700 text-white' : 'bg-blue-50 text-blue-700'}`}>
+                              ✓
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                   
@@ -44129,112 +44252,142 @@ export default function UnifiedAdminDashboard() {
 
                     {/* Form Section */}
                     <form onSubmit={handleUpgradeSlipSubmit} className="space-y-4">
-                      <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                          <label className="text-xs font-black text-slate-800 flex items-center gap-1.5">
-                            <span>📸 Upload រូបភាពបង្កាន់ដៃផ្ទេរប្រាក់ (Slip)</span>
-                            <span className="text-rose-500 font-black">*</span>
-                          </label>
-                          <span className="text-[10px] text-rose-600 font-bold bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
-                            ចាំបាច់ដាច់ខាត
-                          </span>
-                        </div>
-
-                        {!upgradeSlipPreview ? (
-                          <label className="border-2 border-dashed border-slate-300 hover:border-[#ff6a00] hover:bg-orange-50/30 rounded-2xl p-5 text-center transition cursor-pointer flex flex-col items-center justify-center gap-2 group block bg-slate-50/50">
-                            <span className="text-3xl group-hover:scale-110 transition">📤</span>
-                            <div>
-                              <span className="text-xs font-black text-slate-800 block">
-                                ចុចទីនេះដើម្បីជ្រើសរើសរូបថតបង្កាន់ដៃ (Upload Slip)
-                              </span>
-                              <span className="text-[10px] text-slate-400 font-medium">
-                                គាំទ្រ PNG, JPG ឬ Screenshot វិក្កយបត្រពីធនាគារ
-                              </span>
-                            </div>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              required
-                              onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                if (file) {
-                                  try {
-                                    const compressed = await compressImage(file, 'slip');
-                                    setUpgradeSlipFile(compressed);
-                                    const dataUrl = await compressImageToDataUrl(compressed, 'slip');
-                                    setUpgradeSlipPreview(dataUrl);
-                                  } catch (_) {
-                                    setUpgradeSlipFile(file);
-                                    const reader = new FileReader();
-                                    reader.onload = (ev) => {
-                                      setUpgradeSlipPreview(ev.target?.result);
-                                    };
-                                    reader.readAsDataURL(file);
-                                  }
-                                }
-                              }}
-                              className="hidden"
-                            />
-                          </label>
-                        ) : (
-                          <div className="p-3 bg-emerald-50/70 border-2 border-emerald-300 rounded-2xl flex items-center justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-16 h-16 rounded-xl overflow-hidden border border-emerald-200 bg-white shrink-0 shadow-xs">
-                                <img src={upgradeSlipPreview} alt="Slip" className="w-full h-full object-cover" />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1 text-emerald-800 font-black text-xs">
-                                  <span>✓</span>
-                                  <span>បានភ្ជាប់បង្កាន់ដៃជោគជ័យ</span>
-                                </div>
-                                <p className="text-[10px] text-slate-500 font-medium truncate mt-0.5">
-                                  {upgradeSlipFile ? upgradeSlipFile.name : 'Slip Image Attached'}
-                                </p>
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setUpgradeSlipFile(null);
-                                setUpgradeSlipPreview(null);
-                              }}
-                              className="px-2.5 py-1 text-[11px] font-bold text-rose-600 bg-white hover:bg-rose-50 border border-rose-200 rounded-xl transition cursor-pointer"
-                            >
-                              ✕ ដកចេញ
-                            </button>
+                      {!requiresSlip ? (
+                        <div className="p-4 bg-emerald-50 border-2 border-emerald-200 rounded-2xl text-xs text-emerald-900 space-y-1.5">
+                          <div className="flex items-center gap-2 font-black text-emerald-800 text-sm">
+                            <span>🎁</span>
+                            <span>
+                              {isFreePlan
+                                ? 'គម្រោង Free ($0.00) — មិនចាំបាច់បង់ប្រាក់ ឬ Upload Slip ឡើយ'
+                                : 'សមតុល្យចាស់កាត់កងគ្រប់ចំនួន ($0.00) — មិនបាច់បង់ប្រាក់បន្ថែមទេ'}
+                            </span>
                           </div>
-                        )}
-                      </div>
+                          <p className="text-[11px] text-emerald-700">
+                            {isFreePlan
+                              ? 'ចុចប៊ូតុងខាងក្រោមដើម្បីប្ដូរទៅគម្រោង Free (១៥ មុខទំនិញ • ១ Admin) ភ្លាមៗ។'
+                              : 'សមតុល្យនៅសល់ពីគម្រោងចាស់របស់ហាងអ្នកគ្របដណ្ដប់លើថ្លៃដំឡើងគម្រោងនេះរួចរាល់ ១០០%។'}
+                          </p>
+                        </div>
+                      ) : (
+                        <div>
+                          <div className="flex items-center justify-between mb-1.5">
+                            <label className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                              <span>📸 Upload រូបភាពបង្កាន់ដៃផ្ទេរប្រាក់ (Slip)</span>
+                              <span className="text-rose-500 font-black">*</span>
+                            </label>
+                            <span className="text-[10px] text-rose-600 font-bold bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
+                              ចាំបាច់ដាច់ខាត
+                            </span>
+                          </div>
+
+                          {!upgradeSlipPreview ? (
+                            <label className="border-2 border-dashed border-slate-300 hover:border-[#ff6a00] hover:bg-orange-50/30 rounded-2xl p-5 text-center transition cursor-pointer flex flex-col items-center justify-center gap-2 group block bg-slate-50/50">
+                              <span className="text-3xl group-hover:scale-110 transition">📤</span>
+                              <div>
+                                <span className="text-xs font-black text-slate-800 block">
+                                  ចុចទីនេះដើម្បីជ្រើសរើសរូបថតបង្កាន់ដៃ (Upload Slip)
+                                </span>
+                                <span className="text-[10px] text-slate-400 font-medium">
+                                  គាំទ្រ PNG, JPG ឬ Screenshot វិក្កយបត្រពីធនាគារ
+                                </span>
+                              </div>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                required={requiresSlip}
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) {
+                                    try {
+                                      const compressed = await compressImage(file, 'slip');
+                                      setUpgradeSlipFile(compressed);
+                                      const dataUrl = await compressImageToDataUrl(compressed, 'slip');
+                                      setUpgradeSlipPreview(dataUrl);
+                                    } catch (_) {
+                                      setUpgradeSlipFile(file);
+                                      const reader = new FileReader();
+                                      reader.onload = (ev) => {
+                                        setUpgradeSlipPreview(ev.target?.result);
+                                      };
+                                      reader.readAsDataURL(file);
+                                    }
+                                  }
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+                          ) : (
+                            <div className="p-3 bg-emerald-50/70 border-2 border-emerald-300 rounded-2xl flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-16 h-16 rounded-xl overflow-hidden border border-emerald-200 bg-white shrink-0 shadow-xs">
+                                  <img src={upgradeSlipPreview} alt="Slip" className="w-full h-full object-cover" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1 text-emerald-800 font-black text-xs">
+                                    <span>✓</span>
+                                    <span>បានភ្ជាប់បង្កាន់ដៃជោគជ័យ</span>
+                                  </div>
+                                  <p className="text-[10px] text-slate-500 font-medium truncate mt-0.5">
+                                    {upgradeSlipFile ? upgradeSlipFile.name : 'Slip Image Attached'}
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setUpgradeSlipFile(null);
+                                  setUpgradeSlipPreview(null);
+                                }}
+                                className="px-2.5 py-1 text-[11px] font-bold text-rose-600 bg-white hover:bg-rose-50 border border-rose-200 rounded-xl transition cursor-pointer"
+                              >
+                                ✕ ដកចេញ
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {/* Transaction Ref (Optional) */}
-                      <div>
-                        <label className="block text-xs font-black text-slate-700 mb-1">
-                          លេខកូដប្រតិបត្តិការ (Txn Ref / Code - មិនបង្ខំ)
-                        </label>
-                        <input
-                          type="text"
-                          value={upgradeTxRef}
-                          onChange={(e) => setUpgradeTxRef(e.target.value)}
-                          placeholder="ឧ. 012345678 ឬ Note បន្ថែម"
-                          className="w-full border-2 border-slate-200 focus:border-[#ff6a00] p-2.5 rounded-xl text-xs font-bold outline-none transition bg-slate-50/50 focus:bg-white"
-                        />
-                      </div>
+                      {requiresSlip && (
+                        <div>
+                          <label className="block text-xs font-black text-slate-700 mb-1">
+                            លេខកូដប្រតិបត្តិការ (Txn Ref / Code - មិនបង្ខំ)
+                          </label>
+                          <input
+                            type="text"
+                            value={upgradeTxRef}
+                            onChange={(e) => setUpgradeTxRef(e.target.value)}
+                            placeholder="ឧ. 012345678 ឬ Note បន្ថែម"
+                            className="w-full border-2 border-slate-200 focus:border-[#ff6a00] p-2.5 rounded-xl text-xs font-bold outline-none transition bg-slate-50/50 focus:bg-white"
+                          />
+                        </div>
+                      )}
 
                       {/* Submit CTA */}
                       <button
                         type="submit"
-                        disabled={upgradeSubmitting || (!upgradeSlipPreview && !upgradeSlipFile)}
+                        disabled={upgradeSubmitting || (requiresSlip && !upgradeSlipPreview && !upgradeSlipFile)}
                         className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#ff6a00] to-orange-500 hover:from-[#e65c00] hover:to-orange-600 text-white font-black text-sm shadow-lg shadow-orange-500/25 transition active:scale-98 disabled:opacity-50 disabled:shadow-none cursor-pointer flex items-center justify-center gap-2"
                       >
                         {upgradeSubmitting ? (
                           <>
                             <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                            <span>កំពុងផ្ញើបង្កាន់ដៃជូន Admin...</span>
+                            <span>កំពុងដំណើរការសំណើ...</span>
+                          </>
+                        ) : isFreePlan ? (
+                          <>
+                            <span>🎁</span>
+                            <span>បញ្ជាក់ប្ដូរទៅគម្រោង Free ($0)</span>
+                          </>
+                        ) : !requiresSlip ? (
+                          <>
+                            <span>✓</span>
+                            <span>ស្នើសុំដំឡើងគម្រោង (ប្រើសមតុល្យ $0.00)</span>
                           </>
                         ) : (
                           <>
                             <span>🚀</span>
-                            <span>ផ្ញើបង្កាន់ដៃ & ស្នើសុំដំឡើងគម្រោង</span>
+                            <span>ផ្ញើបង្កាន់ដៃ & ស្នើសុំដំឡើងគម្រោង (${totalAmount})</span>
                           </>
                         )}
                       </button>
