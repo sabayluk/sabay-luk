@@ -16426,9 +16426,11 @@ export default function UnifiedAdminDashboard() {
 
           completedOrders.forEach(o => {
             const tot = getOrderNetTotal(o);
-            if (o.created_at) {
+            if (o.status === 'Refunded' && tot <= 0) return;
+            const rawTs = o.created_at || o.date;
+            if (rawTs) {
               try {
-                const dateObj = new Date(o.created_at);
+                const dateObj = new Date(rawTs);
                 if (!isNaN(dateObj.getTime())) {
                   const h = dateObj.getHours();
                   const d = dateObj.getDay();
@@ -16450,12 +16452,12 @@ export default function UnifiedAdminDashboard() {
           const peakDayObj = [...dayStats].sort((a, b) => b.revenue - a.revenue)[0];
           const maxHourlyRev = Math.max(...hourlyStats.map(h => h.revenue), 1);
 
-          // Time slot segments
-          const morningRev = hourlyStats.slice(7, 11).reduce((s, h) => s + h.revenue, 0);
-          const lunchRev = hourlyStats.slice(11, 14).reduce((s, h) => s + h.revenue, 0);
-          const afternoonRev = hourlyStats.slice(14, 17).reduce((s, h) => s + h.revenue, 0);
-          const eveningRev = hourlyStats.slice(17, 21).reduce((s, h) => s + h.revenue, 0);
-          const nightRev = [...hourlyStats.slice(21, 24), ...hourlyStats.slice(0, 7)].reduce((s, h) => s + h.revenue, 0);
+          // Complete 24-hour non-overlapping time slots
+          const morningRev = hourlyStats.slice(6, 11).reduce((s, h) => s + h.revenue, 0);     // 06:00 - 10:59
+          const lunchRev = hourlyStats.slice(11, 14).reduce((s, h) => s + h.revenue, 0);      // 11:00 - 13:59
+          const afternoonRev = hourlyStats.slice(14, 17).reduce((s, h) => s + h.revenue, 0);  // 14:00 - 16:59
+          const eveningRev = hourlyStats.slice(17, 22).reduce((s, h) => s + h.revenue, 0);    // 17:00 - 21:59 (includes 21h!)
+          const nightRev = [...hourlyStats.slice(22, 24), ...hourlyStats.slice(0, 6)].reduce((s, h) => s + h.revenue, 0); // 22:00 - 05:59
 
           return (
             <div className="space-y-6 animate-in fade-in duration-200">
@@ -16464,25 +16466,25 @@ export default function UnifiedAdminDashboard() {
                 <div className="bg-white p-5 rounded-3xl border border-gray-200 shadow-xs">
                   <span className="text-xs font-bold text-gray-400 block mb-1">⏰ ម៉ោងលក់ដាច់បំផុត (Peak Hour)</span>
                   <div className="text-2xl sm:text-3xl font-black text-purple-700">
-                    {peakHourObj?.label || 'N/A'}
+                    {peakHourObj?.revenue > 0 ? peakHourObj.label : 'N/A'}
                   </div>
                   <span className="text-[11px] text-purple-600 font-bold mt-1 block">
-                    ចំណូល: ${peakHourObj?.revenue.toFixed(2)} ({peakHourObj?.ordersCount} វិក្កយបត្រ)
+                    ចំណូល: ${(peakHourObj?.revenue || 0).toFixed(2)} ({peakHourObj?.ordersCount || 0} វិក្កយបត្រ)
                   </span>
                 </div>
 
                 <div className="bg-white p-5 rounded-3xl border border-gray-200 shadow-xs">
                   <span className="text-xs font-bold text-gray-400 block mb-1">📆 ថ្ងៃលក់ដាច់បំផុត (Peak Day)</span>
                   <div className="text-2xl sm:text-3xl font-black text-blue-600">
-                    ថ្ងៃ{peakDayObj?.name || 'N/A'}
+                    {peakDayObj?.revenue > 0 ? `ថ្ងៃ${peakDayObj.name}` : 'N/A'}
                   </div>
                   <span className="text-[11px] text-blue-600 font-bold mt-1 block">
-                    ចំណូល: ${peakDayObj?.revenue.toFixed(2)} ({peakDayObj?.ordersCount} វិក្កយបត្រ)
+                    ចំណូល: ${(peakDayObj?.revenue || 0).toFixed(2)} ({peakDayObj?.ordersCount || 0} វិក្កយបត្រ)
                   </span>
                 </div>
 
                 <div className="bg-white p-5 rounded-3xl border border-emerald-200 bg-emerald-50/20 shadow-xs">
-                  <span className="text-xs font-bold text-emerald-800 block mb-1">🔥 ពេលល្ងាច Peak (17h - 21h)</span>
+                  <span className="text-xs font-bold text-emerald-800 block mb-1">🔥 ពេលល្ងាច Peak (17h - 22h)</span>
                   <div className="text-2xl sm:text-3xl font-black text-emerald-700">
                     ${eveningRev.toFixed(2)}
                   </div>
@@ -16503,7 +16505,7 @@ export default function UnifiedAdminDashboard() {
               </div>
 
               {/* Hourly Chart Bar Visualization */}
-              <div className="bg-white p-6 rounded-3xl border border-gray-200 shadow-xs space-y-4">
+              <div className="bg-white p-6 rounded-3xl border border-gray-200 shadow-xs space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 pb-3">
                   <div>
                     <h3 className="text-sm font-black text-gray-900 uppercase flex items-center gap-2">
@@ -16511,35 +16513,90 @@ export default function UnifiedAdminDashboard() {
                     </h3>
                     <p className="text-xs text-gray-500 mt-0.5">ជួយម្ចាស់ហាងដឹងពីពេលវេលាដែលភ្ញៀវមកទិញច្រើន ដើម្បីរៀបកម្លាំងបុគ្គលិកឱ្យត្រូវគោលដៅ</p>
                   </div>
+                  <div className="flex items-center gap-2 text-[10px] font-bold">
+                    <span className="px-2.5 py-1 rounded-full bg-purple-50 text-purple-700 border border-purple-200">👑 Peak Hour</span>
+                    <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">🟦 ម៉ោងមានការលក់</span>
+                  </div>
                 </div>
 
-                {/* 24-Hour Bar Graph */}
-                <div className="grid grid-cols-6 sm:grid-cols-12 xl:grid-cols-[repeat(24,minmax(0,1fr))] gap-1.5 items-end h-44 pt-6 border-b border-gray-100 pb-2">
-                  {hourlyStats.map((hItem) => {
-                    const heightPct = maxHourlyRev > 0 ? Math.max(10, Math.round((hItem.revenue / maxHourlyRev) * 100)) : 10;
-                    const isPeak = peakHourObj && hItem.hour === peakHourObj.hour && hItem.revenue > 0;
+                {/* 24-Hour Bar Graph (Fixed explicit bar-track heights so bars NEVER collapse to 0px!) */}
+                <div className="overflow-x-auto pb-1">
+                  <div className="min-w-[640px] relative pt-7 pb-2 border-b border-gray-200">
+                    {/* Horizontal Background Grid Lines */}
+                    <div className="absolute inset-x-0 top-7 bottom-7 flex flex-col justify-between pointer-events-none">
+                      {[1, 0.5, 0].map((ratio, gIdx) => (
+                        <div key={gIdx} className="w-full border-t border-dashed border-gray-100 flex items-center">
+                          <span className="text-[9px] font-mono text-gray-300 bg-white pr-1 -mt-2">
+                            {ratio > 0 ? `$${Math.round(maxHourlyRev * ratio)}` : '$0'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
 
-                    return (
-                      <div key={hItem.hour} className="flex flex-col items-center gap-1 group relative">
-                        <span className="text-[9px] font-black text-purple-700 opacity-0 group-hover:opacity-100 transition absolute -top-5">
-                          ${hItem.revenue.toFixed(0)}
-                        </span>
-                        <div
-                          style={{ height: `${heightPct}%` }}
-                          className={`w-full rounded-t-lg transition-all ${
-                            isPeak
-                              ? 'bg-purple-600 shadow-sm'
-                              : hItem.revenue > 0
-                                ? 'bg-blue-400 hover:bg-blue-500'
-                                : 'bg-gray-200'
-                          }`}
-                        />
-                        <span className={`text-[9px] font-bold ${isPeak ? 'text-purple-700 font-black' : 'text-gray-400'}`}>
-                          {hItem.hour}h
-                        </span>
-                      </div>
-                    );
-                  })}
+                    <div className="relative z-10 grid grid-cols-24 gap-1 sm:gap-1.5 pl-8 items-end" style={{ gridTemplateColumns: 'repeat(24, minmax(0, 1fr))' }}>
+                      {hourlyStats.map((hItem) => {
+                        const hasSales = hItem.revenue > 0;
+                        const barPx = hasSales ? Math.max(14, Math.round((hItem.revenue / maxHourlyRev) * 144)) : 6;
+                        const isPeak = peakHourObj && hItem.hour === peakHourObj.hour && hasSales;
+
+                        return (
+                          <div
+                            key={hItem.hour}
+                            title={`${hItem.label}: $${hItem.revenue.toFixed(2)} (${hItem.ordersCount} វិក្កយបត្រ)`}
+                            className="flex flex-col items-center justify-end gap-1 group relative"
+                          >
+                            {/* Hover/Peak Dollar Label */}
+                            <span className={`text-[9px] font-mono font-black whitespace-nowrap transition ${
+                              isPeak
+                                ? 'text-purple-700 opacity-100 -translate-y-0.5'
+                                : hasSales
+                                  ? 'text-blue-700 opacity-90 group-hover:opacity-100'
+                                  : 'text-gray-400 opacity-0 group-hover:opacity-100'
+                            }`}>
+                              {isPeak ? `👑$${hItem.revenue.toFixed(0)}` : hasSales ? `$${hItem.revenue.toFixed(0)}` : '$0'}
+                            </span>
+
+                            {/* Fixed-Height Track Box */}
+                            <div className="w-full h-36 flex items-end justify-center">
+                              <div
+                                style={{ height: `${barPx}px` }}
+                                className={`w-full max-w-[22px] rounded-t-lg transition-all duration-500 ${
+                                  isPeak
+                                    ? 'bg-gradient-to-t from-purple-700 to-fuchsia-500 shadow-md shadow-purple-500/30'
+                                    : hasSales
+                                      ? 'bg-gradient-to-t from-blue-600 to-sky-400 hover:brightness-110 shadow-xs'
+                                      : 'bg-gray-200/80'
+                                }`}
+                              />
+                            </div>
+
+                            <span className={`text-[9.5px] font-bold ${isPeak ? 'text-purple-700 font-black bg-purple-50 px-1 rounded' : hasSales ? 'text-gray-700 font-black' : 'text-gray-400'}`}>
+                              {hItem.hour}h
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 5 Time-of-Day Summary Cards */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+                  {[
+                    { label: '🌅 ព្រឹក (06h - 11h)', val: morningRev, cls: 'bg-sky-50/60 border-sky-100 text-sky-900' },
+                    { label: '🍽️ ថ្ងៃត្រង់ (11h - 14h)', val: lunchRev, cls: 'bg-amber-50/60 border-amber-100 text-amber-900' },
+                    { label: '☀️ រសៀល (14h - 17h)', val: afternoonRev, cls: 'bg-orange-50/60 border-orange-100 text-orange-900' },
+                    { label: '🔥 ល្ងាច Peak (17h - 22h)', val: eveningRev, cls: 'bg-emerald-50/70 border-emerald-200 text-emerald-900' },
+                    { label: '🌙 យប់ជ្រៅ (22h - 06h)', val: nightRev, cls: 'bg-slate-50 border-slate-200 text-slate-800' },
+                  ].map((slot, sIdx) => (
+                    <div key={sIdx} className={`p-3 rounded-2xl border ${slot.cls}`}>
+                      <span className="text-[10px] font-black block opacity-80">{slot.label}</span>
+                      <span className="text-sm font-black font-mono block mt-0.5">${slot.val.toFixed(2)}</span>
+                      <span className="text-[10px] font-bold opacity-70">
+                        {totalRevenue > 0 ? ((slot.val / totalRevenue) * 100).toFixed(1) : '0.0'}%
+                      </span>
+                    </div>
+                  ))}
                 </div>
 
                 {/* Day of Week Breakdown Cards */}
