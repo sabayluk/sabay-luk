@@ -26813,19 +26813,19 @@ export default function UnifiedAdminDashboard() {
           </div>
         </div>
 
-        {/* ⭐️ 2. QUICK PLAN SELECTOR (បារកញ្ចប់គម្រោងទាំង 7 តាមស្តង់ដា) ⭐️ */}
+        {/* ⭐️ 2. QUICK PLAN SELECTOR (បារកញ្ចប់គម្រោងទាំង 7 - ចុចរហ័សដើម្បីជ្រើសរើស ឬបន្លិចក្នុងតារាង) ⭐️ */}
         <div className="bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 p-2 sm:p-2.5 rounded-2xl shadow-sm border border-amber-500/40">
           <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
             {plansList.map((p) => {
               const isCurrent = currentPlanKey === p.key;
               const shortTitles = {
-                FREE: 'គំរោង Free',
-                STARTER: 'គំរោង 1$',
-                BASIC: 'គំរោង 2$',
-                PRO: 'គំរោង 3$',
-                BUSINESS: 'គំរោង 5$',
-                PREMIUM: 'គំរោង 7$',
-                ENTERPRISE: 'គំរោង 10$'
+                FREE: 'គម្រោង Free',
+                STARTER: 'គម្រោង 1$',
+                BASIC: 'គម្រោង 2$',
+                PRO: 'គម្រោង 3$',
+                BUSINESS: 'គម្រោង 5$',
+                PREMIUM: 'គម្រោង 7$',
+                ENTERPRISE: 'គម្រោង 10$'
               };
               const displayTitle = shortTitles[p.key] || p.name;
               return (
@@ -26833,11 +26833,11 @@ export default function UnifiedAdminDashboard() {
                   key={p.key}
                   type="button"
                   onClick={() => {
-                    const el = document.getElementById(`plan-card-${p.key}`);
-                    if (el) {
-                      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                      el.classList.add('ring-8', 'ring-orange-500/50');
-                      setTimeout(() => el.classList.remove('ring-8', 'ring-orange-500/50'), 1500);
+                    const colEl = document.getElementById(`plan-col-${p.key}`);
+                    if (colEl) {
+                      colEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+                      colEl.classList.add('ring-4', 'ring-orange-400');
+                      setTimeout(() => colEl.classList.remove('ring-4', 'ring-orange-400'), 1400);
                     }
                   }}
                   className={`px-3.5 py-2 rounded-xl text-xs font-black transition whitespace-nowrap cursor-pointer flex items-center gap-2 shrink-0 ${
@@ -26858,180 +26858,20 @@ export default function UnifiedAdminDashboard() {
           </div>
         </div>
 
-        {/* ⭐️ 3. PLANS PRICING GRID (7 OFFICIAL PLANS COMPACT & TALL) ⭐️ */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
-          {plansList.map((p) => {
-            const isCurrent = currentPlanKey === p.key;
-            const price = upgradeBillingCycle === 'yearly' ? p.priceYearly : p.priceMonthly;
-            const cycleText = upgradeBillingCycle === 'yearly' ? (p.priceYearly === 0 ? 'ឥតគិតថ្លៃ' : '/ ឆ្នាំ') : (p.priceMonthly === 0 ? 'ឥតគិតថ្លៃ' : '/ ខែ');
-
-            return (
-              <div
-                id={`plan-card-${p.key}`}
-                key={p.key}
-                className={`rounded-3xl p-5 sm:p-6 transition-all duration-300 flex flex-col justify-between relative bg-white shadow-sm hover:shadow-xl border-2 scroll-mt-28 ${
-                  p.popular
-                    ? 'border-orange-500 ring-4 ring-orange-500/10'
-                    : isCurrent
-                    ? 'border-blue-500 ring-4 ring-blue-500/10'
-                    : 'border-slate-200/90 hover:border-slate-300'
-                }`}
-              >
-                {/* Popular / Current Badges */}
-                {p.popular && (
-                  <div className="absolute -top-3.5 right-6 bg-gradient-to-r from-orange-500 to-amber-500 text-white text-[10px] font-black uppercase px-3 py-1 rounded-full shadow-md tracking-wider flex items-center gap-1">
-                    <span>🔥</span>
-                    <span>ពេញនិយមបំផុត</span>
-                  </div>
-                )}
-                {isCurrent && !p.popular && (
-                  <div className="absolute -top-3.5 right-6 bg-blue-600 text-white text-[10px] font-black uppercase px-3 py-1 rounded-full shadow-md tracking-wider flex items-center gap-1">
-                    <span>✓</span>
-                    <span>កំពុងប្រើប្រាស់</span>
-                  </div>
-                )}
-
-                <div className="space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full border ${p.badgeColor}`}>
-                      {p.badge}
-                    </span>
-                    {upgradeBillingCycle === 'yearly' && p.savingsYearly > 0 && (
-                      <span className="text-[10px] font-black text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
-                        ចំណេញ ${p.savingsYearly}
-                      </span>
-                    )}
-                  </div>
-
-                  <div>
-                    <h3 className="font-black text-lg text-slate-900">{p.name}</h3>
-                    <p className="text-xs text-slate-500 mt-1 min-h-[30px] leading-relaxed">{p.desc}</p>
-                  </div>
-
-                  {/* Price */}
-                  <div className="py-2 border-y border-slate-100 space-y-1">
-                    <div className="flex items-baseline gap-1.5 flex-wrap">
-                      <span className="text-3xl font-black text-slate-900 font-mono">${price}</span>
-                      <span className="text-xs font-bold text-slate-500">{cycleText}</span>
-                      {upgradeBillingCycle === 'yearly' && p.priceMonthly > 0 && (
-                        <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 ml-auto font-mono">
-                          ~${(p.priceYearly / 12).toFixed(1)}/ខែ
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Specs Box */}
-                  <div className="bg-slate-50 p-2.5 rounded-2xl border border-slate-200 text-xs space-y-1 font-bold">
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-500">📦 ទំនិញក្នុងស្តុក:</span>
-                      <span className="text-slate-900 font-black">{p.productsText}</span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-500">👥 គណនីបុគ្គលិក:</span>
-                      <span className="text-blue-700 font-black">{p.accountsText}</span>
-                    </div>
-                  </div>
-
-                  {/* Feature Checklist (Modern & Standard Full 20 Features) */}
-                  <div className="pt-1 space-y-2">
-                    <div className="flex items-center justify-between text-[11px] font-black uppercase text-slate-500 tracking-wider">
-                      <span className="flex items-center gap-1.5 text-slate-700">
-                        <span>✨</span> មុខងាររួមបញ្ចូល ({p.features.length})
-                      </span>
-                      <span className="text-[10px] text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 font-bold">
-                        ស្តង់ដារ ២០ មុខ
-                      </span>
-                    </div>
-
-                    <div className="bg-slate-50/80 rounded-2xl p-3 border border-slate-200/80 space-y-2 max-h-72 overflow-y-auto scrollbar-thin">
-                      {p.features.map((feat, fIdx) => {
-                        let icon = '✓';
-                        if (feat.includes('ទំនិញ')) icon = '📦';
-                        else if (feat.includes('POS')) icon = '🛒';
-                        else if (feat.includes('Orders') || feat.includes('បញ្ជាទិញ')) icon = '📋';
-                        else if (feat.includes('ស្តុក')) icon = '🏬';
-                        else if (feat.includes('អតិថិជន')) icon = '👥';
-                        else if (feat.includes('Logo') || feat.includes('ហាង')) icon = '🏷️';
-                        else if (feat.includes('Admin') || feat.includes('Staff')) icon = '🔑';
-                        else if (feat.includes('វិក្កយបត្រស្កេន')) icon = '📱';
-                        else if (feat.includes('ទូរស័ព្ទ') || feat.includes('កុំព្យូទ័រ')) icon = '💻';
-                        else if (feat.includes('APP ក្នុង telegram')) icon = '✈️';
-                        else if (feat.includes('កែប្រែ វិក្កយបត្រ')) icon = '⚙️';
-                        else if (feat.includes('Excel') || feat.includes('PDF')) icon = '📊';
-                        else if (feat.includes('P&L')) icon = '📈';
-                        else if (feat.includes('Low Stock') || feat.includes('ដាស់តឿន')) icon = '⚠️';
-                        else if (feat.includes('Storefront ផ្ទាល់ខ្លួន')) icon = '🌐';
-                        else if (feat.includes('Storefront ទទួល')) icon = '🛍️';
-                        else if (feat.includes('Display') || feat.includes('អេក្រង់')) icon = '🖥️';
-                        else if (feat.includes('ស្កេនកូដ')) icon = '🔍';
-                        else if (feat.includes('ហិរញ្ញវត្ថុ') || feat.includes('គណនេយ្យ')) icon = '💰';
-                        else if (feat.includes('Telegram Bot')) icon = '🤖';
-
-                        return (
-                          <div key={fIdx} className="flex items-start gap-2">
-                            <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">
-                              ✓
-                            </span>
-                            <span className="text-xs shrink-0 select-none">{icon}</span>
-                            <span className="text-[11.5px] text-slate-700 leading-snug font-medium">
-                              {feat}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-
-                {/* CTA Button */}
-                <div className="pt-4 mt-4 border-t border-slate-100">
-                  <button
-                    type="button"
-                    disabled={isCurrent}
-                    onClick={() => {
-                      if (isCurrent) return;
-                      setSelectedUpgradePlan(p);
-                      setUpgradeSlipFile(null);
-                      setUpgradeSlipPreview(null);
-                      setUpgradeTxRef('');
-                      setUpgradePlanModalOpen(true);
-                    }}
-                    className={`w-full py-3 rounded-2xl font-black text-xs transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 shadow-sm ${
-                      isCurrent
-                        ? 'bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200 shadow-none'
-                        : p.popular
-                        ? 'bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white shadow-orange-500/25'
-                        : 'bg-slate-950 hover:bg-black text-white'
-                    }`}
-                  >
-                    <span>
-                      {isCurrent 
-                        ? '✓ កំពុងប្រើប្រាស់' 
-                        : (p.key === 'FREE' ? '🎁 ជ្រើសរើស គំរោង Free' : `⚡ ជ្រើសរើស ${p.name.split(' ')[1] || p.name} ($${price}${cycleText})`)}
-                    </span>
-                    {!isCurrent && <span>➔</span>}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* ⭐️ 4. WORLD-CLASS 20-FEATURE PLAN COMPARISON MATRIX ⭐️ */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-6">
+        {/* ⭐️ 3. UNIFIED PRICING & FULL 20-FEATURE COMPARISON MATRIX (SINGLE CLEAN TABLE) ⭐️ */}
+        <div className="bg-white rounded-3xl p-5 sm:p-7 shadow-sm border border-slate-200 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
             <div>
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-black uppercase tracking-wider border border-blue-200 mb-2">
                 <span>📊</span>
-                <span>Standard Feature Matrix</span>
+                <span>Standard Pricing &amp; Feature Matrix</span>
               </div>
-              <h3 className="font-black text-xl text-slate-900 flex items-center gap-2">
+              <h3 className="font-black text-lg sm:text-xl text-slate-900 flex items-center gap-2">
                 <span>📋</span>
-                <span>តារាងប្រៀបធៀបលក្ខណៈពិសេសកញ្ចប់គម្រោងទាំង ៧ (Full Feature Matrix)</span>
+                <span>តារាងតម្លៃ &amp; ប្រៀបធៀបលក្ខណៈពិសេសកញ្ចប់គម្រោងទាំង ៧ (Full Option Matrix)</span>
               </h3>
               <p className="text-xs text-slate-500 mt-1">
-                ពិនិត្យមើល និងប្រៀបធៀបមុខងារស្តង់ដារទាំង ២០ យ៉ាងពេញលេញរវាងគម្រោងនីមួយៗ
+                ពិនិត្យតម្លៃ ការបញ្ចុះតម្លៃប្រចាំឆ្នាំ និងមុខងារស្តង់ដារទាំង ២០ យ៉ាងនៅកន្លែងតែមួយ — ងាយស្រួលប្រៀបធៀប និងចុចជ្រើសរើសភ្លាមៗ
               </p>
             </div>
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold self-start sm:self-auto">
@@ -27040,24 +26880,68 @@ export default function UnifiedAdminDashboard() {
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-2xl border border-slate-200">
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 shadow-2xs">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-900 text-white divide-x divide-slate-800">
-                  <th className="px-4 py-4 min-w-[240px] font-black text-xs uppercase tracking-wider sticky left-0 bg-slate-900 z-10">
-                    មុខងារ & សេវាកម្ម (20 Features)
+                  <th className="px-4 py-4 min-w-[240px] font-black text-xs uppercase tracking-wider sticky left-0 bg-slate-900 z-10 align-bottom">
+                    <span className="block text-[10px] text-amber-400 mb-1">✨ ALL 7 PLANS COMPARED</span>
+                    <span>មុខងារ &amp; សេវាកម្ម (20 Features)</span>
                   </th>
                   {plansList.map((p) => {
                     const isCur = currentPlanKey === p.key;
                     const price = upgradeBillingCycle === 'yearly' ? p.priceYearly : p.priceMonthly;
                     const cycleStr = upgradeBillingCycle === 'yearly' ? '/ឆ្នាំ' : '/ខែ';
                     return (
-                      <th key={p.key} className={`px-4 py-4 min-w-[145px] text-center ${isCur ? 'bg-blue-900/90 ring-2 ring-blue-400 inset-0' : ''}`}>
-                        <div className="space-y-1">
-                          <span className="font-black text-xs block text-slate-200">{p.name.split(' ')[1] || p.name}</span>
-                          <span className="text-base font-black block font-mono text-amber-400">
-                            {p.key === 'FREE' ? '$0' : `$${price}${cycleStr}`}
-                          </span>
+                      <th
+                        id={`plan-col-${p.key}`}
+                        key={p.key}
+                        className={`px-3.5 py-4 min-w-[155px] text-center align-top transition-all ${
+                          p.popular
+                            ? 'bg-gradient-to-b from-orange-950/90 to-slate-900 ring-2 ring-orange-400/80 inset-0'
+                            : isCur
+                              ? 'bg-blue-900/95 ring-2 ring-blue-400 inset-0'
+                              : ''
+                        }`}
+                      >
+                        <div className="space-y-1.5 flex flex-col justify-between h-full">
+                          <div className="space-y-1">
+                            {/* Top Badge */}
+                            <div className="min-h-[20px] flex items-center justify-center">
+                              {p.popular ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gradient-to-r from-orange-500 to-amber-500 text-white text-[9px] font-black uppercase">
+                                  🔥 ពេញនិយមបំផុត
+                                </span>
+                              ) : isCur ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-500 text-white text-[9px] font-black uppercase">
+                                  ✓ កំពុងប្រើប្រាស់
+                                </span>
+                              ) : (
+                                <span className="inline-block px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 text-[9px] font-bold">
+                                  {p.badge}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Plan Name & Short Desc */}
+                            <span className="font-black text-xs block text-white">{p.name}</span>
+                            <span className="text-[10px] font-medium text-slate-400 block line-clamp-1" title={p.desc}>
+                              {p.desc}
+                            </span>
+
+                            {/* Price & Savings */}
+                            <div className="pt-1">
+                              <span className="text-lg font-black block font-mono text-amber-400">
+                                {p.key === 'FREE' ? '$0 ឥតគិតថ្លៃ' : `$${price}${cycleStr}`}
+                              </span>
+                              {upgradeBillingCycle === 'yearly' && p.savingsYearly > 0 && (
+                                <span className="inline-block text-[9px] font-black text-emerald-300 bg-emerald-500/20 border border-emerald-500/30 px-2 py-0.5 rounded-full mt-0.5">
+                                  ចំណេញ ${p.savingsYearly} (~${(p.priceYearly / 12).toFixed(1)}/ខែ)
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
                           <button
                             type="button"
                             disabled={isCur}
@@ -27069,13 +26953,15 @@ export default function UnifiedAdminDashboard() {
                               setUpgradeTxRef('');
                               setUpgradePlanModalOpen(true);
                             }}
-                            className={`mt-1 px-2.5 py-1 rounded-lg text-[10px] font-black w-full transition ${
+                            className={`mt-2 px-2.5 py-1.5 rounded-xl text-[10px] font-black w-full transition ${
                               isCur
                                 ? 'bg-blue-600 text-white cursor-default'
-                                : 'bg-white hover:bg-slate-100 text-slate-900 cursor-pointer shadow-xs'
+                                : p.popular
+                                  ? 'bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white cursor-pointer shadow-sm'
+                                  : 'bg-white hover:bg-slate-100 text-slate-900 cursor-pointer shadow-xs'
                             }`}
                           >
-                            {isCur ? 'កំពុងប្រើ' : 'ជ្រើសរើស'}
+                            {isCur ? '✓ កំពុងប្រើ' : (p.key === 'FREE' ? '🎁 ជ្រើស Free' : '⚡ ជ្រើសរើស')}
                           </button>
                         </div>
                       </th>
@@ -27114,7 +27000,7 @@ export default function UnifiedAdminDashboard() {
                     {plansList.map((p) => {
                       const isCur = currentPlanKey === p.key;
                       return (
-                        <td key={p.key} className={`px-4 py-3 text-center ${isCur ? 'bg-blue-50/50 font-black' : ''}`}>
+                        <td key={p.key} className={`px-4 py-3 text-center ${p.popular ? 'bg-orange-50/30' : isCur ? 'bg-blue-50/50 font-black' : ''}`}>
                           {row.isLimitProducts ? (
                             <span className="inline-block px-2.5 py-1 rounded-lg text-xs font-black bg-amber-100 text-amber-900 border border-amber-200">
                               {p.productsText}
@@ -27134,6 +27020,43 @@ export default function UnifiedAdminDashboard() {
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="bg-slate-50 border-t-2 border-slate-200 divide-x divide-slate-200">
+                  <td className="px-4 py-3.5 font-black text-slate-700 sticky left-0 bg-slate-50 z-10 border-r border-slate-200">
+                    ⚡ ជ្រើសរើសគម្រោងដែលសមស្របសម្រាប់ហាង
+                  </td>
+                  {plansList.map((p) => {
+                    const isCur = currentPlanKey === p.key;
+                    const price = upgradeBillingCycle === 'yearly' ? p.priceYearly : p.priceMonthly;
+                    const cycleStr = upgradeBillingCycle === 'yearly' ? '/ឆ្នាំ' : '/ខែ';
+                    return (
+                      <td key={`ft-${p.key}`} className={`px-3 py-3.5 text-center ${p.popular ? 'bg-orange-50/40' : isCur ? 'bg-blue-50/50' : ''}`}>
+                        <button
+                          type="button"
+                          disabled={isCur}
+                          onClick={() => {
+                            if (isCur) return;
+                            setSelectedUpgradePlan(p);
+                            setUpgradeSlipFile(null);
+                            setUpgradeSlipPreview(null);
+                            setUpgradeTxRef('');
+                            setUpgradePlanModalOpen(true);
+                          }}
+                          className={`w-full py-2 px-2.5 rounded-xl text-[11px] font-black transition ${
+                            isCur
+                              ? 'bg-slate-200 text-slate-500 cursor-default'
+                              : p.popular
+                                ? 'bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white cursor-pointer shadow-sm'
+                                : 'bg-slate-900 hover:bg-black text-white cursor-pointer shadow-xs'
+                          }`}
+                        >
+                          {isCur ? '✓ កំពុងប្រើ' : (p.key === 'FREE' ? 'Free ($0)' : `$${price}${cycleStr} ➔`)}
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              </tfoot>
             </table>
           </div>
         </div>
