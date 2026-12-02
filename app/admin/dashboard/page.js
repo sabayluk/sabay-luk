@@ -40243,8 +40243,10 @@ export default function UnifiedAdminDashboard() {
       if (loginEnteredPin.length < 6) {
         const next = loginEnteredPin + digit;
         setLoginEnteredPin(next);
-        const expectedPinLen = loginSelectedStaff?.pin?.length || 4;
-        if (next.length === expectedPinLen) {
+        const expectedPin = String(loginSelectedStaff?.pin || '').trim();
+        if (next.length >= 4 && next === expectedPin) {
+          validatePin(next, loginSelectedStaff);
+        } else if (next.length === 6) {
           validatePin(next, loginSelectedStaff);
         }
       }
@@ -40659,6 +40661,73 @@ export default function UnifiedAdminDashboard() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isAuthenticated, loginMode, loginEnteredPin, loginSelectedStaff]);
+
+  // Keyboard support for Switch Staff PIN Modal (0-9, Backspace, Escape/C, Enter)
+  useEffect(() => {
+    if (!switchStaffModalOpen) return;
+    const handleSwitchKeyDown = (e) => {
+      const targetStaff = selectedStaffToLogin || currentStaff || staffList[0];
+      if (!targetStaff) return;
+      if (e.key >= '0' && e.key <= '9') {
+        e.preventDefault();
+        setPinError('');
+        setEnteredPin(prev => {
+          if (prev.length >= 6) return prev;
+          const next = prev + e.key;
+          const targetPin = String(targetStaff.pin || '').trim();
+          if (next.length >= 4 && next === targetPin) {
+            setTimeout(() => {
+              setCurrentStaff(targetStaff);
+              try { localStorage.setItem('sabay_current_staff', JSON.stringify(targetStaff)); } catch (_) {}
+              setSwitchStaffModalOpen(false);
+              setSelectedStaffToLogin(null);
+              setEnteredPin('');
+              setPinError('');
+              if (targetStaff.role === 'CASHIER') setActiveTab('pos');
+              else if (targetStaff.role === 'STOCK') setActiveTab('inventory');
+              setToastNotification(`🎉 សូមស្វាគមន៍ "${targetStaff.name}" (${targetStaff.roleLabel})!`);
+              setTimeout(() => setToastNotification(null), 3500);
+            }, 0);
+            return '';
+          }
+          if (next.length === 6) {
+            setTimeout(() => {
+              setPinError('❌ លេខកូដ PIN មិនត្រឹមត្រូវទេ! សូមសាកល្បងម្តងទៀត។');
+              setEnteredPin('');
+            }, 0);
+          }
+          return next;
+        });
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        setPinError('');
+        setEnteredPin(prev => prev.slice(0, -1));
+      } else if (e.key === 'Escape' || e.key === 'c' || e.key === 'C') {
+        setPinError('');
+        setEnteredPin('');
+      } else if (e.key === 'Enter' && enteredPin.length >= 4) {
+        e.preventDefault();
+        const targetPin = String(targetStaff.pin || '').trim();
+        if (enteredPin === targetPin) {
+          setCurrentStaff(targetStaff);
+          try { localStorage.setItem('sabay_current_staff', JSON.stringify(targetStaff)); } catch (_) {}
+          setSwitchStaffModalOpen(false);
+          setSelectedStaffToLogin(null);
+          setEnteredPin('');
+          setPinError('');
+          if (targetStaff.role === 'CASHIER') setActiveTab('pos');
+          else if (targetStaff.role === 'STOCK') setActiveTab('inventory');
+          setToastNotification(`🎉 សូមស្វាគមន៍ "${targetStaff.name}" (${targetStaff.roleLabel})!`);
+          setTimeout(() => setToastNotification(null), 3500);
+        } else {
+          setPinError('❌ លេខកូដ PIN មិនត្រឹមត្រូវទេ! សូមសាកល្បងម្តងទៀត។');
+          setEnteredPin('');
+        }
+      }
+    };
+    window.addEventListener('keydown', handleSwitchKeyDown);
+    return () => window.removeEventListener('keydown', handleSwitchKeyDown);
+  }, [switchStaffModalOpen, selectedStaffToLogin, currentStaff, staffList, enteredPin]);
 
   const renderLoginPortal = () => {
     return (
@@ -43465,12 +43534,12 @@ export default function UnifiedAdminDashboard() {
               {/* PIN Input Section */}
               {(() => {
                 const targetStaff = selectedStaffToLogin || currentStaff || staffList[0];
-                const expectedPinLen = Math.min(6, Math.max(4, String(targetStaff?.pin || '1234').trim().length));
                 const handleVerifyPin = (pinToTest) => {
-                  const checkPin = pinToTest || enteredPin;
+                  const checkPin = pinToTest ?? enteredPin;
                   if (!targetStaff) return;
                   if (checkPin === String(targetStaff.pin || '').trim()) {
                     setCurrentStaff(targetStaff);
+                    try { localStorage.setItem('sabay_current_staff', JSON.stringify(targetStaff)); } catch (_) {}
                     setSwitchStaffModalOpen(false);
                     setSelectedStaffToLogin(null);
                     setEnteredPin('');
@@ -43486,11 +43555,14 @@ export default function UnifiedAdminDashboard() {
                 };
 
                 const handleKeyClick = (val) => {
-                  if (enteredPin.length >= expectedPinLen) return;
+                  if (enteredPin.length >= 6) return;
                   const nextPin = enteredPin + val;
                   setEnteredPin(nextPin);
                   setPinError('');
-                  if (nextPin.length === expectedPinLen) {
+                  const expectedPin = String(targetStaff?.pin || '').trim();
+                  if (nextPin.length >= 4 && nextPin === expectedPin) {
+                    handleVerifyPin(nextPin);
+                  } else if (nextPin.length === 6) {
                     handleVerifyPin(nextPin);
                   }
                 };
@@ -43504,19 +43576,21 @@ export default function UnifiedAdminDashboard() {
                   <div className="bg-gray-50 p-4 sm:p-5 rounded-2xl border border-gray-200 text-center space-y-4">
                     <div className="flex items-center justify-center gap-2">
                       <span className="text-xs sm:text-sm font-bold text-gray-700">
-                        វាយបញ្ចូលកូដ PIN ({expectedPinLen} ខ្ទង់) របស់ <b className="text-gray-900">{targetStaff?.name}</b>:
+                        វាយបញ្ចូលកូដ PIN (៤–៦ ខ្ទង់) របស់ <b className="text-gray-900">{targetStaff?.name}</b>:
                       </span>
                     </div>
 
-                    {/* PIN Dots */}
-                    <div className="flex items-center justify-center gap-3 py-1">
-                      {Array.from({ length: expectedPinLen }, (_, idx) => (
+                    {/* PIN Dots (4 required + 2 optional up to 6 digits without leaking exact length) */}
+                    <div className="flex items-center justify-center gap-2.5 py-1">
+                      {[0, 1, 2, 3, 4, 5].map(idx => (
                         <div
                           key={idx}
                           className={`w-4 h-4 rounded-full border-2 transition-all ${
                             enteredPin.length > idx 
                               ? 'bg-indigo-600 border-indigo-600 scale-110 shadow-xs' 
-                              : 'bg-white border-gray-300'
+                              : idx >= 4
+                                ? 'bg-gray-50 border-dashed border-gray-300 opacity-70'
+                                : 'bg-white border-gray-300'
                           }`}
                         />
                       ))}
@@ -43563,9 +43637,25 @@ export default function UnifiedAdminDashboard() {
                       </button>
                     </div>
 
-                    {/* PIN Hint for Quick Testing */}
-                    <div className="pt-2 border-t border-gray-200/80 text-[11px] text-gray-500 font-medium">
-                      💡 កូដ PIN លំនាំដើម: <b>Admin:</b> 1234 • <b>Cashier:</b> 1111 • <b>Stock:</b> 2222
+                    {enteredPin.length >= 4 && (
+                      <button
+                        type="button"
+                        onClick={() => handleVerifyPin(enteredPin)}
+                        className="w-full max-w-[240px] mx-auto py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-black text-xs shadow-md transition active:scale-98 cursor-pointer flex items-center justify-center gap-1.5"
+                      >
+                        <span>🔓</span>
+                        <span>ផ្ទៀងផ្ទាត់ PIN &amp; ចូលគណនី (Enter)</span>
+                      </button>
+                    )}
+
+                    {/* PIN Hint */}
+                    <div className="pt-2 border-t border-gray-200/80 text-[11px] text-gray-500 font-medium space-y-0.5">
+                      <p>⌨️ គាំទ្រកូដ PIN ៤ ដល់ ៦ ខ្ទង់ (អាចវាយលើ Keyboard លេខ និងចុច Enter បាន)</p>
+                      {(activeStore?.id === 'store_default_sabayluk' || !activeStore?.id) && (
+                        <p className="text-[10px] text-gray-400">
+                          💡 លំនាំដើម: <b>Admin:</b> 1234 • <b>Cashier:</b> 1111 • <b>Stock:</b> 2222
+                        </p>
+                      )}
                     </div>
                   </div>
                 );
