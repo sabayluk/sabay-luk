@@ -1,19 +1,19 @@
 import './globals.css';
-import { Kantumruy_Pro, Plus_Jakarta_Sans, JetBrains_Mono } from 'next/font/google';
+import { Noto_Sans_Khmer, Inter, JetBrains_Mono } from 'next/font/google';
 import PWAInstaller from './components/PWAInstaller';
 import TelegramWebAppIntegration from './components/TelegramWebAppIntegration';
 
-const kantumruyPro = Kantumruy_Pro({
+const notoSansKhmer = Noto_Sans_Khmer({
   subsets: ['khmer', 'latin'],
-  weight: ['300', '400', '500', '600', '700'],
-  variable: '--font-kantumruy',
+  weight: ['300', '400', '500', '600', '700', '800', '900'],
+  variable: '--font-noto-khmer',
   display: 'swap',
 });
 
-const plusJakarta = Plus_Jakarta_Sans({
+const inter = Inter({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800'],
-  variable: '--font-jakarta',
+  weight: ['400', '500', '600', '700', '800', '900'],
+  variable: '--font-inter',
   display: 'swap',
 });
 
@@ -44,7 +44,7 @@ export const viewport = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="km" className={`${kantumruyPro.variable} ${plusJakarta.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
+    <html lang="km" className={`${notoSansKhmer.variable} ${inter.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
       <head>
         <meta name="theme-color" content="#ff6a00" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
