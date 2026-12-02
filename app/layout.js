@@ -1,6 +1,28 @@
 import './globals.css';
+import { Kantumruy_Pro, Plus_Jakarta_Sans, JetBrains_Mono } from 'next/font/google';
 import PWAInstaller from './components/PWAInstaller';
 import TelegramWebAppIntegration from './components/TelegramWebAppIntegration';
+
+const kantumruyPro = Kantumruy_Pro({
+  subsets: ['khmer', 'latin'],
+  weight: ['300', '400', '500', '600', '700'],
+  variable: '--font-kantumruy',
+  display: 'swap',
+});
+
+const plusJakarta = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800'],
+  variable: '--font-jakarta',
+  display: 'swap',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  weight: ['400', '600', '700'],
+  variable: '--font-code',
+  display: 'swap',
+});
 
 export const metadata = {
   title: 'Sabay Luk POS • ប្រព័ន្ធគ្រប់គ្រងការលក់ និងស្តុកទំនិញទំនើប',
@@ -22,7 +44,7 @@ export const viewport = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="km" suppressHydrationWarning>
+    <html lang="km" className={`${kantumruyPro.variable} ${plusJakarta.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
       <head>
         <meta name="theme-color" content="#ff6a00" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -140,7 +162,7 @@ export default function RootLayout({ children }) {
         {/* 🤖 Telegram Mini Apps (TMA) Official WebApp SDK 🤖 */}
         <script src="https://telegram.org/js/telegram-web-app.js"></script>
       </head>
-      <body suppressHydrationWarning>
+      <body className="font-sans antialiased" suppressHydrationWarning>
         <TelegramWebAppIntegration />
         {children}
         <PWAInstaller />
