@@ -41539,29 +41539,33 @@ export default function UnifiedAdminDashboard() {
 
           {/* QUICK STOREFRONT LINK & OFFLINE APP DOWNLOAD */}
           <div className="pt-1 pb-1 space-y-2">
-            {/* ⭐️ CARD: ដោនឡូត APP ប្រើ Offline (Download App for Offline POS) ⭐️ */}
-            <div className="p-3 rounded-2xl bg-gradient-to-br from-indigo-950/90 via-slate-900 to-slate-950 border border-indigo-500/30 text-white shadow-lg space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black text-indigo-300 flex items-center gap-1.5">
-                  <span className="text-base">📲</span>
-                  <span>ដោនឡូត APP ប្រើ Offline</span>
+            {/* ⭐️ COMPACT SLEEK DOWNLOAD APP BUTTON (Space-saving modern pill card) ⭐️ */}
+            <button
+              type="button"
+              onClick={() => setOpenAppInstallModal(true)}
+              title="ដំឡើងកម្មវិធីលើ PC / Mac / ទូរស័ព្ទ ដើម្បីលក់ POS ទោះគ្មាន Internet (Offline Ready)"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-600 hover:from-indigo-500 hover:via-blue-500 hover:to-indigo-500 text-white border border-indigo-400/40 shadow-md shadow-indigo-950/50 transition-all duration-200 hover:scale-[1.02] active:scale-95 group cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-7 h-7 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center text-sm shrink-0 group-hover:scale-110 transition-transform">
+                  📲
                 </span>
-                <span className="text-[9px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-1.5 py-0.5 rounded-full font-bold">
-                  Offline Ready
-                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-black tracking-tight truncate">ដោនឡូត App</span>
+                    <span className="text-[8.5px] font-black bg-emerald-400/20 text-emerald-300 border border-emerald-400/30 px-1.5 py-0.2 rounded-full shrink-0">
+                      Offline
+                    </span>
+                  </div>
+                  <p className="text-[9.5px] text-indigo-100/85 font-medium truncate">
+                    PC • Mac • Mobile POS
+                  </p>
+                </div>
               </div>
-              <p className="text-[10px] text-slate-300 leading-relaxed font-medium">
-                ដំឡើងលើ PC / Mac / ទូរស័ព្ទ ដើម្បីលក់ POS និងមើលស្តុកបានទោះគ្មាន Internet!
-              </p>
-              <button
-                type="button"
-                onClick={() => setOpenAppInstallModal(true)}
-                className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-600 hover:from-indigo-500 hover:to-blue-500 text-white font-black text-xs shadow-md shadow-indigo-600/30 transition transform active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer border border-indigo-400/30"
-              >
-                <span>📥</span>
-                <span>ដោនឡូត / ដំឡើងកម្មវិធី</span>
-              </button>
-            </div>
+              <span className="w-6 h-6 rounded-lg bg-white/15 group-hover:bg-white/25 flex items-center justify-center text-xs shrink-0 transition">
+                📥
+              </span>
+            </button>
 
             <button 
               type="button"
