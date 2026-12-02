@@ -1,0 +1,177 @@
+import { NextResponse } from 'next/server';
+import {
+  supabaseServerAdmin,
+  hasServiceRoleKey,
+  maskSecretToken,
+  getStoreSecretsServer
+} from '../../../lib/supabaseServer';
+
+/**
+ * 🔐 GET /api/store-secrets?storeId=...
+ * ត្រឡប់តែស្ថានភាព (Configured Yes/No + Masked Preview) ប៉ុណ្ណោះ — ហាមដាច់ខាតបញ្ចេញ Bot Token ពេញទៅ Frontend!
+ */
+export async function GET(request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const storeId = (searchParams.get('storeId') || 'store_default_sabayluk').trim();
+
+    const sec = await getStoreSecretsServer(storeId);
+    const hasToken = Boolean(sec.telegramBotToken);
+
+    return NextResponse.json({
+      success: true,
+      storeId: sec.storeId,
+      configured: hasToken,
+      tokenMasked: maskSecretToken(sec.telegramBotToken),
+      chatId: sec.telegramChatId || '',
+      botUsername: sec.telegramBotUsername || '',
+      abaMerchantId: sec.abaMerchantId || '',
+      abaKeyConfigured: Boolean(sec.abaApiKey),
+      vaultActive: hasServiceRoleKey,
+      source: sec.source
+    });
+  } catch (err) {
+    return NextResponse.json({ success: false, message: err.message }, { status: 500 });
+  }
+}
+
+/**
+ * 🔐 POST /api/store-secrets
+ * រក្សាទុក Telegram Bot Token / Chat ID / API Keys ចូលតារាងសម្ងាត់ store_secrets តាម Server-Side
+ * និងសម្អាតចេញពីតារាង public stores.settings ១០០%!
+ */
+export async function POST(request) {
+  try {
+    const body = await request.json();
+    const {
+      action = 'save',
+      storeId = 'store_default_sabayluk',
+      telegramBotToken,
+      telegramChatId,
+      telegramBotUsername,
+      abaMerchantId,
+      abaApiKey,
+      clearToken = false,
+      menuButtonUrl = ''
+    } = body;
+
+    const currentSec = await getStoreSecretsServer(storeId);
+    const resolvedId = currentSec.storeId || storeId;
+
+    // 1. Resolve token to save (keep existing hidden token unless user entered a new one or clicked clearToken)
+    let finalToken = clearToken ? '' : (telegramBotToken !== undefined && String(telegramBotToken).trim() !== ''
+      ? String(telegramBotToken).trim()
+      : (currentSec.telegramBotToken || ''));
+    let finalChatId = telegramChatId !== undefined ? String(telegramChatId).trim() : (currentSec.telegramChatId || '');
+    let finalBotUser = telegramBotUsername !== undefined
+      ? String(telegramBotUsername).replace(/^@/, '').trim()
+      : (currentSec.telegramBotUsername || '');
+    let finalAbaMerchant = abaMerchantId !== undefined ? String(abaMerchantId).trim() : (currentSec.abaMerchantId || '');
+    let finalAbaKey = abaApiKey !== undefined && String(abaApiKey).trim() !== ''
+      ? String(abaApiKey).trim()
+      : (currentSec.abaApiKey || '');
+
+    // 2. If action === 'reset_menu_button', restore clean Telegram Menu Button via Server API
+    if (action === 'reset_menu_button') {
+      if (!finalToken) {
+        return NextResponse.json({ success: false, message: 'មិនទាន់មាន Telegram Bot Token សម្រាប់សម្អាត Menu Button ទេ!' }, { status: 400 });
+      }
+      const menuPayload = menuButtonUrl && menuButtonUrl.startsWith('https://')
+        ? { menu_button: { type: 'web_app', text: '🛍️ បើកហាង', web_app: { url: menuButtonUrl } } }
+        : { menu_button: { type: 'default' } };
+
+      const resetRes = await fetch(`https://api.telegram.org/bot${finalToken}/setChatMenuButton`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(menuPayload)
+      });
+      const resetJson = await resetRes.json();
+      if (!resetJson.ok) {
+        return NextResponse.json({ success: false, message: resetJson.description || 'Telegram setChatMenuButton error' }, { status: 400 });
+      }
+      return NextResponse.json({
+        success: true,
+        message: '✅ បានសម្អាតប៊ូតុង Menu Button របស់ Bot ត្រឡប់មកធម្មតាវិញជោគជ័យ!'
+      });
+    }
+
+    // 3. Auto-detect bot @username cleanly on the server (never expose token to client!)
+    if (finalToken && !finalBotUser) {
+      try {
+        const meRes = await fetch(`https://api.telegram.org/bot${finalToken}/getMe`);
+        const meData = await meRes.json();
+        if (meData?.ok && meData?.result?.username) {
+          finalBotUser = meData.result.username;
+        }
+      } catch (_) {}
+    }
+
+    // 4. Write secrets to private `store_secrets` table (requires SUPABASE_SERVICE_ROLE_KEY)
+    let savedToVault = false;
+    if (hasServiceRoleKey) {
+      const { error: upsertErr } = await supabaseServerAdmin
+        .from('store_secrets')
+        .upsert([{
+          store_id: resolvedId,
+          telegram_bot_token: finalToken,
+          telegram_chat_id: finalChatId,
+          telegram_bot_username: finalBotUser,
+          aba_merchant_id: finalAbaMerchant,
+          aba_api_key: finalAbaKey,
+          updated_at: new Date().toISOString()
+        }], { onConflict: 'store_id' });
+
+      if (!upsertErr) savedToVault = true;
+    }
+
+    // 5. Scrub raw secrets from public `stores.settings` and store ONLY non-secret status metadata
+    try {
+      const { data: stRow } = await supabaseServerAdmin
+        .from('stores')
+        .select('settings')
+        .eq('id', resolvedId)
+        .maybeSingle();
+
+      const existingPublicSettings = { ...(stRow?.settings || {}) };
+      delete existingPublicSettings.abaApiKey;
+      delete existingPublicSettings.owner_password;
+
+      if (savedToVault) {
+        // Vault active: strip token completely from public stores table!
+        delete existingPublicSettings.telegramBotToken;
+      } else if (finalToken) {
+        // Fallback ONLY if user hasn't added SUPABASE_SERVICE_ROLE_KEY yet
+        existingPublicSettings.telegramBotToken = finalToken;
+      } else {
+        delete existingPublicSettings.telegramBotToken;
+      }
+
+      existingPublicSettings.telegramBotConfigured = Boolean(finalToken);
+      existingPublicSettings.telegramChatId = finalChatId;
+      existingPublicSettings.telegramBotUsername = finalBotUser;
+      if (finalAbaMerchant) existingPublicSettings.abaMerchantId = finalAbaMerchant;
+
+      await supabaseServerAdmin
+        .from('stores')
+        .update({ settings: existingPublicSettings, updated_at: new Date().toISOString() })
+        .eq('id', resolvedId);
+    } catch (cleanErr) {
+      console.warn('Public settings scrub notice:', cleanErr);
+    }
+
+    return NextResponse.json({
+      success: true,
+      storeId: resolvedId,
+      configured: Boolean(finalToken),
+      tokenMasked: maskSecretToken(finalToken),
+      chatId: finalChatId,
+      botUsername: finalBotUser,
+      savedToVault,
+      message: savedToVault
+        ? '🔐 បានរក្សាទុក Token ចូលតារាងសម្ងាត់ store_secrets ដោយសុវត្ថិភាព ១០០%!'
+        : '✅ បានរក្សាទុកការកំណត់ Bot (សូមបន្ថែម SUPABASE_SERVICE_ROLE_KEY & Run SQL Migration ដើម្បីបិទការអានសាធារណៈ ១០០%)!'
+    });
+  } catch (err) {
+    return NextResponse.json({ success: false, message: err.message }, { status: 500 });
+  }
+}

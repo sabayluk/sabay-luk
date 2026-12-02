@@ -955,8 +955,8 @@ export default function UnifiedAdminDashboard() {
       fetchProducts();
       fetchStockMovements();
 
-      // 🚨 ជូនដំណឹងស្វ័យប្រវត្តិតាម Telegram ពេលមានការបញ្ជូលស្តុក ឬកាត់ស្តុក (Stock IN / OUT Alert)
-      if (storeSettings.telegramBotToken && storeSettings.telegramChatId) {
+      // 🚨 ជូនដំណឹងស្វ័យប្រវត្តិតាម Telegram ពេលមានការបញ្ជូលស្តុក ឬកាត់ស្តុក (Stock IN / OUT Alert via Server Vault)
+      if ((storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) && storeSettings.telegramChatId) {
         sendTelegramNotification({
           action: 'stock_change',
           stockData: {
@@ -976,7 +976,7 @@ export default function UnifiedAdminDashboard() {
       // 🚨 ជូនដំណឹងបន្ថែមបើស្តុកធ្លាក់ដល់កម្រិតទាប (Low Stock Alert)
       if (stockActionType === 'OUT') {
         const threshold = stockInProduct.low_stock_alert || storeSettings.lowStockThreshold || 5;
-        if (newTotalQty <= threshold && storeSettings.enableLowStockAlert && storeSettings.telegramBotToken && storeSettings.telegramChatId) {
+        if (newTotalQty <= threshold && storeSettings.enableLowStockAlert && (storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) && storeSettings.telegramChatId) {
           sendTelegramNotification({
             action: 'low_stock',
             items: [{
@@ -5212,13 +5212,13 @@ export default function UnifiedAdminDashboard() {
     phone: '096 720 5522',
     phone2: '012 345 678',
     telegram: 'sabay_luk',
-    telegramBotToken: '',
+    telegramBotConfigured: false,
     telegramChatId: '',
     telegramBotUsername: '',
     enableLowStockAlert: true,
     lowStockThreshold: 5,
     abaMerchantId: '',
-    abaApiKey: '',
+    abaKeyConfigured: false,
     facebook: 'https://facebook.com',
     tiktok: 'https://tiktok.com',
     address: 'ភ្នំពេញ, ព្រះរាជាណាចក្រកម្ពុជា',
@@ -5392,10 +5392,13 @@ export default function UnifiedAdminDashboard() {
       })(),
       address: merged.address || store?.address || (isDefault ? 'Street 271, Phnom Penh, Cambodia' : ''),
       bankAccountName: finalBankName,
-      // ⭐️ 100% STRICT MULTI-TENANT ISOLATION: មួយហាង ត្រូវមានតែមួយ មិនឱ្យជាន់គ្នាដាច់ខាត ⭐️
-      telegramBotToken: isDefault 
-        ? (savedParsed?.telegramBotToken ?? dbSettings.telegramBotToken ?? DEFAULT_STORE_SETTINGS.telegramBotToken ?? '')
-        : (savedParsed?.telegramBotToken ?? dbSettings.telegramBotToken ?? ''),
+      // ⭐️ 100% STRICT MULTI-TENANT + ZERO TOKEN IN CLIENT STORAGE/PUBLIC DB ⭐️
+      telegramBotConfigured: Boolean(
+        savedParsed?.telegramBotConfigured ||
+        dbSettings.telegramBotConfigured ||
+        savedParsed?.telegramBotToken ||
+        dbSettings.telegramBotToken
+      ),
       telegramChatId: isDefault 
         ? (savedParsed?.telegramChatId ?? dbSettings.telegramChatId ?? DEFAULT_STORE_SETTINGS.telegramChatId ?? '')
         : (savedParsed?.telegramChatId ?? dbSettings.telegramChatId ?? ''),
@@ -5405,9 +5408,7 @@ export default function UnifiedAdminDashboard() {
       abaMerchantId: isDefault 
         ? (savedParsed?.abaMerchantId ?? dbSettings.abaMerchantId ?? DEFAULT_STORE_SETTINGS.abaMerchantId ?? '')
         : (savedParsed?.abaMerchantId ?? dbSettings.abaMerchantId ?? ''),
-      abaApiKey: isDefault 
-        ? (savedParsed?.abaApiKey ?? dbSettings.abaApiKey ?? DEFAULT_STORE_SETTINGS.abaApiKey ?? '')
-        : (savedParsed?.abaApiKey ?? dbSettings.abaApiKey ?? ''),
+      abaKeyConfigured: Boolean(savedParsed?.abaKeyConfigured || dbSettings.abaKeyConfigured || savedParsed?.abaApiKey || dbSettings.abaApiKey),
       enableLowStockAlert: savedParsed?.enableLowStockAlert ?? dbSettings.enableLowStockAlert ?? true,
       lowStockThreshold: savedParsed?.lowStockThreshold ?? dbSettings.lowStockThreshold ?? 5,
       // ⭐️ VIP & LOYALTY SCOPED SETTINGS ⭐️
@@ -5427,9 +5428,16 @@ export default function UnifiedAdminDashboard() {
 
   const [storeSettings, setStoreSettings] = useState(() => getStoreScopedSettings(getActiveStore()));
 
+  // Helper: ដក Bot Token / API Keys / Password ចេញពីទិន្នន័យសាធារណៈ (localStorage & public stores.settings)
+  const sanitizePublicStoreSettings = (obj) => {
+    if (!obj || typeof obj !== 'object') return {};
+    const { telegramBotToken: _t, abaApiKey: _k, owner_password: _p, ...clean } = obj;
+    return clean;
+  };
+
   // ⭐️ Instant Auto-Save Helper សម្រាប់ Settings (ធានាពេលប្តូរ Toggle ឬ តម្លៃ Sync ភ្លាមៗទៅ Website & LocalStorage & Supabase Cloud) ⭐️
   const updateStoreSettingsImmediate = (newPartial) => {
-    const updated = { ...storeSettings, ...newPartial };
+    const updated = sanitizePublicStoreSettings({ ...storeSettings, ...newPartial });
     setStoreSettings(updated);
 
     if (typeof window !== 'undefined') {
@@ -5439,10 +5447,10 @@ export default function UnifiedAdminDashboard() {
         localStorage.setItem('sabay_store_settings', JSON.stringify(updated));
       }
 
-      // Sync activeStore object in state and localStorage
+      // Sync activeStore object in state and localStorage (without any secrets!)
       const updatedStores = (registeredStores || []).map(s => {
         if (s.id === storeId) {
-          return { ...s, settings: { ...(s.settings || {}), ...updated } };
+          return { ...s, settings: sanitizePublicStoreSettings({ ...(s.settings || {}), ...updated }) };
         }
         return s;
       });
@@ -5473,17 +5481,45 @@ export default function UnifiedAdminDashboard() {
 
   useEffect(() => {
     if (!activeStore) return;
-    setStoreSettings(getStoreScopedSettings(activeStore));
+    const cleaned = sanitizePublicStoreSettings(getStoreScopedSettings(activeStore));
+    setStoreSettings(cleaned);
     setInvoiceSettings(getStoreScopedInvoiceSettings(activeStore));
+    setNewBotTokenInput('');
+    setNewAbaApiKeyInput('');
+
+    // 🔐 Fetch masked vault status from server /api/store-secrets (never exposes raw token!)
+    const sid = activeStore.id || 'store_default_sabayluk';
+    fetch(`/api/store-secrets?storeId=${encodeURIComponent(sid)}`)
+      .then(r => r.json())
+      .then(data => {
+        if (data?.success) {
+          setTelegramVaultMeta({
+            configured: Boolean(data.configured),
+            tokenMasked: data.tokenMasked || '',
+            vaultActive: Boolean(data.vaultActive),
+            abaKeyConfigured: Boolean(data.abaKeyConfigured),
+            source: data.source || ''
+          });
+          setStoreSettings(prev => sanitizePublicStoreSettings({
+            ...prev,
+            telegramBotConfigured: Boolean(data.configured),
+            telegramChatId: data.chatId || prev.telegramChatId || '',
+            telegramBotUsername: data.botUsername || prev.telegramBotUsername || '',
+            abaKeyConfigured: Boolean(data.abaKeyConfigured)
+          }));
+        }
+      })
+      .catch(() => {});
   }, [activeStore?.id]);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && activeStore) {
       try {
         const storeId = activeStore.id || 'store_default_sabayluk';
-        localStorage.setItem(`sabay_store_settings_${storeId}`, JSON.stringify(storeSettings));
+        const cleanSettings = sanitizePublicStoreSettings(storeSettings);
+        localStorage.setItem(`sabay_store_settings_${storeId}`, JSON.stringify(cleanSettings));
         if (storeId === 'store_default_sabayluk') {
-          localStorage.setItem('sabay_store_settings', JSON.stringify(storeSettings));
+          localStorage.setItem('sabay_store_settings', JSON.stringify(cleanSettings));
         }
       } catch (err) {
         console.warn('⚠️ Quota exceeded while saving storeSettings:', err);
@@ -5520,41 +5556,78 @@ export default function UnifiedAdminDashboard() {
   const [bulkImportResult, setBulkImportResult] = useState(null);
   const bulkFileInputRef = useRef(null);
 
-  // ⭐️ States សម្រាប់ Telegram Notifications ⭐️
+  // ⭐️ States សម្រាប់ Telegram Notifications & Server-Side Vault (Zero Client Token Exposure) ⭐️
   const [telegramTesting, setTelegramTesting] = useState(false);
   const [telegramStatusMsg, setTelegramStatusMsg] = useState('');
   const [paywayStatusMsg, setPaywayStatusMsg] = useState('');
+  const [newBotTokenInput, setNewBotTokenInput] = useState('');
+  const [newAbaApiKeyInput, setNewAbaApiKeyInput] = useState('');
+  const [resettingMenuBtn, setResettingMenuBtn] = useState(false);
+  const [telegramVaultMeta, setTelegramVaultMeta] = useState({
+    configured: false,
+    tokenMasked: '',
+    vaultActive: false,
+    abaKeyConfigured: false,
+    source: ''
+  });
 
-  // រក្សាទុកការកំណត់ហាងទាំងអស់ (Save Store Settings)
+  // រក្សាទុកការកំណត់ហាងទាំងអស់ (Save Store Settings — Secrets saved ONLY to server store_secrets vault!)
   const handleSaveStoreSettings = async (e, sectionType = 'general') => {
     if (e && e.preventDefault) e.preventDefault();
     if (guardDemoAction("កែប្រែការកំណត់ហាង")) return;
 
     const cleanTg = (storeSettings.telegram || '').replace(/^@/, '').trim();
     let cleanBotUser = (storeSettings.telegramBotUsername || '').replace(/^@/, '').trim();
+    const storeId = activeStore?.id || 'store_default_sabayluk';
+    let vaultSavedConfigured = Boolean(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured);
+    let vaultAbaConfigured = Boolean(storeSettings.abaKeyConfigured || telegramVaultMeta?.abaKeyConfigured);
 
-    // 🤖 ប្រសិនបើមាន Bot Token តែពុំទាន់បានដាក់ Username Bot: Auto-detect ពី Telegram API ស្វ័យប្រវត្តិ
-    if (sectionType === 'telegram' && storeSettings.telegramBotToken && !cleanBotUser) {
+    // 🔐 ប្រសិនបើរក្សាទុក Telegram ឬ Payway: បញ្ជូន Bot Token / API Key ទៅ Server /api/store-secrets ផ្ដាច់មុខ!
+    if (sectionType === 'telegram' || sectionType === 'payway' || newBotTokenInput.trim() || newAbaApiKeyInput.trim()) {
       try {
-        const meRes = await fetch(`https://api.telegram.org/bot${storeSettings.telegramBotToken.trim()}/getMe`);
-        const meData = await meRes.json();
-        if (meData?.ok && meData?.result?.username) {
-          cleanBotUser = meData.result.username;
+        const secRes = await fetch('/api/store-secrets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'save',
+            storeId,
+            telegramBotToken: newBotTokenInput.trim() || undefined,
+            telegramChatId: (storeSettings.telegramChatId || '').trim(),
+            telegramBotUsername: cleanBotUser,
+            abaMerchantId: (storeSettings.abaMerchantId || '').trim(),
+            abaApiKey: newAbaApiKeyInput.trim() || undefined
+          })
+        });
+        const secData = await secRes.json();
+        if (secData?.success) {
+          vaultSavedConfigured = Boolean(secData.configured);
+          cleanBotUser = secData.botUsername || cleanBotUser;
+          if (newAbaApiKeyInput.trim()) vaultAbaConfigured = true;
+          setTelegramVaultMeta({
+            configured: vaultSavedConfigured,
+            tokenMasked: secData.tokenMasked || '',
+            vaultActive: Boolean(secData.savedToVault),
+            abaKeyConfigured: vaultAbaConfigured,
+            source: secData.savedToVault ? 'store_secrets' : 'fallback'
+          });
+          setNewBotTokenInput('');
+          setNewAbaApiKeyInput('');
         }
-      } catch (meErr) {
-        console.warn('Auto-detect Telegram Bot username failed:', meErr);
+      } catch (secErr) {
+        console.warn('Vault save error:', secErr);
       }
     }
 
-    const updatedSettings = {
+    const updatedSettings = sanitizePublicStoreSettings({
       ...storeSettings,
       telegram: cleanTg,
-      telegramBotUsername: cleanBotUser
-    };
+      telegramBotUsername: cleanBotUser,
+      telegramBotConfigured: vaultSavedConfigured,
+      abaKeyConfigured: vaultAbaConfigured
+    });
     setStoreSettings(updatedSettings);
 
     // ⭐️ STRICT MULTI-TENANT ISOLATION: រក្សាទុកដាច់ដោយឡែកតាម storeId ហាមជាន់គ្នា ⭐️
-    const storeId = activeStore?.id || 'store_default_sabayluk';
     localStorage.setItem(`sabay_store_settings_${storeId}`, JSON.stringify(updatedSettings));
     if (storeId === 'store_default_sabayluk') {
       localStorage.setItem('sabay_store_settings', JSON.stringify(updatedSettings));
@@ -6263,14 +6336,13 @@ export default function UnifiedAdminDashboard() {
     fetchProducts();
 
     // ជូនដំណឹងតាម Telegram បើមានទំនិញទើបនាំចូលសល់ស្តុកតិច
-    if (lowStockItems.length > 0 && storeSettings.enableLowStockAlert && storeSettings.telegramBotToken && storeSettings.telegramChatId) {
+    if (lowStockItems.length > 0 && storeSettings.enableLowStockAlert && (storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) && storeSettings.telegramChatId) {
       sendTelegramNotification({ action: 'low_stock', items: lowStockItems });
     }
   };
 
-  // ⭐️ មុខងារផ្ញើសារតាម Telegram (Telegram Notification Dispatcher) ⭐️
+  // ⭐️ មុខងារផ្ញើសារតាម Telegram (Server-Side Bot Vault /api/telegram — គ្មាន Bot Token នៅ Frontend!) ⭐️
   const sendTelegramNotification = async ({ action, items, message, stockData, order, customer, targetChatId, zReport, expense }) => {
-    const token = storeSettings.telegramBotToken || activeStore?.settings?.telegramBotToken || '';
     const chat = targetChatId || storeSettings.telegramChatId || activeStore?.settings?.telegramChatId || '';
 
     try {
@@ -6278,7 +6350,6 @@ export default function UnifiedAdminDashboard() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          botToken: token || undefined,
           chatId: chat || undefined,
           targetChatId: targetChatId || undefined,
           customer,
@@ -6309,20 +6380,19 @@ export default function UnifiedAdminDashboard() {
     }
   };
 
-  // ⭐️ មុខងារតេស្តការតភ្ជាប់ Telegram Bot (Test Telegram Connection) ⭐️
+  // ⭐️ មុខងារតេស្តការតភ្ជាប់ Telegram Bot (Server-Side Vault Verification) ⭐️
   const handleTestTelegramAlert = async () => {
     setTelegramTesting(true);
     setTelegramStatusMsg('កំពុងសាកល្បងផ្ញើសារទៅកាន់ Telegram...');
 
-    // Auto-detect Telegram Bot Username ពេល test
-    if (storeSettings.telegramBotToken && !storeSettings.telegramBotUsername) {
+    const storeId = activeStore?.id || 'store_default_sabayluk';
+    if (!storeSettings.telegramBotUsername) {
       try {
-        const meRes = await fetch(`https://api.telegram.org/bot${storeSettings.telegramBotToken.trim()}/getMe`);
-        const meData = await meRes.json();
-        if (meData?.ok && meData?.result?.username) {
-          const detectedUsername = meData.result.username;
-          setStoreSettings(prev => ({ ...prev, telegramBotUsername: detectedUsername }));
-          updateStoreSettingsImmediate({ telegramBotUsername: detectedUsername });
+        const secRes = await fetch(`/api/store-secrets?storeId=${encodeURIComponent(storeId)}`);
+        const secData = await secRes.json();
+        if (secData?.success && secData?.botUsername) {
+          setStoreSettings(prev => ({ ...prev, telegramBotUsername: secData.botUsername, telegramBotConfigured: secData.configured }));
+          setTelegramVaultMeta(prev => ({ ...prev, ...secData }));
         }
       } catch (_) {}
     }
@@ -6349,7 +6419,7 @@ export default function UnifiedAdminDashboard() {
       return;
     }
 
-    if (!storeSettings.telegramBotToken || !storeSettings.telegramChatId) {
+    if (!(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) || !storeSettings.telegramChatId) {
       alert(`⚠️ រកឃើញទំនិញជិតអស់/អស់ស្តុកចំនួន ${lowItems.length} មុខ!\n\nដើម្បីទទួលបានសារស្វ័យប្រវត្តិតាម Telegram សូមកំណត់ Telegram Bot Token និង Chat ID ក្នុង Tab "🔌 API & Integrations"។`);
       setActiveTab('api');
       return;
@@ -7671,8 +7741,8 @@ export default function UnifiedAdminDashboard() {
       localStorage.setItem('sabay_shift_history', JSON.stringify(updated));
     }
 
-    // Auto send to Telegram if Bot Token & Chat ID are configured
-    const hasTg = storeSettings.telegramBotToken || activeStore?.settings?.telegramBotToken;
+    // Auto send to Telegram if Bot Token & Chat ID are configured in Server Vault
+    const hasTg = storeSettings.telegramBotConfigured || telegramVaultMeta?.configured;
     const hasChat = storeSettings.telegramChatId || activeStore?.settings?.telegramChatId;
     if (hasTg && hasChat) {
       try {
@@ -8131,7 +8201,7 @@ export default function UnifiedAdminDashboard() {
       }
 
       // 🚨 ជូនដំណឹងស្វ័យប្រវត្តិតាម Telegram បើស្តុកធ្លាក់ដល់កម្រិតទាប (Low Stock Alert)
-      if (affectedLowStockItems.length > 0 && storeSettings.enableLowStockAlert && storeSettings.telegramBotToken && storeSettings.telegramChatId) {
+      if (affectedLowStockItems.length > 0 && storeSettings.enableLowStockAlert && (storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) && storeSettings.telegramChatId) {
         sendTelegramNotification({ action: 'low_stock', items: affectedLowStockItems });
       }
 
@@ -21190,7 +21260,7 @@ export default function UnifiedAdminDashboard() {
             console.warn('Background Supabase insert error:', err);
           }
 
-          const hasTg = storeSettings.telegramBotToken || activeStore?.settings?.telegramBotToken;
+          const hasTg = storeSettings.telegramBotConfigured || telegramVaultMeta?.configured;
           const hasChat = storeSettings.telegramChatId || activeStore?.settings?.telegramChatId;
           if (hasTg && hasChat) {
             try {
@@ -41221,7 +41291,10 @@ export default function UnifiedAdminDashboard() {
   );
 
   const ApiView = () => {
-    const isTelegramConfigured = !!(storeSettings.telegramBotToken && storeSettings.telegramChatId);
+    const isTelegramConfigured = !!(
+      (storeSettings.telegramBotConfigured || telegramVaultMeta?.configured || newBotTokenInput.trim()) &&
+      storeSettings.telegramChatId
+    );
     const isPaywayConfigured = !!(storeSettings.abaMerchantId);
 
     return (
@@ -41350,16 +41423,29 @@ export default function UnifiedAdminDashboard() {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-black text-gray-700 uppercase tracking-wider mb-2">
-                    Telegram Bot Token <span className="text-red-500">*</span>
+                    Telegram Bot Token (Server Vault 🔐) <span className="text-red-500">*</span>
                   </label>
                   <input 
-                    type="text" 
-                    value={storeSettings.telegramBotToken || ''} 
-                    onChange={(e) => setStoreSettings({ ...storeSettings, telegramBotToken: e.target.value.trim() })}
-                    placeholder="ឧ. 7123456789:AAHxxxxx_xxxxxxxxxxxxxxx" 
+                    type="password" 
+                    value={newBotTokenInput} 
+                    onChange={(e) => setNewBotTokenInput(e.target.value.trim())}
+                    placeholder={(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) ? '•••••••• (រក្សាទុកក្នុង Server សម្ងាត់រួចរាល់ — វាយថ្មីបើចង់ប្តូរ)' : 'ឧ. 7123456789:AAHxxxxx_xxxxxxxxxxxxxxx'} 
                     className="w-full border-2 border-gray-200 p-3 rounded-2xl text-xs font-mono focus:border-blue-500 outline-none transition bg-white" 
                   />
-                  <p className="text-[11px] text-gray-400 mt-1">ទទួលបានពីការ Chat បង្កើត Bot ជាមួយ @BotFather សម្រាប់ហាងនេះ</p>
+                  {(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) ? (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        🔐 បានការពារក្នុង Server Vault {telegramVaultMeta?.tokenMasked ? `(${telegramVaultMeta.tokenMasked})` : ''}
+                      </span>
+                      {!telegramVaultMeta?.vaultActive && (
+                        <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                          ⚠️ សូមដាក់ SUPABASE_SERVICE_ROLE_KEY & Run SQL
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-gray-400 mt-1">ទទួលបានពីការ Chat បង្កើត Bot ជាមួយ @BotFather (មិនរក្សាទុកលើ Public Frontend ឡើយ)</p>
+                  )}
                 </div>
 
                 <div>
@@ -41440,7 +41526,7 @@ export default function UnifiedAdminDashboard() {
                 <button 
                   type="button"
                   onClick={handleTestTelegramAlert}
-                  disabled={telegramTesting || !storeSettings.telegramBotToken || !storeSettings.telegramChatId}
+                  disabled={telegramTesting || !(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured || newBotTokenInput.trim()) || !storeSettings.telegramChatId}
                   className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-2 border-emerald-300 px-5 py-3 rounded-2xl font-black text-xs transition flex items-center gap-2 cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {telegramTesting ? (
@@ -41454,6 +41540,35 @@ export default function UnifiedAdminDashboard() {
                       <span>សាកល្បងផ្ញើសារ Test Telegram</span>
                     </>
                   )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={resettingMenuBtn || !(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured)}
+                  onClick={async () => {
+                    const sid = activeStore?.id || 'store_default_sabayluk';
+                    setResettingMenuBtn(true);
+                    setTelegramStatusMsg('⏳ កំពុងសម្អាត Menu Button របស់ Telegram Bot...');
+                    try {
+                      const res = await fetch('/api/store-secrets', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ action: 'reset_menu_button', storeId: sid })
+                      });
+                      const data = await res.json();
+                      setTelegramStatusMsg(data?.success ? data.message : ('❌ ' + (data?.message || 'មិនអាចសម្អាតបានទេ')));
+                    } catch (err) {
+                      setTelegramStatusMsg('❌ Error: ' + err.message);
+                    } finally {
+                      setResettingMenuBtn(false);
+                      setTimeout(() => setTelegramStatusMsg(''), 5000);
+                    }
+                  }}
+                  className="bg-amber-50 hover:bg-amber-100 text-amber-800 border-2 border-amber-300 px-4 py-3 rounded-2xl font-black text-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                  title="លុបប៊ូតុង Menu Button ចាស់/ប្លែកៗ ឱ្យត្រឡប់មក Default វិញ"
+                >
+                  <span>🧹</span>
+                  <span>{resettingMenuBtn ? 'កំពុងសម្អាត...' : 'សម្អាត Menu Button'}</span>
                 </button>
 
                 <button 
@@ -41517,16 +41632,16 @@ export default function UnifiedAdminDashboard() {
 
               <div>
                 <label className="block text-xs font-black text-gray-700 uppercase tracking-wider mb-2">
-                  API Key
+                  API Key (Server Vault 🔐)
                 </label>
                 <input 
-                  type="text" 
-                  value={storeSettings.abaApiKey || ''} 
-                  onChange={(e) => setStoreSettings({ ...storeSettings, abaApiKey: e.target.value.trim() })}
-                  placeholder="ឧ. 9f482a... (ABA API Key)" 
+                  type="password" 
+                  value={newAbaApiKeyInput} 
+                  onChange={(e) => setNewAbaApiKeyInput(e.target.value.trim())}
+                  placeholder={(storeSettings.abaKeyConfigured || telegramVaultMeta?.abaKeyConfigured) ? '•••••••• (រក្សាទុកក្នុង Server សម្ងាត់រួចរាល់ — វាយថ្មីបើចង់ប្តូរ)' : 'ឧ. 9f482a... (ABA API Key)'} 
                   className="w-full border-2 border-gray-200 p-3 rounded-2xl text-xs font-mono focus:border-blue-500 outline-none transition bg-white" 
                 />
-                <p className="text-[11px] text-gray-400 mt-1">API Key សម្ងាត់សម្រាប់ Sign ប្រតិបត្តិការ KHQR</p>
+                <p className="text-[11px] text-gray-400 mt-1">API Key សម្ងាត់សម្រាប់ Sign ប្រតិបត្តិការ KHQR (រក្សាទុកតែលើ Server Vault)</p>
               </div>
             </div>
 

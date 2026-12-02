@@ -2772,7 +2772,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
 
       fetchProducts();
 
-      // 🚨 ៤. ជូនដំណឹងស្វ័យប្រវត្តិតាម Telegram ពេលមានការបញ្ជាទិញថ្មី (New Order Alert)
+      // 🚨 ៤. ជូនដំណឹងស្វ័យប្រវត្តិតាម Telegram ពេលមានការបញ្ជាទិញថ្មី (Server-Side Bot Vault /api/telegram)
       try {
         const isDefault = (!currentStore?.id || currentStore.id === 'store_default_sabayluk');
         const storeKey = currentStore?.id ? `sabay_store_settings_${currentStore.id}` : 'sabay_store_settings';
@@ -2780,17 +2780,12 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
           ? (localStorage.getItem(storeKey) || (isDefault ? localStorage.getItem('sabay_store_settings') : null)) 
           : null;
         const parsedSettings = savedSettings ? JSON.parse(savedSettings) : (currentStore?.settings || {});
-        // ⭐️ STRICT MULTI-TENANT ISOLATION: ហាមដាច់ខាតមិនឱ្យទាញ Bot Token របស់ហាងដទៃមកប្រើឡើយ
-        const botToken = (parsedSettings.telegramBotToken || currentStore?.settings?.telegramBotToken || (isDefault ? storeSettings.telegramBotToken : '') || '').trim();
-        const chatId = (parsedSettings.telegramChatId || currentStore?.settings?.telegramChatId || (isDefault ? storeSettings.telegramChatId : '') || '').trim();
 
-        // ⭐️ ផ្ញើ Request ទៅ /api/telegram ជានិច្ច (Server នឹងស្វែងរក Bot Token ពី Supabase / Stores table បើ Client គ្មាន)
+        // 🔐 ហាមអានឬផ្ញើ telegramBotToken ពី Frontend ឡើយ — Server API (/api/telegram) នឹងទាញចេញពី store_secrets ដោយសុវត្ថិភាព!
         fetch('/api/telegram', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            botToken: botToken || undefined,
-            chatId: chatId || undefined,
             storeId: currentStore?.id || 'store_default_sabayluk',
             storeSlug: currentStore?.slug || 'sabay-luk',
             storeName: parsedSettings.storeName || storeSettings.storeName || currentStore?.name || 'SABAY LUK',
@@ -2835,8 +2830,6 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              botToken: botToken || undefined,
-              chatId: chatId || undefined,
               storeId: currentStore?.id || 'store_default_sabayluk',
               storeSlug: currentStore?.slug || 'sabay-luk',
               storeName: parsedSettings.storeName || storeSettings.storeName || currentStore?.name || 'SABAY LUK',

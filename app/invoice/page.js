@@ -116,9 +116,7 @@ function InvoiceContent() {
         taxLabel: localInvoice?.taxLabel || localStore?.taxLabel || 'ពន្ធអាករ (VAT)',
         showInvoiceLogo: localInvoice?.showInvoiceLogo !== false && localStore?.showInvoiceLogo !== false,
         logoUrl: finalLogo,
-        khqrImageUrl: finalQr,
-        telegramBotToken: localStore?.telegramBotToken || mergedDb?.telegramBotToken || '',
-        telegramChatId: localStore?.telegramChatId || mergedDb?.telegramChatId || ''
+        khqrImageUrl: finalQr
       });
     } catch (e) {
       console.warn('Error syncing store settings for invoice:', e);
@@ -289,24 +287,19 @@ function InvoiceContent() {
     }
   };
 
-  // Action: Send to Telegram
+  // Action: Send to Telegram (Backend /api/telegram reads token safely from private store_secrets)
   const handleSendTelegram = async () => {
     if (!order) return;
     setSendingTelegram(true);
     setTelegramSentMsg('');
     try {
-      const botToken = (storeSettings.telegramBotToken || '').trim();
-      const chatId = (storeSettings.telegramChatId || '').trim();
-
       const res = await fetch('/api/telegram', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          botToken: botToken || undefined,
-          chatId: chatId || undefined,
           storeId: order.store_id || 'store_default_sabayluk',
-          storeSlug: 'sabay-luk',
-          storeName: storeSettings.storeName || 'SABAY LUK SHOES STORE',
+          storeSlug: order.store_slug || undefined,
+          storeName: storeSettings.storeName || 'SABAY LUK',
           action: 'send_invoice',
           order,
           storePhone: storeSettings.phone || '096 720 5522',

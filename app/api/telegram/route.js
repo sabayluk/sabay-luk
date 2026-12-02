@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { generateInvoicePdf } from '../../../lib/generateInvoicePdf';
 import { supabase } from '../../../supabase';
+import { getStoreSecretsServer } from '../../../lib/supabaseServer';
 
 // Telegram Bot API strictly rejects inline keyboard button URLs pointing to localhost or private IPs.
 // This validator ensures only valid public URLs are sent in inline_keyboard buttons to prevent 400 Bad Request.
@@ -44,8 +45,8 @@ export async function POST(request) {
     const storeSlug = body.storeSlug || body.store_slug;
     const origin = request.headers.get('origin') || process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
 
-    let token = (botToken || process.env.TELEGRAM_BOT_TOKEN || process.env.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN || '').trim();
-    let chat = (chatId || process.env.TELEGRAM_CHAT_ID || process.env.NEXT_PUBLIC_TELEGRAM_CHAT_ID || '').trim();
+    let token = '';
+    let chat = (chatId || '').trim();
     let isFallbackToCentralBot = false;
 
     // ⭐️ កំណត់សម្គាល់សកម្មភាពកម្រិត Platform Master Admin (ចុះឈ្មោះហាងថ្មី & បង់ប្រាក់ Slip)
@@ -59,71 +60,29 @@ export async function POST(request) {
       'subscription_payment_received'
     ].includes(action);
 
-    // ⭐️ វិធានការសុវត្ថិភាពខ្ពស់បំផុត៖ រាល់សកម្មភាពចុះឈ្មោះហាងថ្មី និងការផ្ញើ Slip បង់ប្រាក់កញ្ចប់សេវា ត្រូវផ្ញើជូនតែ SUPER ADMIN ម្នាក់គត់!
-    // ហាមផ្ញើទៅកាន់បុគ្គលិករបស់ Admin និងហាមផ្ញើទៅកាន់ហាងរបស់អតិថិជនជាដាច់ខាត!
+    // ⭐️ វិធានការសុវត្ថិភាពខ្ពស់បំផុត៖ រាល់ Bot Token ត្រូវទាញយកតែពី Server-Side `store_secrets` (via SUPABASE_SERVICE_ROLE_KEY) ឬ ENV ប៉ុណ្ណោះ!
     if (isPlatformAction) {
-      token = '';
-      chat = '';
-      try {
-        const { data: defaultRow } = await supabase
-          .from('stores')
-          .select('settings, telegram')
-          .eq('id', 'store_default_sabayluk')
-          .maybeSingle();
+      const masterSec = await getStoreSecretsServer('store_default_sabayluk');
+      token = (masterSec.telegramBotToken || DEFAULT_PLATFORM_BOT_TOKEN).trim();
+      chat = (masterSec.telegramChatId || DEFAULT_PLATFORM_CHAT_ID).trim();
+    } else {
+      const targetKey = storeSlug || storeId || 'store_default_sabayluk';
+      const storeSec = await getStoreSecretsServer(targetKey);
+      token = (storeSec.telegramBotToken || '').trim();
+      if (!chat) chat = (storeSec.telegramChatId || '').trim();
 
-        if (defaultRow?.settings) {
-          token = (defaultRow.settings.telegramBotToken || '').trim();
-          chat = (defaultRow.settings.telegramChatId || '').trim();
-        }
-      } catch (masterErr) {
-        console.warn('Telegram master owner lookup error:', masterErr);
-      }
+      // Allow explicit botToken ONLY if store_secrets has none AND not in client-untrusted flow (legacy compat)
+      if (!token && botToken) token = String(botToken).trim();
+      if (!chat && chatId) chat = String(chatId).trim();
 
-      if (!token) token = (process.env.TELEGRAM_BOT_TOKEN || process.env.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN || DEFAULT_PLATFORM_BOT_TOKEN).trim();
-      if (!chat) chat = (process.env.TELEGRAM_CHAT_ID || process.env.NEXT_PUBLIC_TELEGRAM_CHAT_ID || DEFAULT_PLATFORM_CHAT_ID).trim();
-    } else if (!token || !chat) {
-      // ⭐️ ករណីធម្មតា (កុម្ម៉ង់ទំនិញ / POS Sale): ទាញយក Bot Token របស់ហាងសាខានោះ
-      try {
-        let query = supabase.from('stores').select('settings, telegram, phone, name');
-        if (storeSlug) {
-          query = query.ilike('slug', storeSlug);
-        } else if (storeId) {
-          query = query.eq('id', storeId);
-        }
-        const { data: storeRow } = await query.maybeSingle();
-        if (storeRow?.settings) {
-          if (!token && storeRow.settings.telegramBotToken) token = storeRow.settings.telegramBotToken.trim();
-          if (!chat && storeRow.settings.telegramChatId) chat = storeRow.settings.telegramChatId.trim();
-        }
-      } catch (dbErr) {
-        console.warn('Telegram store settings lookup error:', dbErr);
-      }
-
-      // ⭐️ FIX: MULTI-TENANT ISOLATED ALERT WITH CENTRAL PLATFORM FALLBACK ⭐️
-      // ប្រសិនបើហាងមាន Bot ផ្ទាល់ខ្លួន -> ផ្ញើទៅ Bot ហាងនោះ
-      // ប្រសិនបើហាងមិនទាន់បានកំណត់ Bot ផ្ទាល់ខ្លួន (Tenant ថ្មី) -> Fallback ទៅ Platform Central Bot
-      // ដើម្បីធានាថា ADMIN មិនបាត់បង់ការជូនដំណឹងពេលមានការទិញទំនិញឡើយ!
       const isDefaultStore = (!storeId || storeId === 'store_default_sabayluk') && (!storeSlug || storeSlug === 'sabay-luk');
       isFallbackToCentralBot = false;
 
       if (!token || !chat) {
-        if (isDefaultStore) {
-          // ករណីហាង SABAY LUK ដើម (Default Flagship) ទើបអនុញ្ញាតឱ្យប្រើ Default Platform Bot
-          try {
-            const { data: defaultRow } = await supabase.from('stores').select('settings').eq('id', 'store_default_sabayluk').maybeSingle();
-            if (defaultRow?.settings) {
-              if (!token && defaultRow.settings.telegramBotToken) token = defaultRow.settings.telegramBotToken.trim();
-              if (!chat && defaultRow.settings.telegramChatId) chat = defaultRow.settings.telegramChatId.trim();
-            }
-          } catch (fbErr) {
-            console.warn('Fallback telegram lookup error:', fbErr);
-          }
-          if (!token) token = (process.env.TELEGRAM_BOT_TOKEN || process.env.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN || DEFAULT_PLATFORM_BOT_TOKEN).trim();
-          if (!chat) chat = (process.env.TELEGRAM_CHAT_ID || process.env.NEXT_PUBLIC_TELEGRAM_CHAT_ID || DEFAULT_PLATFORM_CHAT_ID).trim();
-        } else {
-          // ហាងសាខាដែលមិនទាន់ដាក់ Bot ផ្ទាល់ខ្លួន -> បញ្ជូនទៅ Central Bot របស់ Admin Sabay Luk
-          token = (process.env.TELEGRAM_BOT_TOKEN || process.env.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN || DEFAULT_PLATFORM_BOT_TOKEN).trim();
-          chat = (process.env.TELEGRAM_CHAT_ID || process.env.NEXT_PUBLIC_TELEGRAM_CHAT_ID || DEFAULT_PLATFORM_CHAT_ID).trim();
+        const masterSec = await getStoreSecretsServer('store_default_sabayluk');
+        token = (masterSec.telegramBotToken || DEFAULT_PLATFORM_BOT_TOKEN).trim();
+        chat = (masterSec.telegramChatId || DEFAULT_PLATFORM_CHAT_ID).trim();
+        if (!isDefaultStore) {
           isFallbackToCentralBot = true;
           console.log(`[Telegram Central Alert] Store "${storeName || storeSlug || storeId}" has no Telegram bot configured. Routing order alert to Central Platform Bot.`);
         }
@@ -318,23 +277,10 @@ export async function POST(request) {
         ];
       }
 
-      // ⭐️ DUAL DISPATCH: ផ្ញើទៅទាំង Telegram ម្ចាស់ហាង និង Telegram Master Owner ⭐️
-      let masterToken = '';
-      let masterChat = '';
-      try {
-        const { data: defaultRow } = await supabase
-          .from('stores')
-          .select('settings')
-          .eq('id', 'store_default_sabayluk')
-          .maybeSingle();
-        if (defaultRow?.settings) {
-          masterToken = (defaultRow.settings.telegramBotToken || '').trim();
-          masterChat = (defaultRow.settings.telegramChatId || '').trim();
-        }
-      } catch (_) {}
-
-      if (!masterToken) masterToken = (process.env.TELEGRAM_BOT_TOKEN || process.env.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN || DEFAULT_PLATFORM_BOT_TOKEN).trim();
-      if (!masterChat) masterChat = (process.env.TELEGRAM_CHAT_ID || process.env.NEXT_PUBLIC_TELEGRAM_CHAT_ID || DEFAULT_PLATFORM_CHAT_ID).trim();
+      // ⭐️ DUAL DISPATCH: ផ្ញើទៅទាំង Telegram ម្ចាស់ហាង និង Telegram Master Owner (ពី store_secrets សម្ងាត់) ⭐️
+      const masterSecDual = await getStoreSecretsServer('store_default_sabayluk');
+      const masterToken = (masterSecDual.telegramBotToken || DEFAULT_PLATFORM_BOT_TOKEN).trim();
+      const masterChat = (masterSecDual.telegramChatId || DEFAULT_PLATFORM_CHAT_ID).trim();
 
       const alertPayload = {
         chat_id: chat,
