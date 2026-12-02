@@ -6,6 +6,8 @@ const ACTION_META = {
   ORDER_STATUS: { label: 'ស្ថានភាព Order', icon: '🚚', badge: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
   STOCK_UPDATE: { label: 'ចលនាស្តុក', icon: '📦', badge: 'bg-purple-50 text-purple-700 border-purple-200' },
   PRODUCT_SAVE: { label: 'ទំនិញថ្មី/កែប្រែ', icon: '🏷️', badge: 'bg-amber-50 text-amber-800 border-amber-200' },
+  PRODUCT_DELETE: { label: 'លុបទំនិញ', icon: '🗑️', badge: 'bg-rose-100 text-rose-800 border-rose-300' },
+  BULK_DELETE: { label: 'លុបទិន្នន័យរួម', icon: '🧹', badge: 'bg-rose-100 text-rose-800 border-rose-300' },
   EXPENSE_LOG: { label: 'កត់ចំណាយ', icon: '💸', badge: 'bg-rose-50 text-rose-700 border-rose-200' },
   REFUND: { label: 'បង្វិលប្រាក់ Refund', icon: '🔄', badge: 'bg-rose-100 text-rose-800 border-rose-300' },
   SHIFT_OPEN: { label: 'បើកវេន Shift', icon: '🟢', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
@@ -310,13 +312,24 @@ export default function StaffAnalyticsTrackerView({
       else if (!pm.includes('CREDIT') && !pm.includes('ជំពាក់')) cashSales += net;
     });
 
+    let cashExpenses = 0;
+    (expenses || []).forEach(ex => {
+      const exTs = new Date(ex.created_at || ex.date).getTime();
+      if (isNaN(exTs) || exTs < startTs || exTs > endTs) return;
+      const pm = (ex.paymentMethod || ex.payment_method || '').toUpperCase();
+      if (pm.includes('CASH') || pm.includes('POS') || pm.includes('សាច់ប្រាក់') || pm === '') {
+        cashExpenses += parseFloat(ex.amount || 0) || 0;
+      }
+    });
+
     const opening = parseFloat(shift.opening_cash) || 0;
-    const expectedCash = Number((opening + cashSales).toFixed(2));
+    const expectedCash = Number((opening + cashSales - cashExpenses).toFixed(2));
     return {
       cashSales: Number(cashSales.toFixed(2)),
       khqrSales: Number(khqrSales.toFixed(2)),
       totalSales: Number((cashSales + khqrSales).toFixed(2)),
       ordersCount,
+      cashExpenses: Number(cashExpenses.toFixed(2)),
       expectedCash
     };
   };
@@ -1023,6 +1036,8 @@ export default function StaffAnalyticsTrackerView({
               { id: 'ORDER_STATUS', label: '🚚 ស្ថានភាព Order' },
               { id: 'STOCK_UPDATE', label: '📦 ចលនាស្តុក' },
               { id: 'PRODUCT_SAVE', label: '🏷️ ទំនិញ' },
+              { id: 'PRODUCT_DELETE', label: '🗑️ លុបទំនិញ' },
+              { id: 'REFUND', label: '🔄 Refund' },
               { id: 'EXPENSE_LOG', label: '💸 ចំណាយ' },
               { id: 'SHIFT_OPEN', label: '🟢 បើកវេន' },
               { id: 'SHIFT_CLOSE', label: '🔴 បិទវេន' }

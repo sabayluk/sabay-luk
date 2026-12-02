@@ -930,6 +930,13 @@ export default function UnifiedAdminDashboard() {
 
       setStockInSuccessMsg(successMsg);
       setToastNotification(successMsg);
+      logStaffActivity({
+        action_type: 'STOCK_UPDATE',
+        title: `${actionText} "${stockInProduct.name}"${varText}`,
+        details: formattedReason,
+        qty: totalDelta,
+        target_id: stockInProduct.id
+      });
       setTimeout(() => setToastNotification(null), 4000);
 
       // Reset Qty input for the next size entry
@@ -1050,9 +1057,18 @@ export default function UnifiedAdminDashboard() {
 
       if (error) throw error;
 
+      const deletedProdName = productToDelete.name;
+      const deletedProdSku = productToDelete.sku || 'N/A';
+      const deletedProdId = productToDelete.id;
+      logStaffActivity({
+        action_type: 'PRODUCT_DELETE',
+        title: `លុបទំនិញ "${deletedProdName}"`,
+        details: `SKU: ${deletedProdSku}`,
+        target_id: deletedProdId
+      });
       setDeleteModalOpen(false);
       setProductToDelete(null);
-      setToastNotification(`🗑️ បានលុបទំនិញ "${productToDelete.name}" ចេញដោយជោគជ័យ!`);
+      setToastNotification(`🗑️ បានលុបទំនិញ "${deletedProdName}" ចេញដោយជោគជ័យ!`);
       setTimeout(() => setToastNotification(null), 3000);
       fetchProducts(); // ទាញយកស្តុកថ្មីមកបង្ហាញ
     } catch (err) {
@@ -2566,6 +2582,8 @@ export default function UnifiedAdminDashboard() {
   const [staffFormPin, setStaffFormPin] = useState('');
   const [staffFormRole, setStaffFormRole] = useState('CASHIER');
   const [staffFormPhone, setStaffFormPhone] = useState('');
+  const [staffFormBaseSalary, setStaffFormBaseSalary] = useState('');
+  const [staffFormCommissionRate, setStaffFormCommissionRate] = useState('');
   const [staffFormPermissions, setStaffFormPermissions] = useState(ROLE_PRESET_PERMISSIONS.CASHIER);
 
   // Switch Staff PIN prompt states
@@ -6527,6 +6545,12 @@ export default function UnifiedAdminDashboard() {
       if (fetchRealOrders) await fetchRealOrders(currentStoreId);
       if (fetchStockMovements) await fetchStockMovements(currentStoreId);
 
+      logStaffActivity({
+        action_type: 'BULK_DELETE',
+        title: `សម្អាតទិន្នន័យ (${resetActionType})`,
+        details: `Store: ${activeStore?.name || currentStoreId}`,
+        target_id: currentStoreId
+      });
       setResetModalOpen(false);
       setResetConfirmText('');
       setResetPasswordInput('');
@@ -6896,6 +6920,9 @@ export default function UnifiedAdminDashboard() {
 
   const [isMobileCartOpen, setIsMobileCartOpen] = useState(false);
   const [zReportModalOpen, setZReportModalOpen] = useState(false);
+  const [posShiftModalOpen, setPosShiftModalOpen] = useState(false);
+  const [posShiftFloatInput, setPosShiftFloatInput] = useState('50');
+  const [posShiftNoteInput, setPosShiftNoteInput] = useState('');
   const [shiftStartingCash, setShiftStartingCash] = useState(() => {
     if (typeof window !== 'undefined') {
       return parseFloat(localStorage.getItem('sabay_shift_starting_cash')) || 50.00;
@@ -7589,7 +7616,8 @@ export default function UnifiedAdminDashboard() {
     const newRecord = {
       id: 'Z-' + Date.now().toString().slice(-6),
       closedAt: new Date().toISOString(),
-      closedBy: storeSettings.storeName || 'Cashier',
+      closedBy: currentStaff?.name || storeSettings.storeName || 'Cashier',
+      staff_id: currentStaff?.id || null,
       startingCash: stats.startingCash,
       systemCashSales: stats.systemCashSales,
       systemKhqrSales: stats.systemKhqrSales,
@@ -7636,6 +7664,23 @@ export default function UnifiedAdminDashboard() {
     }
 
     alert('✅ បានកត់ត្រាបិទបញ្ជីវេនលក់ប្រចាំថ្ងៃ (Z-Report) ដោយជោគជ័យ!');
+    const activeShift = (staffShifts || []).find(sh => sh.status === 'OPEN' && (!currentStaff || sh.staff_id === currentStaff.id)) || (staffShifts || []).find(sh => sh.status === 'OPEN');
+    if (activeShift) {
+      handleCloseStaffShift(
+        activeShift.id,
+        stats.actualCash,
+        shiftClosingNote.trim() || 'បិទវេនតាម POS Z-Report',
+        { expectedCash: stats.expectedDrawerCash, cashSales: stats.systemCashSales, khqrSales: stats.systemKhqrSales }
+      );
+    } else {
+      logStaffActivity({
+        action_type: 'SHIFT_CLOSE',
+        title: `បិទបញ្ជីវេនលក់ Z-Report (${currentStaff?.name || 'Cashier'})`,
+        details: `លក់ Cash: $${stats.systemCashSales.toFixed(2)} • រាប់ឃើញ: $${stats.actualCash.toFixed(2)}`,
+        amount: stats.actualCash,
+        target_id: newRecord.id
+      });
+    }
     setShiftClosingNote('');
     setActualCashInput('');
     setActualCashKhrInput('');
@@ -17421,7 +17466,9 @@ export default function UnifiedAdminDashboard() {
               const rankMedals = ['🥇', '🥈', '🥉'];
               const rankDisplay = rankMedals[idx] || `#${idx + 1}`;
               const sharePercent = totalRevenue > 0 ? Math.round((staff.revenue / totalRevenue) * 100) : 0;
-              const commissionUSD = (staff.revenue * staffCommissionRate) / 100;
+              const matchedMember = staffList.find(m => m.name === staff.name || m.id === staff.id);
+              const effectiveRate = matchedMember?.commission_rate != null ? parseFloat(matchedMember.commission_rate) : staffCommissionRate;
+              const commissionUSD = (staff.revenue * effectiveRate) / 100;
               const commissionKHR = Math.round(commissionUSD * 4100);
 
               return (
@@ -25972,6 +26019,8 @@ export default function UnifiedAdminDashboard() {
           avatar: roleObj.avatar,
           color: roleObj.color,
           phone: staffFormPhone.trim(),
+          base_salary: parseFloat(staffFormBaseSalary) || 0,
+          commission_rate: staffFormCommissionRate !== '' ? parseFloat(staffFormCommissionRate) : null,
           permissions: { ...staffFormPermissions },
           store_id: storeId
         } : s);
@@ -25991,6 +26040,8 @@ export default function UnifiedAdminDashboard() {
             avatar: roleObj.avatar,
             color: roleObj.color,
             phone: staffFormPhone.trim(),
+            base_salary: parseFloat(staffFormBaseSalary) || 0,
+            commission_rate: staffFormCommissionRate !== '' ? parseFloat(staffFormCommissionRate) : null,
             permissions: { ...staffFormPermissions },
             store_id: storeId
           };
@@ -26014,6 +26065,8 @@ export default function UnifiedAdminDashboard() {
           avatar: roleObj.avatar,
           color: roleObj.color,
           phone: staffFormPhone.trim(),
+          base_salary: parseFloat(staffFormBaseSalary) || 0,
+          commission_rate: staffFormCommissionRate !== '' ? parseFloat(staffFormCommissionRate) : null,
           permissions: { ...staffFormPermissions },
           active: true,
           store_id: storeId,
@@ -26032,6 +26085,8 @@ export default function UnifiedAdminDashboard() {
       setStaffFormUsername('');
       setStaffFormPin('');
       setStaffFormPhone('');
+      setStaffFormBaseSalary('');
+      setStaffFormCommissionRate('');
     };
 
     const handleOpenEditStaff = (staff) => {
@@ -26041,6 +26096,8 @@ export default function UnifiedAdminDashboard() {
       setStaffFormPin(staff.pin || '');
       setStaffFormRole(staff.role || 'CASHIER');
       setStaffFormPhone(staff.phone || '');
+      setStaffFormBaseSalary(staff.base_salary != null ? String(staff.base_salary) : '');
+      setStaffFormCommissionRate(staff.commission_rate != null ? String(staff.commission_rate) : '');
       setStaffFormPermissions(staff.permissions || ROLE_PRESET_PERMISSIONS[staff.role] || ROLE_PRESET_PERMISSIONS.CASHIER);
       setStaffModalOpen(true);
     };
@@ -26191,6 +26248,8 @@ export default function UnifiedAdminDashboard() {
                 setStaffFormPin(suggestedPin);
                 setStaffFormRole('CASHIER');
                 setStaffFormPhone('');
+                setStaffFormBaseSalary('');
+                setStaffFormCommissionRate('');
                 setStaffFormPermissions({ ...ROLE_PRESET_PERMISSIONS.CASHIER });
                 setStaffModalOpen(true);
               }}
@@ -26423,6 +26482,7 @@ export default function UnifiedAdminDashboard() {
                   <th className="px-5 py-3">Username</th>
                   <th className="px-5 py-3">តួនាទី (Role)</th>
                   <th className="px-5 py-3">សិទ្ធិអនុញ្ញាត (Permissions)</th>
+                  <th className="px-5 py-3">ប្រាក់ខែ / Comm %</th>
                   <th className="px-5 py-3">លេខទូរស័ព្ទ</th>
                   <th className="px-5 py-3 text-center">លេខ PIN</th>
                   <th className="px-5 py-3 text-center">ស្ថានភាព</th>
@@ -26486,6 +26546,11 @@ export default function UnifiedAdminDashboard() {
                             {(staff.permissions?.canViewCost || staff.role === 'ADMIN') && <span title="View Cost">🔒</span>}
                           </div>
                         </div>
+                      </td>
+                      <td className="px-5 py-3.5 whitespace-nowrap font-mono text-[11px]">
+                        <span className="font-black text-emerald-700">${Number(staff.base_salary || 0).toFixed(0)}</span>
+                        <span className="text-slate-300 mx-1">/</span>
+                        <span className="font-bold text-purple-700">{staff.commission_rate != null ? `${staff.commission_rate}%` : 'Default'}</span>
                       </td>
                       <td className="px-5 py-3.5 whitespace-nowrap text-gray-600 font-mono">
                         {staff.phone || '—'}
@@ -26639,6 +26704,44 @@ export default function UnifiedAdminDashboard() {
                       <span className="text-[10px] text-slate-400 mt-1 block">
                         🔒 ស្តង់ដាសុវត្ថិភាព៖ បុគ្គលិកម្នាក់ៗត្រូវមាន PIN ដាច់ដោយឡែកពីម្ចាស់ហាង និងបុគ្គលិកដទៃ
                       </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2.5 Payroll & Commission Configuration */}
+                <div className="pt-2 border-t border-slate-100">
+                  <h4 className="font-black text-slate-800 text-xs uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+                    <span>💵</span> ប្រាក់បៀវត្សរ៍គោល &amp; អត្រា Commission ផ្ទាល់ខ្លួន
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-bold text-gray-700 block mb-1">
+                        ប្រាក់ខែគោលប្រចាំខែ ($ Base Salary)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={staffFormBaseSalary}
+                        onChange={(e) => setStaffFormBaseSalary(e.target.value)}
+                        placeholder="ឧ. 200"
+                        className="w-full bg-gray-50 border border-gray-200 focus:border-emerald-500 focus:bg-white rounded-xl px-3.5 py-2.5 font-mono font-black outline-none transition"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold text-gray-700 block mb-1">
+                        ភាគរយ Commission លក់ (% ទទេ = អត្រារួម)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="50"
+                        step="0.5"
+                        value={staffFormCommissionRate}
+                        onChange={(e) => setStaffFormCommissionRate(e.target.value)}
+                        placeholder="ឧ. 2 ឬ 3.5"
+                        className="w-full bg-gray-50 border border-gray-200 focus:border-purple-500 focus:bg-white rounded-xl px-3.5 py-2.5 font-mono font-black outline-none transition"
+                      />
                     </div>
                   </div>
                 </div>
@@ -31045,6 +31148,32 @@ export default function UnifiedAdminDashboard() {
 
             {/* Row 3: Quick Action Pills (Horizontal scrollable or flex) */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+              {/* POS Shift Clock-In / Active Pill */}
+              {(() => {
+                const curOpenShift = (staffShifts || []).find(sh => sh.status === 'OPEN' && (!currentStaff || sh.staff_id === currentStaff.id));
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (curOpenShift) setZReportModalOpen(true);
+                      else {
+                        setPosShiftFloatInput(String(shiftStartingCash || 50));
+                        setPosShiftNoteInput('');
+                        setPosShiftModalOpen(true);
+                      }
+                    }}
+                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black shadow-xs flex items-center gap-1 shrink-0 transition cursor-pointer active:scale-95 border ${
+                      curOpenShift
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                        : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300'
+                    }`}
+                  >
+                    <span>{curOpenShift ? '🟢' : '⏱️'}</span>
+                    <span>{curOpenShift ? 'កំពុងប្រចាំវេន' : 'បើកវេន Shift'}</span>
+                  </button>
+                );
+              })()}
+
               {/* Z-Report */}
               <button
                 type="button"
@@ -31124,15 +31253,44 @@ export default function UnifiedAdminDashboard() {
 
             </div>
 
-            {/* ⭐️ Z-REPORT / របាយការណ៍បិទបញ្ជីវេនលក់ BUTTON ⭐️ */}
-            <button
-              type="button"
-              onClick={() => setZReportModalOpen(true)}
-              className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white px-4 py-2.5 rounded-2xl text-xs font-black shadow-md shadow-emerald-600/25 flex items-center gap-2 cursor-pointer transition transform hover:scale-[1.02] active:scale-95 shrink-0"
-            >
-              <span>📋</span>
-              <span>បិទបញ្ជីវេនលក់ (Z-Report)</span>
-            </button>
+            {/* ⭐️ SHIFT CLOCK-IN / STATUS & Z-REPORT BUTTONS ⭐️ */}
+            <div className="flex items-center gap-2 shrink-0">
+              {(() => {
+                const curOpenShift = (staffShifts || []).find(sh => sh.status === 'OPEN' && (!currentStaff || sh.staff_id === currentStaff.id));
+                return curOpenShift ? (
+                  <span
+                    onClick={() => setZReportModalOpen(true)}
+                    title={`ចាប់ផ្ដើមវេនម៉ោង ${new Date(curOpenShift.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • ដើមថត $${Number(curOpenShift.opening_cash || 0).toFixed(2)}`}
+                    className="px-3.5 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-black flex items-center gap-1.5 cursor-pointer hover:bg-emerald-100 transition"
+                  >
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    <span>វេនកំពុងបើក ({curOpenShift.staff_name})</span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPosShiftFloatInput(String(shiftStartingCash || 50));
+                      setPosShiftNoteInput('');
+                      setPosShiftModalOpen(true);
+                    }}
+                    className="bg-amber-500 hover:bg-amber-600 text-white px-4 py-2.5 rounded-2xl text-xs font-black shadow-md shadow-amber-500/20 flex items-center gap-1.5 cursor-pointer transition active:scale-95"
+                  >
+                    <span>⏱️</span>
+                    <span>បើកវេន Shift</span>
+                  </button>
+                );
+              })()}
+
+              <button
+                type="button"
+                onClick={() => setZReportModalOpen(true)}
+                className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white px-4 py-2.5 rounded-2xl text-xs font-black shadow-md shadow-emerald-600/25 flex items-center gap-2 cursor-pointer transition transform hover:scale-[1.02] active:scale-95 shrink-0"
+              >
+                <span>📋</span>
+                <span>បិទបញ្ជីវេនលក់ (Z-Report)</span>
+              </button>
+            </div>
 
             {/* ⭐️ DUAL CUSTOMER-FACING SCREEN BUTTON ⭐️ */}
             <button
@@ -33354,6 +33512,61 @@ export default function UnifiedAdminDashboard() {
         )}
 
         {/* ⭐️ MODAL វិក្កយបត្រកម្តៅស្តង់ដារ MOVED TO GLOBAL ROOT ⭐️ */}
+        {/* ⭐️ POS QUICK OPEN SHIFT MODAL (ACCESSIBLE TO CASHIERS & ADMINS DIRECTLY IN POS) ⭐️ */}
+        {posShiftModalOpen && (
+          <div onClick={() => setPosShiftModalOpen(false)} className="fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+            <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4 animate-in zoom-in-95">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-xl">⏱️</span>
+                  <div>
+                    <h3 className="font-black text-sm text-slate-900">ចាប់ផ្ដើមវេនលក់ POS (Open Shift)</h3>
+                    <p className="text-[11px] text-slate-500">បុគ្គលិក៖ <b className="text-slate-800">{currentStaff?.name || 'Staff'}</b></p>
+                  </div>
+                </div>
+                <button type="button" onClick={() => setPosShiftModalOpen(false)} className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold text-xs cursor-pointer">✕</button>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const floatVal = parseFloat(posShiftFloatInput) || 0;
+                  handleUpdateStartingCash(floatVal);
+                  handleStartStaffShift(currentStaff, floatVal, posShiftNoteInput);
+                  setPosShiftModalOpen(false);
+                }}
+                className="space-y-4 text-xs"
+              >
+                <div>
+                  <label className="block font-black text-slate-700 mb-1">💵 ប្រាក់អាប់ដើមថតលុយ ($ Opening Cash Float)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={posShiftFloatInput}
+                    onChange={(e) => setPosShiftFloatInput(e.target.value)}
+                    className="w-full bg-slate-50 border-2 border-emerald-200 focus:border-emerald-500 rounded-2xl px-4 py-3 font-mono font-black text-base text-emerald-800 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-black text-slate-700 mb-1">📝 កំណត់ចំណាំវេន (ព្រឹក/រសៀល/យប់)</label>
+                  <input
+                    type="text"
+                    value={posShiftNoteInput}
+                    onChange={(e) => setPosShiftNoteInput(e.target.value)}
+                    placeholder="ឧ. វេនព្រឹក 08:00 - 17:00"
+                    className="w-full bg-slate-50 border border-slate-200 focus:border-blue-500 rounded-2xl px-4 py-2.5 font-bold outline-none"
+                  />
+                </div>
+                <div className="flex gap-2 pt-2">
+                  <button type="button" onClick={() => setPosShiftModalOpen(false)} className="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">បោះបង់</button>
+                  <button type="submit" className="flex-1 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-black shadow-md cursor-pointer">🟢 ចាប់ផ្ដើមវេនឥឡូវ</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
                 {/* ⭐️ MODAL របាយការណ៍បិទបញ្ជីវេនលក់ប្រចាំថ្ងៃ FULL OPTION (DAILY CASH DRAWER & Z-REPORT MODAL) ⭐️ */}
         {zReportModalOpen && (() => {
           const stats = getShiftReportStats();
