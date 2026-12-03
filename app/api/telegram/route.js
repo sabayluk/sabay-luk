@@ -383,54 +383,10 @@ export async function POST(request) {
       const totalNum = parseFloat(ord.total_amount || ord.total || 0);
       const totalRiel = Math.round(totalNum * exchangeRate);
       const isInvoice = action === 'send_invoice';
-
-      const headerTitle = isInvoice
-        ? `🧾 <b>វិក្កយបត្រផ្លូវការ (OFFICIAL TAX INVOICE)</b>`
-        : `🛍️ <b>មានការបញ្ជាទិញថ្មី (NEW ORDER NOTIFICATION)!</b>`;
-
-      const fallbackNotice = isFallbackToCentralBot
-        ? `\nℹ️ <i>(ហាងនេះមិនទាន់កំណត់ Telegram Bot ផ្ទាល់ខ្លួនទេ — បញ្ជូនដំណឹងស្វ័យប្រវត្តិកណ្តាលជូន Admin)</i>`
-        : '';
-
-      finalMessage = `${headerTitle}\n` +
-        `━━━━━━━━━━━━━━━━━━\n` +
-        `🧾 <b>លេខវិក្កយបត្រ:</b> <code>#${ord.order_id || 'N/A'}</code>\n` +
-        `🏪 <b>ហាង:</b> <b>${storeName || 'SABAY LUK SHOES STORE 👟'}</b>` + (storeSlug ? ` (<code>${storeSlug}</code>)` : '') + `${fallbackNotice}\n` +
-        (body.storePhone ? `📞 <b>ទូរស័ព្ទហាង:</b> <code>${body.storePhone}</code>\n` : '') +
-        (body.storeTelegram ? `✈️ <b>Telegram ហាង:</b> @${body.storeTelegram.replace(/^@/, '')}\n` : '') +
-        `👤 <b>ឈ្មោះអតិថិជន:</b> <b>${ord.customer_name || ord.customer || 'អតិថិជន'}</b>\n` +
-        `📞 <b>លេខទូរស័ព្ទ:</b> <code>${ord.phone || ord.phone_number || 'N/A'}</code>\n` +
-        (() => {
-          const custTg = ord.telegram || ord.customer_telegram || (Array.isArray(ord.items) && ord.items[0]?.customer_telegram) || null;
-          const custEmail = ord.email || ord.customer_email || (Array.isArray(ord.items) && ord.items[0]?.customer_email) || null;
-          let contactInfo = '';
-          if (custTg) contactInfo += `✈️ <b>Telegram អតិថិជន:</b> @${String(custTg).replace(/^@/, '')}\n`;
-          if (custEmail) contactInfo += `✉️ <b>Gmail / Email:</b> <code>${custEmail}</code>\n`;
-          return contactInfo;
-        })() +
-        `📍 <b>អាសយដ្ឋានដឹក:</b> ${ord.delivery_address || ord.address || 'N/A'}\n` +
-        (() => {
-          const gMap = ord.google_map_url || (Array.isArray(ord.items) && ord.items[0]?.google_map_url) || null;
-          const hPhoto = ord.location_photo_url || (Array.isArray(ord.items) && ord.items[0]?.location_photo_url) || null;
-          let extra = '';
-          if (gMap) extra += `🗺️ <b>Google Maps:</b> <a href="${gMap}">ចុចមើលទីតាំងលើផែនទី Google Maps ↗</a>\n`;
-          if (hPhoto) extra += `🏠 <b>រូបថតទីតាំង / ផ្ទះទទួល:</b> <a href="${hPhoto}">ចុចមើលរូបភាពទីតាំង ↗</a>\n`;
-          return extra;
-        })() +
-        (ord.payment_slip_url ? `🧾 <b>បង្កាន់ដៃបង់ប្រាក់ KHQR:</b> <a href="${ord.payment_slip_url}">ចុចមើលរូបភាព Slip ↗</a>\n` : '') +
-        `💳 <b>វិធីទូទាត់:</b> <b>${ord.payment_method || 'Bakong KHQR / Cash'}</b>\n` +
-        `━━━━━━━━━━━━━━━━━━\n` +
-        `📦 <b>បញ្ជីទំនិញ (${orderItems.length} មុខ):</b>\n` +
-        `${itemsList || 'គ្មានបញ្ជីទំនិញ'}\n` +
-        `━━━━━━━━━━━━━━━━━━\n` +
-        (subtotalNum > 0 ? `💵 <b>ទំនិញសរុប (Subtotal):</b> $${subtotalNum.toFixed(2)}\n` : '') +
-        (ord.coupon_code ? `🎟️ <b>កូដបញ្ចុះតម្លៃ (${ord.coupon_code}):</b> -$${Number(ord.discount || 0).toFixed(2)}\n` : '') +
-        (taxAmount > 0 ? `🏛️ <b>${taxLabel}:</b> +$${taxAmount.toFixed(2)}\n` : '') +
-        `🚚 <b>ថ្លៃដឹកជញ្ជូន:</b> ${deliveryFee > 0 ? `+$${deliveryFee.toFixed(2)}` : '<b>ឥតគិតថ្លៃ (FREE)</b>'}\n` +
-        `💰 <b>ទឹកប្រាក់សរុប (Grand Total):</b> <b>$${totalNum.toFixed(2)}</b> (≈ ${totalRiel.toLocaleString()} ៛)\n` +
-        `✅ <b>ស្ថានភាព:</b> <b>${ord.payment_method?.includes('KHQR') || ord.payment_slip_url ? 'PAID / PENDING CONFIRMATION' : 'CASH ON DELIVERY (COD)'}</b>\n\n` +
-        `⏰ <b>ពេលវេលា:</b> ${new Date().toLocaleString('km-KH')}\n` +
-        `📄 <i>ឯកសារវិក្កយបត្រ PDF ផ្លូវការត្រូវបានភ្ជាប់ជូនខាងក្រោម!</i>`;
+      const cleanStoreTitle = storeName || 'SABAY LUK';
+      const compactInvoiceCaption =
+        `🧾 <b>វិក្កយបត្រផ្លូវការ #${ord.order_id || 'N/A'} - ${cleanStoreTitle}</b>\n` +
+        `💰 សរុប: <b>$${totalNum.toFixed(2)}</b> (~ ${totalRiel.toLocaleString()} ៛)`;
 
       // Origin host for links (use 127.0.0.1 on local dev to prevent Chrome PWA app capturing)
       let origin = request.headers.get('origin') || process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
@@ -442,25 +398,81 @@ export async function POST(request) {
 
       inlineKeyboard = [
         [
-          { text: '📄 មើលវិក្កយបត្រពេញលេញ (View Invoice)', url: invoiceUrl },
+          { text: '🧾 មើលវិក្កយបត្រពេញ (View Invoice)', url: invoiceUrl },
           { text: '🚚 តាមដានឥវ៉ាន់ (Track Order)', url: trackUrl }
         ]
       ];
 
-      if (ord.payment_slip_url) {
+      if (!isInvoice && ord.payment_slip_url) {
         inlineKeyboard.push([
           { text: '🧾 មើលបង្កាន់ដៃបង់ប្រាក់ KHQR', url: ord.payment_slip_url }
         ]);
       }
 
-      // If running on localhost, append the link as text in HTML since Telegram rejects localhost in inline_keyboard
-      if (!isValidTelegramUrl(invoiceUrl)) {
-        finalMessage += `\n🔗 <b>តំណភ្ជាប់វិក្កយបត្រ:</b> <a href="${invoiceUrl}">${invoiceUrl}</a>`;
+      const sanitizedDocKeyboard = inlineKeyboard
+        .map(row => (Array.isArray(row) ? row.filter(btn => btn?.url && isValidTelegramUrl(btn.url)) : []))
+        .filter(row => row.length > 0);
+
+      if (isInvoice) {
+        finalMessage = compactInvoiceCaption;
+        if (!isValidTelegramUrl(invoiceUrl)) {
+          finalMessage += `\n📄 <a href="${invoiceUrl}">មើលវិក្កយបត្រពេញ</a> | 🚚 <a href="${trackUrl}">តាមដានឥវ៉ាន់</a>`;
+        }
+      } else {
+        const headerTitle = `🛍️ <b>មានការបញ្ជាទិញថ្មី (NEW ORDER NOTIFICATION)!</b>`;
+        const fallbackNotice = isFallbackToCentralBot
+          ? `\nℹ️ <i>(ហាងនេះមិនទាន់កំណត់ Telegram Bot ផ្ទាល់ខ្លួនទេ — បញ្ជូនដំណឹងស្វ័យប្រវត្តិកណ្តាលជូន Admin)</i>`
+          : '';
+
+        finalMessage = `${headerTitle}\n` +
+          `━━━━━━━━━━━━━━━━━━\n` +
+          `🧾 <b>លេខវិក្កយបត្រ:</b> <code>#${ord.order_id || 'N/A'}</code>\n` +
+          `🏪 <b>ហាង:</b> <b>${storeName || 'SABAY LUK SHOES STORE 👟'}</b>` + (storeSlug ? ` (<code>${storeSlug}</code>)` : '') + `${fallbackNotice}\n` +
+          (body.storePhone ? `📞 <b>ទូរស័ព្ទហាង:</b> <code>${body.storePhone}</code>\n` : '') +
+          (body.storeTelegram ? `✈️ <b>Telegram ហាង:</b> @${body.storeTelegram.replace(/^@/, '')}\n` : '') +
+          `👤 <b>ឈ្មោះអតិថិជន:</b> <b>${ord.customer_name || ord.customer || 'អតិថិជន'}</b>\n` +
+          `📞 <b>លេខទូរស័ព្ទ:</b> <code>${ord.phone || ord.phone_number || 'N/A'}</code>\n` +
+          (() => {
+            const custTg = ord.telegram || ord.customer_telegram || (Array.isArray(ord.items) && ord.items[0]?.customer_telegram) || null;
+            const custEmail = ord.email || ord.customer_email || (Array.isArray(ord.items) && ord.items[0]?.customer_email) || null;
+            let contactInfo = '';
+            if (custTg) contactInfo += `✈️ <b>Telegram អតិថិជន:</b> @${String(custTg).replace(/^@/, '')}\n`;
+            if (custEmail) contactInfo += `✉️ <b>Gmail / Email:</b> <code>${custEmail}</code>\n`;
+            return contactInfo;
+          })() +
+          `📍 <b>អាសយដ្ឋានដឹក:</b> ${ord.delivery_address || ord.address || 'N/A'}\n` +
+          (() => {
+            const gMap = ord.google_map_url || (Array.isArray(ord.items) && ord.items[0]?.google_map_url) || null;
+            const hPhoto = ord.location_photo_url || (Array.isArray(ord.items) && ord.items[0]?.location_photo_url) || null;
+            let extra = '';
+            if (gMap) extra += `🗺️ <b>Google Maps:</b> <a href="${gMap}">ចុចមើលទីតាំងលើផែនទី Google Maps ↗</a>\n`;
+            if (hPhoto) extra += `🏠 <b>រូបថតទីតាំង / ផ្ទះទទួល:</b> <a href="${hPhoto}">ចុចមើលរូបភាពទីតាំង ↗</a>\n`;
+            return extra;
+          })() +
+          (ord.payment_slip_url ? `🧾 <b>បង្កាន់ដៃបង់ប្រាក់ KHQR:</b> <a href="${ord.payment_slip_url}">ចុចមើលរូបភាព Slip ↗</a>\n` : '') +
+          `💳 <b>វិធីទូទាត់:</b> <b>${ord.payment_method || 'Bakong KHQR / Cash'}</b>\n` +
+          `━━━━━━━━━━━━━━━━━━\n` +
+          `📦 <b>បញ្ជីទំនិញ (${orderItems.length} មុខ):</b>\n` +
+          `${itemsList || 'គ្មានបញ្ជីទំនិញ'}\n` +
+          `━━━━━━━━━━━━━━━━━━\n` +
+          (subtotalNum > 0 ? `💵 <b>ទំនិញសរុប (Subtotal):</b> $${subtotalNum.toFixed(2)}\n` : '') +
+          (ord.coupon_code ? `🎟️ <b>កូដបញ្ចុះតម្លៃ (${ord.coupon_code}):</b> -$${Number(ord.discount || 0).toFixed(2)}\n` : '') +
+          (taxAmount > 0 ? `🏛️ <b>${taxLabel}:</b> +$${taxAmount.toFixed(2)}\n` : '') +
+          `🚚 <b>ថ្លៃដឹកជញ្ជូន:</b> ${deliveryFee > 0 ? `+$${deliveryFee.toFixed(2)}` : '<b>ឥតគិតថ្លៃ (FREE)</b>'}\n` +
+          `💰 <b>ទឹកប្រាក់សរុប (Grand Total):</b> <b>$${totalNum.toFixed(2)}</b> (≈ ${totalRiel.toLocaleString()} ៛)\n` +
+          `✅ <b>ស្ថានភាព:</b> <b>${ord.payment_method?.includes('KHQR') || ord.payment_slip_url ? 'PAID / PENDING CONFIRMATION' : 'CASH ON DELIVERY (COD)'}</b>\n\n` +
+          `⏰ <b>ពេលវេលា:</b> ${new Date().toLocaleString('km-KH')}\n` +
+          `📄 <i>ឯកសារវិក្កយបត្រ PDF ផ្លូវការត្រូវបានភ្ជាប់ជូនខាងក្រោម!</i>`;
+
+        // If running on localhost, append the link as text in HTML since Telegram rejects localhost in inline_keyboard
+        if (!isValidTelegramUrl(invoiceUrl)) {
+          finalMessage += `\n🔗 <b>តំណភ្ជាប់វិក្កយបត្រ:</b> <a href="${invoiceUrl}">${invoiceUrl}</a>`;
+        }
       }
 
-      // ⭐️ Send Slip Photo directly if uploaded by customer (Supports Base64 & Online URLs) ⭐️
+      // ⭐️ Send Slip Photo directly if uploaded by customer (only on new_order, not compact invoice) ⭐️
       const rawSlip = ord.payment_slip_url || body.slipUrl;
-      if (rawSlip && token && chat) {
+      if (!isInvoice && rawSlip && token && chat) {
         try {
           const slipCaption = `🧾 <b>បង្កាន់ដៃផ្ទេរប្រាក់ KHQR សម្រាប់កុម្ម៉ង់ #${ord.order_id || ''}</b>\n🏪 ហាង: <b>${storeName || 'SABAY LUK'}</b>\n👤 អតិថិជន: <b>${ord.customer_name || 'អតិថិជន'}</b>\n💰 ទឹកប្រាក់: <b>$${totalNum.toFixed(2)}</b> (~ ${totalRiel.toLocaleString()} ៛)`;
           if (typeof rawSlip === 'string' && rawSlip.startsWith('data:image/')) {
@@ -535,14 +547,34 @@ export async function POST(request) {
         formData.append('chat_id', chat);
         const blob = new Blob([pdfBuffer], { type: 'application/pdf' });
         formData.append('document', blob, `Invoice_${ord.order_id || 'SabayLuk'}.pdf`);
-        formData.append('caption', `🧾 <b>វិក្កយបត្រផ្លូវការ #${ord.order_id || 'N/A'} - ${storeName || 'SABAY LUK 👟'}</b>\n💰 សរុប: <b>$${totalNum.toFixed(2)}</b> (~ ${totalRiel.toLocaleString()} ៛)`);
+        formData.append('caption', isInvoice ? finalMessage : compactInvoiceCaption);
         formData.append('parse_mode', 'HTML');
+        if (isInvoice && sanitizedDocKeyboard.length > 0) {
+          formData.append('reply_markup', JSON.stringify({ inline_keyboard: sanitizedDocKeyboard }));
+        }
 
         // Send PDF document via Telegram sendDocument API
-        await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
+        const docRes = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
           method: 'POST',
           body: formData
-        }).catch(err => console.warn('Telegram sendDocument error:', err));
+        }).catch(err => {
+          console.warn('Telegram sendDocument error:', err);
+          return null;
+        });
+
+        if (isInvoice && docRes) {
+          const docData = await docRes.json().catch(() => null);
+          if (docData?.ok) {
+            return NextResponse.json({
+              success: true,
+              message: 'បានផ្ញើវិក្កយបត្រ PDF ទៅ Telegram ជោគជ័យ!',
+              resolvedChatId: /^-?\d+$/.test(String(chat || '').trim()) ? String(chat).trim() : null,
+              data: docData
+            });
+          } else {
+            console.warn('Telegram compact sendDocument not ok, falling back to sendMessage:', docData);
+          }
+        }
       } catch (pdfErr) {
         console.warn('PDF generation in Telegram route skipped:', pdfErr);
       }
