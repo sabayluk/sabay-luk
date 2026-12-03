@@ -44,6 +44,10 @@ export async function POST(request) {
     const body = await request.json();
     const { cartItems, customerName, phone, province, paymentMethod } = body;
 
+    if (!Array.isArray(cartItems) || cartItems.length === 0 || !customerName || !phone) {
+      return NextResponse.json({ success: false, message: 'Invalid checkout data' }, { status: 400 });
+    }
+
     // ៣. ប្រព័ន្ធដឹកជញ្ជូន (Auto-calculated Shipping Fees)
     let shippingFee = 0;
     if (province === 'ភ្នំពេញ' || province === 'Phnom Penh') {
@@ -52,9 +56,16 @@ export async function POST(request) {
       shippingFee = 2.50; // ដឹកជញ្ជូនតាមខេត្ត (J&T, Vireak Buntham)
     }
 
-    // គណនាតម្លៃសរុប (Subtotal + Shipping)
-    const subTotal = cartItems.reduce((sum, item) => sum + (item.price * item.qty), 0);
-    const grandTotal = subTotal + shippingFee;
+    // គណនាតម្លៃសរុប (Subtotal + Shipping) ដោយត្រួតពិនិត្យតម្លៃ និងចំនួនវិជ្ជមានជានិច្ច
+    const subTotal = cartItems.reduce((sum, item) => {
+      const price = Math.max(0, Number(item?.price) || 0);
+      const qty = Math.max(1, Math.min(1000, parseInt(item?.qty, 10) || 1));
+      return sum + (price * qty);
+    }, 0);
+    const grandTotal = Number((subTotal + shippingFee).toFixed(2));
+    if (grandTotal <= 0) {
+      return NextResponse.json({ success: false, message: 'Invalid order total' }, { status: 400 });
+    }
 
     // ២. ប្រព័ន្ធទូទាត់ប្រាក់ (Payment Gateway Logic)
     let paymentStatus = 'Pending';

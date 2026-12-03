@@ -5,17 +5,41 @@ import {
   maskSecretToken,
   getStoreSecretsServer
 } from '../../../lib/supabaseServer';
+import { getVerifiedSessionFromRequest, timingSafeEqualStr } from '../../../lib/serverAuth';
+
+function isAuthorizedForStoreVault(request, targetStoreId) {
+  const adminSecretHeader = (request.headers.get('x-admin-secret') || '').trim();
+  const envAdminSecret = (process.env.ADMIN_SECRET || '').trim();
+  if (envAdminSecret && adminSecretHeader && timingSafeEqualStr(adminSecretHeader, envAdminSecret)) {
+    return { ok: true, session: { isMaster: true, role: 'ADMIN', storeId: targetStoreId } };
+  }
+
+  const session = getVerifiedSessionFromRequest(request);
+  if (!session) {
+    return { ok: false, status: 401, message: '🔒 សូមចូលគណនី Admin ជាមុនសិន (Authentication Required)' };
+  }
+  if (session.isMaster) {
+    return { ok: true, session };
+  }
+  if (session.role === 'ADMIN' && (session.storeId === targetStoreId || !targetStoreId)) {
+    return { ok: true, session };
+  }
+  return { ok: false, status: 403, message: '⛔ អ្នកមិនមានសិទ្ធិចូលកែប្រែការតភ្ជាប់ API & Bot របស់ហាងនេះទេ' };
+}
 
 /**
  * 🔐 GET /api/store-secrets?storeId=...
- * ត្រឡប់តែស្ថានភាព (Configured Yes/No + Masked Preview) ប៉ុណ្ណោះ — ហាមដាច់ខាតបញ្ចេញ Bot Token ពេញទៅ Frontend!
+ * ត្រឡប់តែស្ថានភាព (Configured Yes/No + Masked Preview) ប៉ុណ្ណោះ — ទាមទារ Authenticated Admin Session!
  */
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
     const storeId = (searchParams.get('storeId') || 'store_default_sabayluk').trim();
-
     const sec = await getStoreSecretsServer(storeId);
+    const authCheck = isAuthorizedForStoreVault(request, sec.storeId);
+    if (!authCheck.ok) {
+      return NextResponse.json({ success: false, authRequired: true, message: authCheck.message }, { status: authCheck.status });
+    }
     const hasToken = Boolean(sec.telegramBotToken);
 
     return NextResponse.json({
@@ -57,6 +81,11 @@ export async function POST(request) {
 
     const currentSec = await getStoreSecretsServer(storeId);
     const resolvedId = currentSec.storeId || storeId;
+
+    const authCheck = isAuthorizedForStoreVault(request, resolvedId);
+    if (!authCheck.ok) {
+      return NextResponse.json({ success: false, authRequired: true, message: authCheck.message }, { status: authCheck.status });
+    }
 
     // 1. Resolve token to save (keep existing hidden token unless user entered a new one or clicked clearToken)
     let finalToken = clearToken ? '' : (telegramBotToken !== undefined && String(telegramBotToken).trim() !== ''

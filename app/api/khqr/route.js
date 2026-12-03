@@ -2,14 +2,15 @@ import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { supabase } from '../../../supabase';
 import { generateKhqrString, getKhqrQrImageUrl, getBakongDeepLink, getAbaDeepLink } from '../../../lib/khqr';
+import { timingSafeEqualStr } from '../../../lib/serverAuth';
 
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
-    const orderId = searchParams.get('orderId');
+    const orderId = (searchParams.get('orderId') || '').trim();
 
-    if (!orderId) {
-      return NextResponse.json({ success: false, message: 'Missing orderId' }, { status: 400 });
+    if (!orderId || !/^[a-zA-Z0-9_-]{1,64}$/.test(orderId)) {
+      return NextResponse.json({ success: false, message: 'Invalid or missing orderId' }, { status: 400 });
     }
 
     // Check order status in database
@@ -71,9 +72,14 @@ export async function POST(request) {
     }
 
     if (action === 'verify') {
+      const cleanOrderId = (orderId || '').trim();
+      if (!cleanOrderId || !/^[a-zA-Z0-9_-]{1,64}$/.test(cleanOrderId)) {
+        return NextResponse.json({ success: false, message: 'Invalid orderId' }, { status: 400 });
+      }
       const { adminSecret, webhookKey } = body;
-      const isAuthorizedAdmin = (adminSecret && adminSecret === process.env.ADMIN_SECRET) || 
-                                (webhookKey && webhookKey === process.env.BAKONG_WEBHOOK_SECRET);
+      const isAuthorizedAdmin =
+        (adminSecret && process.env.ADMIN_SECRET && timingSafeEqualStr(adminSecret, process.env.ADMIN_SECRET)) ||
+        (webhookKey && process.env.BAKONG_WEBHOOK_SECRET && timingSafeEqualStr(webhookKey, process.env.BAKONG_WEBHOOK_SECRET));
 
       // 🛡️ SECURITY HARDENING: Prevent Unauthenticated Payment Bypass 🛡️
       // If not confirmed by a verified banking webhook or admin secret, mark as Pending Confirmation
@@ -86,7 +92,7 @@ export async function POST(request) {
           status: targetStatus,
           payment_method: targetPaymentMethod
         })
-        .or(`order_id.eq.${orderId},id.eq.${orderId}`)
+        .or(`order_id.eq.${cleanOrderId},id.eq.${cleanOrderId}`)
         .select()
         .maybeSingle();
 

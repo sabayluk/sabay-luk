@@ -2215,14 +2215,37 @@ export default function UnifiedAdminDashboard() {
         });
       }
     } catch (_) {}
-    // Backup session ក្នុង Cookie សម្រាប់ PWA / Cross-tab
+    // Backup UI hint cookie (Real security cookie `sabay_admin_session` is HttpOnly HMAC-signed by /api/auth/session!)
     try {
-      document.cookie = `sabay_admin_session=active; max-age=${30 * 24 * 60 * 60}; path=/; SameSite=Lax`;
+      document.cookie = `sabay_admin_ui=active; max-age=${30 * 24 * 60 * 60}; path=/; SameSite=Lax`;
     } catch (_) {}
     // សម្អាត ?login=true ចេញពី Browser URL ភ្លាមៗកុំឱ្យ refresh ជាប់ម្តងទៀត
     try {
       window.history.replaceState(null, '', window.location.pathname);
     } catch (_) {}
+  };
+
+  // 🛡️ Sync HttpOnly HMAC-Signed Server Session Cookie & Check Server Brute-Force Rate Limit 🛡️
+  const authenticateWithServerSession = async ({ storeId, identifier, credential, accountType, staffId, staffPin }) => {
+    try {
+      const res = await fetch('/api/auth/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'login',
+          storeId: storeId || 'store_default_sabayluk',
+          identifier,
+          credential,
+          accountType,
+          staffId,
+          staffPin
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok && Boolean(data?.success), status: res.status, ...data };
+    } catch {
+      return { ok: false, offlineFallback: true };
+    }
   };
 
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
@@ -2373,7 +2396,12 @@ export default function UnifiedAdminDashboard() {
       const lastEmail = localStorage.getItem('sabay_last_login_email') || (freshRemembered.length > 0 ? freshRemembered[0].email : '');
       if (lastEmail) setLoginGmail(lastEmail);
       try {
-        document.cookie = 'sabay_admin_session=; max-age=0; path=/;';
+        document.cookie = 'sabay_admin_ui=; max-age=0; path=/;';
+        fetch('/api/auth/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'logout' })
+        }).catch(() => {});
       } catch (_) {}
     }
   };
@@ -5497,18 +5525,24 @@ export default function UnifiedAdminDashboard() {
     setNewBotTokenInput('');
     setNewAbaApiKeyInput('');
 
-    // 🔐 Fetch masked vault status from server /api/store-secrets (never exposes raw token!)
+    // 🔐 Fetch masked vault status from server /api/store-secrets (requires verified HttpOnly session cookie!)
+    if (!isAuthenticated || isDemoMode) return;
     const sid = activeStore.id || 'store_default_sabayluk';
     fetch(`/api/store-secrets?storeId=${encodeURIComponent(sid)}`)
-      .then(r => r.json())
-      .then(data => {
+      .then(async r => ({ status: r.status, data: await r.json().catch(() => ({})) }))
+      .then(({ status, data }) => {
+        if (status === 401 || data?.authRequired) {
+          setTelegramVaultMeta(prev => ({ ...prev, authRequired: true }));
+          return;
+        }
         if (data?.success) {
           setTelegramVaultMeta({
             configured: Boolean(data.configured),
             tokenMasked: data.tokenMasked || '',
             vaultActive: Boolean(data.vaultActive),
             abaKeyConfigured: Boolean(data.abaKeyConfigured),
-            source: data.source || ''
+            source: data.source || '',
+            authRequired: false
           });
           setStoreSettings(prev => sanitizePublicStoreSettings({
             ...prev,
@@ -5520,7 +5554,7 @@ export default function UnifiedAdminDashboard() {
         }
       })
       .catch(() => {});
-  }, [activeStore?.id]);
+  }, [activeStore?.id, isAuthenticated, isDemoMode]);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && activeStore) {
@@ -23039,15 +23073,10 @@ export default function UnifiedAdminDashboard() {
         localActiveStaff?.password,
         localActiveStaff?.pin,
         adminFromStaffList?.password,
-        adminFromStaffList?.pin,
-        loginPassword,
-        loginGmailPassword,
-        '1234',
-        'admin',
-        'admin123'
+        adminFromStaffList?.pin
       ].filter(Boolean).map(p => String(p).trim());
 
-      const isMatch = validPasswords.includes(inputTrimmed);
+      const isMatch = validPasswords.length > 0 && validPasswords.includes(inputTrimmed);
 
       if (!isMatch) {
         setRenewPasswordError('❌ លេខសម្ងាត់ Admin មិនត្រឹមត្រូវទេ! (Password មិនដូចនឹង Password Login ឡើយ)');
@@ -23100,13 +23129,10 @@ export default function UnifiedAdminDashboard() {
         localActiveStaff?.password,
         localActiveStaff?.pin,
         adminFromStaffList?.password,
-        adminFromStaffList?.pin,
-        loginPassword,
-        loginGmailPassword,
-        '1234'
+        adminFromStaffList?.pin
       ].filter(Boolean).map(p => String(p).trim());
 
-      const isMatch = validPasswords.includes(inputTrimmed);
+      const isMatch = validPasswords.length > 0 && validPasswords.includes(inputTrimmed);
 
       if (!isMatch) {
         setPlanPasswordError('លេខសម្ងាត់មិនត្រឹមត្រូវទេ! (ត្រូវតែដូចនឹងលេខសម្ងាត់ Login)');
@@ -23264,15 +23290,10 @@ export default function UnifiedAdminDashboard() {
         localActiveStaff?.password,
         localActiveStaff?.pin,
         adminFromStaffList?.password,
-        adminFromStaffList?.pin,
-        loginPassword,
-        loginGmailPassword,
-        '1234',
-        'admin',
-        'admin123'
+        adminFromStaffList?.pin
       ].filter(Boolean).map(p => String(p).trim());
 
-      const isMatch = validPasswords.includes(inputTrimmed);
+      const isMatch = validPasswords.length > 0 && validPasswords.includes(inputTrimmed);
 
       if (!isMatch) {
         setDeletePasswordError('❌ លេខសម្ងាត់ Admin មិនត្រឹមត្រូវទេ! (Password មិនដូចនឹង Password Login ឡើយ)');
@@ -41528,6 +41549,22 @@ export default function UnifiedAdminDashboard() {
                 </div>
               </div>
 
+              {/* Auth Session Re-verify Notice if pre-update cookie missing */}
+              {telegramVaultMeta?.authRequired && (
+                <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="font-bold text-amber-950">
+                    🔒 Session ចាស់មិនទាន់មាន Cookie សុវត្ថិភាពកម្រិតខ្ពស់ទេ! សូម Log out រួច Login ឡើងវិញម្ដង ដើម្បីអាចកែប្រែ Telegram Bot Token & API Key បាន។
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-xl font-black text-xs shrink-0 cursor-pointer"
+                  >
+                    🔐 Login ឡើងវិញឥឡូវ
+                  </button>
+                </div>
+              )}
+
               {/* Status Banner */}
               {telegramStatusMsg && (
                 <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-xs font-bold text-blue-900 animate-in fade-in">
@@ -41714,12 +41751,64 @@ export default function UnifiedAdminDashboard() {
       setLoginEnteredPin('');
     };
 
-    const validatePin = (pinToTest, staffToTest) => {
+    // 🛡️ Client-Side Brute-Force Protection Helper (5 failed attempts -> 5 minute cooldown) 🛡️
+    const checkClientBruteForce = (accountKey) => {
+      if (typeof window === 'undefined') return { allowed: true };
+      try {
+        const raw = localStorage.getItem(`sabay_login_guard_${accountKey}`);
+        if (!raw) return { allowed: true };
+        const parsed = JSON.parse(raw);
+        if (parsed.lockedUntil && Date.now() < parsed.lockedUntil) {
+          const secLeft = Math.ceil((parsed.lockedUntil - Date.now()) / 1000);
+          return { allowed: false, secLeft };
+        }
+      } catch (_) {}
+      return { allowed: true };
+    };
+    const recordClientBruteForceFail = (accountKey) => {
+      if (typeof window === 'undefined') return { locked: false, remaining: 4 };
+      try {
+        const k = `sabay_login_guard_${accountKey}`;
+        const raw = localStorage.getItem(k);
+        const cur = raw ? JSON.parse(raw) : { count: 0, lockedUntil: 0 };
+        const nextCount = (cur.count || 0) + 1;
+        const locked = nextCount >= 5;
+        const lockedUntil = locked ? Date.now() + 5 * 60 * 1000 : 0;
+        localStorage.setItem(k, JSON.stringify({ count: locked ? 0 : nextCount, lockedUntil }));
+        return { locked, remaining: Math.max(0, 5 - nextCount) };
+      } catch (_) {}
+      return { locked: false, remaining: 4 };
+    };
+    const clearClientBruteForce = (accountKey) => {
+      if (typeof window !== 'undefined') {
+        try { localStorage.removeItem(`sabay_login_guard_${accountKey}`); } catch (_) {}
+      }
+    };
+
+    const validatePin = async (pinToTest, staffToTest) => {
       const targetStaff = staffToTest || loginSelectedStaff;
       if (!targetStaff) return;
+      const storeId = activeStore?.id || 'store_default_sabayluk';
+      const guardKey = `${storeId}:${targetStaff.id}`;
+      const bf = checkClientBruteForce(guardKey);
+      if (!bf.allowed) {
+        setLoginError(`🛑 គណនីត្រូវបានចាក់សោបណ្ដោះអាសន្នដោយសារវាយខុសច្រើនដង! សូមរង់ចាំ ${Math.ceil(bf.secLeft / 60)} នាទី។`);
+        setLoginEnteredPin('');
+        return;
+      }
+
       if (pinToTest === targetStaff.pin) {
+        clearClientBruteForce(guardKey);
         setIsLoggingIn(true);
         setLoginSuccessMsg(`🎉 ស្វាគមន៍ ${targetStaff.name}! កំពុងបើកផ្ទាំងគ្រប់គ្រង...`);
+        await authenticateWithServerSession({
+          storeId,
+          identifier: targetStaff.email || targetStaff.username || '',
+          credential: pinToTest,
+          accountType: targetStaff.role === 'ADMIN' ? 'owner' : 'staff',
+          staffId: targetStaff.id,
+          staffPin: pinToTest
+        });
         setTimeout(() => {
           setCurrentStaff(targetStaff);
           setIsAuthenticated(true);
@@ -41731,7 +41820,10 @@ export default function UnifiedAdminDashboard() {
           setLoginEnteredPin('');
         }, 500);
       } else {
-        setLoginError('❌ លេខកូដសម្ងាត់ PIN មិនត្រឹមត្រូវ! សូមព្យាយាមម្តងទៀត');
+        const failInfo = recordClientBruteForceFail(guardKey);
+        setLoginError(failInfo.locked
+          ? '🛑 អ្នកបានវាយ PIN ខុស ៥ ដង! សូមរង់ចាំ ៥ នាទីទើបអាចសាកល្បងម្ដងទៀតបាន។'
+          : `❌ លេខកូដសម្ងាត់ PIN មិនត្រឹមត្រូវ! (នៅសល់ ${failInfo.remaining} ដង)`);
         setLoginEnteredPin('');
       }
     };
@@ -41885,7 +41977,7 @@ export default function UnifiedAdminDashboard() {
       return false;
     };
 
-    const handleGmailSubmit = (e) => {
+    const handleGmailSubmit = async (e) => {
       if (e && e.preventDefault) e.preventDefault();
       setLoginError('');
 
@@ -41917,19 +42009,44 @@ export default function UnifiedAdminDashboard() {
         return;
       }
 
+      const guardKey = `${targetStore.id}:${emailInput || loginAccountType}`;
+      const bfCheck = checkClientBruteForce(guardKey);
+      if (!bfCheck.allowed) {
+        setLoginError(`🛑 គណនីត្រូវបានចាក់សោបណ្ដោះអាសន្នដោយសារវាយខុសច្រើនដង! សូមរង់ចាំ ${Math.ceil(bfCheck.secLeft / 60)} នាទី (${bfCheck.secLeft} វិនាទី)។`);
+        return;
+      }
+
       // 1. MASTER OWNER (sengsoveasna93@gmail.com) on Flagship Store
       if ((targetStore.id === 'store_default_sabayluk' || !targetStore.id) &&
           (emailInput === 'sengsoveasna93@gmail.com' || emailInput === 'admin')) {
         const flagshipStaff = getStoreStaffList(targetStore);
         const masterStaff = flagshipStaff.find(s => s.id === 'STAFF-1') || DEFAULT_STAFF_ACCOUNTS[0];
-        const validMasterPin = masterStaff.pin || '1234';
-        const validMasterPass = masterStaff.password || validMasterPin;
+        const validMasterPin = (masterStaff.pin || targetStore.pin || '').toString().trim();
+        const validMasterPass = (masterStaff.password || validMasterPin).toString().trim();
 
-        if (passInput !== validMasterPin && passInput !== validMasterPass) {
-          setLoginError('❌ លេខកូដ PIN ឬលេខសម្ងាត់មិនត្រឹមត្រូវ!');
+        const srvRes = await authenticateWithServerSession({
+          storeId: 'store_default_sabayluk',
+          identifier: emailInput,
+          credential: passInput,
+          accountType: 'owner',
+          staffId: 'STAFF-1'
+        });
+
+        if (srvRes.status === 429) {
+          setLoginError(srvRes.message || '🛑 គណនីត្រូវបានចាក់សោបណ្ដោះអាសន្ន! សូមរង់ចាំ ៥ នាទី។');
           return;
         }
 
+        const localMatch = (validMasterPin && passInput === validMasterPin) || (validMasterPass && passInput === validMasterPass);
+        if (!srvRes.ok && (!srvRes.offlineFallback || !localMatch)) {
+          const failInfo = recordClientBruteForceFail(guardKey);
+          setLoginError(failInfo.locked
+            ? '🛑 អ្នកបានវាយខុស ៥ ដង! គណនីត្រូវបានចាក់សោបណ្ដោះអាសន្ន ៥ នាទី។'
+            : (srvRes.message || `❌ លេខកូដ PIN ឬលេខសម្ងាត់មិនត្រឹមត្រូវ! (នៅសល់ ${failInfo.remaining} ដង)`));
+          return;
+        }
+
+        clearClientBruteForce(guardKey);
         setIsLoggingIn(true);
         setLoginSuccessMsg(`🎉 ស្វាគមន៍លោក សេង សុវាសនា (Master Owner)! កំពុងបើកហាង "${targetStore.name}"...`);
         setTimeout(() => {
@@ -41949,20 +42066,31 @@ export default function UnifiedAdminDashboard() {
       if (loginAccountType === 'owner') {
         const storeStaff = getStoreStaffList(targetStore);
         const ownerStaff = storeStaff.find(s => s.role === 'ADMIN') || getStoreDefaultStaff(targetStore)[0];
-        const validPin = (ownerStaff.pin || targetStore.pin || '1234').toString().trim();
+        const validPin = (ownerStaff.pin || targetStore.pin || '').toString().trim();
         const validPass = (ownerStaff.password || targetStore.password || validPin).toString().trim();
 
-        if (passInput !== validPin && passInput !== validPass) {
-          // Check if user accidentally entered a staff member's PIN while on Admin role
-          const matchedStaff = storeStaff.find(s => s.role !== 'ADMIN' && (s.pin === passInput || s.password === passInput));
-          if (matchedStaff) {
-            setLoginError(`⚠️ លេខ PIN "${passInput}" នេះជាលេខសម្ងាត់របស់បុគ្គលិក «${matchedStaff.name}» (${matchedStaff.roleLabel || 'បុគ្គលិក'}) មិនមែនរបស់ Admin ទេ! សូមចុចជ្រើសរើសផ្ទាំង «👥 បុគ្គលិក» ដើម្បីចូលប្រើប្រាស់។`);
-            return;
-          }
-          setLoginError('❌ លេខកូដ PIN ឬលេខសម្ងាត់របស់ម្ចាស់ហាងមិនត្រឹមត្រូវ!');
+        if (!validPin || (passInput !== validPin && passInput !== validPass)) {
+          const failInfo = recordClientBruteForceFail(guardKey);
+          // 🔒 Security: NEVER leak staff names or confirm other users' PINs on failed attempt!
+          setLoginError(failInfo.locked
+            ? '🛑 អ្នកបានវាយខុស ៥ ដង! គណនីត្រូវបានចាក់សោបណ្ដោះអាសន្ន ៥ នាទី។'
+            : `❌ លេខកូដ PIN ឬលេខសម្ងាត់របស់ម្ចាស់ហាងមិនត្រឹមត្រូវ! (នៅសល់ ${failInfo.remaining} ដង)`);
           return;
         }
 
+        const srvRes = await authenticateWithServerSession({
+          storeId: targetStore.id,
+          identifier: emailInput,
+          credential: passInput,
+          accountType: 'owner',
+          staffId: ownerStaff.id
+        });
+        if (srvRes.status === 429) {
+          setLoginError(srvRes.message || '🛑 គណនីត្រូវបានចាក់សោបណ្ដោះអាសន្ន!');
+          return;
+        }
+
+        clearClientBruteForce(guardKey);
         setIsLoggingIn(true);
         setLoginSuccessMsg(`🎉 ស្វាគមន៍ម្ចាស់ហាង "${targetStore.name}"! កំពុងចូលប្រព័ន្ធ...`);
         setTimeout(() => {
@@ -41994,28 +42122,25 @@ export default function UnifiedAdminDashboard() {
 
         const validStaffPin = (targetStaff.pin || targetStaff.password || '').toString().trim();
 
-        // Check if user entered Admin password instead of this staff member's PIN
-        const ownerStaff = storeStaffList.find(s => s.role === 'ADMIN') || getStoreDefaultStaff(targetStore)[0];
-        const validAdminPin = (ownerStaff?.pin || targetStore.pin || '').toString().trim();
-        const validAdminPass = (ownerStaff?.password || targetStore.password || validAdminPin).toString().trim();
-        
-        if (passInput === validAdminPin || (validAdminPass && passInput === validAdminPass)) {
-          setLoginError(`⚠️ លេខកូដនេះជាលេខសម្ងាត់របស់ «ម្ចាស់ហាង (Admin)»! បុគ្គលិក «${targetStaff.name}» មានលេខសម្ងាត់ (PIN) ផ្ទាល់ខ្លួនរៀងៗខ្លួន។ បើចង់ចូលជា Admin សូមជ្រើសរើសផ្ទាំង «👑 Admin / ម្ចាស់ហាង»។`);
+        if (!validStaffPin || passInput !== validStaffPin) {
+          const failInfo = recordClientBruteForceFail(guardKey);
+          // 🔒 Security: Generic error prevents attackers from discovering other staff/admin PINs!
+          setLoginError(failInfo.locked
+            ? '🛑 អ្នកបានវាយខុស ៥ ដង! គណនីត្រូវបានចាក់សោបណ្ដោះអាសន្ន ៥ នាទី។'
+            : `❌ លេខកូដ PIN មិនត្រឹមត្រូវសម្រាប់ ${targetStaff.name} ឡើយ! (នៅសល់ ${failInfo.remaining} ដង)`);
           return;
         }
 
-        // Check if user entered another staff's PIN
-        const otherStaff = storeStaffList.find(s => s.id !== targetStaff.id && s.role !== 'ADMIN' && (s.pin === passInput || s.password === passInput));
-        if (otherStaff) {
-          setLoginError(`⚠️ លេខកូដ PIN "${passInput}" នេះជាលេខសម្ងាត់របស់បុគ្គលិក «${otherStaff.name}» (${otherStaff.roleLabel || 'បុគ្គលិក'})! សូមចុចជ្រើសរើសឈ្មោះ «${otherStaff.name}» ឬបញ្ចូលលេខកូដត្រឹមត្រូវរបស់ «${targetStaff.name}»។`);
-          return;
-        }
+        await authenticateWithServerSession({
+          storeId: targetStore.id,
+          identifier: targetStaff.email || targetStaff.username || emailInput,
+          credential: passInput,
+          accountType: 'staff',
+          staffId: targetStaff.id,
+          staffPin: passInput
+        });
 
-        if (passInput !== validStaffPin) {
-          setLoginError(`❌ លេខកូដ PIN មិនត្រឹមត្រូវសម្រាប់ ${targetStaff.name} ឡើយ! (គណនីនីមួយៗត្រូវមានលេខ PIN ផ្ទាល់ខ្លួនរៀងខ្លួន)`);
-          return;
-        }
-
+        clearClientBruteForce(guardKey);
         setIsLoggingIn(true);
         setLoginSuccessMsg(`🎉 ស្វាគមន៍ ${targetStaff.name} (${targetStaff.roleLabel || 'បុគ្គលិក'})! កំពុងចូលហាង...`);
         updateStoreActivity(targetStore.id);
@@ -42034,7 +42159,7 @@ export default function UnifiedAdminDashboard() {
       }
     };
 
-    const handleCredentialSubmit = (e) => {
+    const handleCredentialSubmit = async (e) => {
       e.preventDefault();
       setLoginError('');
       const u = (loginUsername || '').trim().toLowerCase();
@@ -42044,42 +42169,71 @@ export default function UnifiedAdminDashboard() {
         return;
       }
 
-      // Check Master Owner shortcut
+      const guardKey = `cred:${u}`;
+      const bf = checkClientBruteForce(guardKey);
+      if (!bf.allowed) {
+        setLoginError(`🛑 គណនីត្រូវបានចាក់សោបណ្ដោះអាសន្ន! សូមរង់ចាំ ${Math.ceil(bf.secLeft / 60)} នាទី។`);
+        return;
+      }
+
+      // 🔒 Check Master Owner WITH STRICT PASSWORD & SERVER VERIFICATION (NO passwordless backdoor!) 🔒
       if (u === 'sengsoveasna93@gmail.com' || u === 'admin') {
-        const masterOwnerAccount = {
-          id: 'STAFF-1',
-          name: 'សេង សុវាសនា (Master Owner)',
-          email: 'sengsoveasna93@gmail.com',
-          username: 'sengsoveasna93@gmail.com',
-          pin: '1234',
-          password: '1234',
-          role: 'ADMIN',
-          roleLabel: 'ម្ចាស់ប្រព័ន្ធ / Master Owner',
-          phone: '0967205522',
-          avatar: '👑',
-          color: 'from-amber-500 to-orange-600',
-          permissions: ROLE_PRESET_PERMISSIONS.ADMIN,
-          active: true,
-          store_id: 'store_default_sabayluk'
-        };
+        const flagshipStaff = getStoreStaffList(activeStore?.id === 'store_default_sabayluk' ? activeStore : DEFAULT_FLAGSHIP_STORE);
+        const masterStaff = flagshipStaff.find(s => s.id === 'STAFF-1') || DEFAULT_STAFF_ACCOUNTS[0];
+        const srvRes = await authenticateWithServerSession({
+          storeId: 'store_default_sabayluk',
+          identifier: u,
+          credential: p,
+          accountType: 'owner',
+          staffId: 'STAFF-1'
+        });
+
+        if (srvRes.status === 429) {
+          setLoginError(srvRes.message || '🛑 គណនីត្រូវបានចាក់សោបណ្ដោះអាសន្ន!');
+          return;
+        }
+
+        const localMasterPin = (masterStaff.pin || '').toString().trim();
+        const localMasterPass = (masterStaff.password || localMasterPin).toString().trim();
+        const localOk = (localMasterPin && p === localMasterPin) || (localMasterPass && p === localMasterPass);
+
+        if (!srvRes.ok && (!srvRes.offlineFallback || !localOk)) {
+          const failInfo = recordClientBruteForceFail(guardKey);
+          setLoginError(failInfo.locked
+            ? '🛑 អ្នកបានវាយខុស ៥ ដង! គណនីត្រូវបានចាក់សោបណ្ដោះអាសន្ន ៥ នាទី។'
+            : (srvRes.message || `❌ ពាក្យសម្ងាត់ Master Owner មិនត្រឹមត្រូវ! (នៅសល់ ${failInfo.remaining} ដង)`));
+          return;
+        }
+
+        clearClientBruteForce(guardKey);
         setIsLoggingIn(true);
         setLoginSuccessMsg('🎉 ស្វាគមន៍លោក សេង សុវាសនា (Master Owner)! កំពុងចូលប្រព័ន្ធ...');
         setTimeout(() => {
-          setCurrentStaff(masterOwnerAccount);
+          setCurrentStaff(masterStaff);
           setIsAuthenticated(true);
-          savePersistentAdminSession(masterOwnerAccount, activeStore);
+          savePersistentAdminSession(masterStaff, activeStore);
           setActiveTab('stores');
           setIsLoggingIn(false);
         }, 400);
         return;
       }
 
+      // 🔒 Strictly require real PIN or password (NEVER s.username === p!) 🔒
       const matched = staffList.find(s => 
         ((s.username && s.username.toLowerCase() === u) || (s.email && s.email.toLowerCase() === u)) && 
-        (s.pin === p || (s.password && s.password === p) || s.username === p)
+        ((s.pin && s.pin === p) || (s.password && s.password === p))
       );
 
       if (matched) {
+        clearClientBruteForce(guardKey);
+        await authenticateWithServerSession({
+          storeId: activeStore?.id || 'store_default_sabayluk',
+          identifier: u,
+          credential: p,
+          accountType: matched.role === 'ADMIN' ? 'owner' : 'staff',
+          staffId: matched.id,
+          staffPin: p
+        });
         setIsLoggingIn(true);
         setLoginSuccessMsg(`🎉 ស្វាគមន៍ ${matched.name}! កំពុងបើកផ្ទាំងគ្រប់គ្រង...`);
         setTimeout(() => {
@@ -42092,7 +42246,10 @@ export default function UnifiedAdminDashboard() {
           setIsLoggingIn(false);
         }, 400);
       } else {
-        setLoginError('❌ ឈ្មោះគណនី ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ!');
+        const failInfo = recordClientBruteForceFail(guardKey);
+        setLoginError(failInfo.locked
+          ? '🛑 អ្នកបានវាយខុស ៥ ដង! គណនីត្រូវបានចាក់សោបណ្ដោះអាសន្ន ៥ នាទី។'
+          : `❌ ឈ្មោះគណនី ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ! (នៅសល់ ${failInfo.remaining} ដង)`);
       }
     };
 

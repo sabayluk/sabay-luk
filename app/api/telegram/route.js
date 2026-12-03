@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { generateInvoicePdf } from '../../../lib/generateInvoicePdf';
 import { supabase } from '../../../supabase';
 import { getStoreSecretsServer } from '../../../lib/supabaseServer';
+import { getVerifiedSessionFromRequest, timingSafeEqualStr } from '../../../lib/serverAuth';
 
 // Telegram Bot API strictly rejects inline keyboard button URLs pointing to localhost or private IPs.
 // This validator ensures only valid public URLs are sent in inline_keyboard buttons to prevent 400 Bad Request.
@@ -40,10 +41,31 @@ function isValidTelegramUrl(url) {
 export async function POST(request) {
   try {
     const body = await request.json();
-    const { botToken, chatId, message, action, items, storeName, order } = body;
+    const { chatId, message, action, items, storeName, order } = body;
     const storeId = body.storeId || body.store_id || 'store_default_sabayluk';
     const storeSlug = body.storeSlug || body.store_slug;
     const origin = request.headers.get('origin') || process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+
+    // 🛡️ SECURITY GUARD: Privileged Admin actions & raw custom messages require valid HMAC Session Cookie or Server Secret 🛡️
+    const PUBLIC_EVENT_ACTIONS = new Set([
+      'new_order',
+      'low_stock',
+      'new_store_registered',
+      'new_store_registered_pending_approval',
+      'store_plan_upgrade_requested',
+      'send_invoice'
+    ]);
+    const isPublicAction = Boolean(action && PUBLIC_EVENT_ACTIONS.has(action));
+    if (!isPublicAction) {
+      const session = getVerifiedSessionFromRequest(request);
+      const adminSec = (request.headers.get('x-admin-secret') || request.headers.get('x-cron-secret') || '').trim();
+      const validServerKey =
+        (process.env.ADMIN_SECRET && timingSafeEqualStr(adminSec, process.env.ADMIN_SECRET)) ||
+        (process.env.CRON_SECRET && timingSafeEqualStr(adminSec, process.env.CRON_SECRET));
+      if (!session && !validServerKey) {
+        return NextResponse.json({ success: false, message: '🔒 Unauthorized: ត្រូវការគណនី Admin ដើម្បីផ្ញើសារប្រភេទនេះ!' }, { status: 401 });
+      }
+    }
 
     let token = '';
     let chat = (chatId || '').trim();
@@ -71,8 +93,6 @@ export async function POST(request) {
       token = (storeSec.telegramBotToken || '').trim();
       if (!chat) chat = (storeSec.telegramChatId || '').trim();
 
-      // Allow explicit botToken ONLY if store_secrets has none AND not in client-untrusted flow (legacy compat)
-      if (!token && botToken) token = String(botToken).trim();
       if (!chat && chatId) chat = String(chatId).trim();
 
       const isDefaultStore = (!storeId || storeId === 'store_default_sabayluk') && (!storeSlug || storeSlug === 'sabay-luk');
