@@ -15,46 +15,55 @@ import {
   clearAuthFailures
 } from '../../../../lib/serverAuth';
 
+function isPlaceholderMarker(val) {
+  const s = String(val ?? '').trim();
+  return !s || s === '__VAULT__' || s === '__PROTECTED_IN_VAULT__' || s === '__HASHED__';
+}
+
 function verifyStoreOwnerCredential(candidate, storeRow, secretRow, isMasterStore) {
   const input = String(candidate ?? '').trim();
-  if (!input) return false;
+  if (!input) return { matched: false, usedEnvMaster: false };
 
   const envMasterPass = (process.env.ADMIN_MASTER_PASSWORD || '').trim();
-  if (isMasterStore && envMasterPass && timingSafeEqualStr(input, envMasterPass)) {
-    return true;
+  if (isMasterStore && envMasterPass && !isWeakDefaultPassword(envMasterPass) && timingSafeEqualStr(input, envMasterPass)) {
+    return { matched: true, usedEnvMaster: true };
   }
 
   const vaultAdminPin = (secretRow?.admin_pin || '').trim();
-  if (vaultAdminPin && verifyPasswordSecret(input, vaultAdminPin)) {
-    return true;
-  }
-
   const settingsHash = (storeRow?.settings?.owner_password_hash || '').trim();
-  if (settingsHash && verifyPasswordSecret(input, settingsHash)) {
-    return true;
+
+  // 1. Authoritative hashed secrets are EXCLUSIVE — NEVER fall back to stale plaintext/1234 columns!
+  if (isHashedSecret(vaultAdminPin)) {
+    return { matched: verifyPasswordSecret(input, vaultAdminPin), usedEnvMaster: false };
+  }
+  if (isHashedSecret(settingsHash)) {
+    return { matched: verifyPasswordSecret(input, settingsHash), usedEnvMaster: false };
   }
 
-  const dbPin = (storeRow?.pin || '').trim();
-  if (dbPin && verifyPasswordSecret(input, dbPin)) {
-    return true;
+  // 2. Legacy unhashed records: prefer non-weak custom password(s) and IGNORE leftover '1234' once a real password exists!
+  const staffList = getStoreStaffArray(storeRow);
+  const ownerStaff = staffList.find(s => s && (s.role === 'ADMIN' || s.id === 'STAFF-1' || String(s.id || '').includes('OWNER')));
+  const staffAdminCreds = [ownerStaff?.passwordHash, ownerStaff?.password, ownerStaff?.pin];
+
+  const rawCandidates = [
+    vaultAdminPin,
+    storeRow?.settings?.owner_password,
+    storeRow?.settings?.pin,
+    storeRow?.pin,
+    ...staffAdminCreds
+  ]
+    .map(v => String(v ?? '').trim())
+    .filter(v => !isPlaceholderMarker(v));
+
+  if (rawCandidates.length === 0) {
+    return { matched: isMasterStore && timingSafeEqualStr(input, '1234'), usedEnvMaster: false };
   }
 
-  const settingsPass = (storeRow?.settings?.owner_password || '').trim();
-  if (settingsPass && verifyPasswordSecret(input, settingsPass)) {
-    return true;
-  }
+  const strongCandidates = rawCandidates.filter(c => !isWeakDefaultPassword(c));
+  const activePool = strongCandidates.length > 0 ? strongCandidates : rawCandidates;
 
-  const settingsPin = (storeRow?.settings?.pin || '').trim();
-  if (settingsPin && verifyPasswordSecret(input, settingsPin)) {
-    return true;
-  }
-
-  // Only allow legacy '1234' fallback on Flagship store if ZERO password/PIN was ever configured
-  if (isMasterStore && !vaultAdminPin && !settingsHash && !dbPin && !settingsPass && !settingsPin) {
-    return timingSafeEqualStr(input, '1234');
-  }
-
-  return false;
+  const matched = activePool.some(secret => verifyPasswordSecret(input, secret));
+  return { matched, usedEnvMaster: false };
 }
 
 function getStoreStaffArray(storeRow) {
@@ -242,7 +251,7 @@ export async function POST(request) {
         if (!oldPassword) {
           return NextResponse.json({ success: false, message: 'សូមបញ្ចូលលេខសម្ងាត់ចាស់ដើម្បីផ្ទៀងផ្ទាត់សុវត្ថិភាព!' }, { status: 400 });
         }
-        if (!verifyStoreOwnerCredential(oldPassword, storeRow, secretRow, isMasterStore)) {
+        if (!verifyStoreOwnerCredential(oldPassword, storeRow, secretRow, isMasterStore).matched) {
           return NextResponse.json({ success: false, message: '❌ លេខសម្ងាត់ចាស់មិនត្រឹមត្រូវទេ! សូមពិនិត្យម្តងទៀត។' }, { status: 401 });
         }
       }
@@ -263,7 +272,7 @@ export async function POST(request) {
         if (!targetStaffId) {
           return NextResponse.json({ success: false, message: 'សូមជ្រើសរើសបុគ្គលិកជាមុនសិន!' }, { status: 400 });
         }
-        if (verifyStoreOwnerCredential(newPassword, storeRow, secretRow, isMasterStore)) {
+        if (verifyStoreOwnerCredential(newPassword, storeRow, secretRow, isMasterStore).matched) {
           return NextResponse.json({
             success: false,
             message: '⚠️ លេខ PIN នេះជាន់គ្នាជាមួយលេខសម្ងាត់ម្ចាស់ហាង (Admin)! បុគ្គលិកត្រូវមានលេខ PIN ដាច់ដោយឡែកពីម្ចាស់ហាង។'
@@ -412,23 +421,30 @@ export async function POST(request) {
     }
 
     let verified = false;
+    let usedEnvMaster = false;
     let isMaster = false;
     let resolvedRole = 'ADMIN';
     let resolvedStaffId = staffId || (isMasterStore ? 'STAFF-1' : `STAFF-${resolvedStoreId}-OWNER`);
 
     // 1. Check Master Owner login
     if (isMasterStore && (identifier === 'sengsoveasna93@gmail.com' || identifier === 'admin' || staffId === 'STAFF-1')) {
-      if (verifyStoreOwnerCredential(credential, storeRow, secretRow, true)) {
+      const checkRes = verifyStoreOwnerCredential(credential, storeRow, secretRow, true);
+      if (checkRes.matched) {
         verified = true;
+        usedEnvMaster = checkRes.usedEnvMaster;
         isMaster = true;
         resolvedRole = 'ADMIN';
         resolvedStaffId = 'STAFF-1';
       }
     } else if (accountType === 'owner') {
-      if (storeRow && verifyStoreOwnerCredential(credential, storeRow, secretRow, isMasterStore)) {
-        verified = true;
-        isMaster = isMasterStore;
-        resolvedRole = 'ADMIN';
+      if (storeRow) {
+        const checkRes = verifyStoreOwnerCredential(credential, storeRow, secretRow, isMasterStore);
+        if (checkRes.matched) {
+          verified = true;
+          usedEnvMaster = checkRes.usedEnvMaster;
+          isMaster = isMasterStore;
+          resolvedRole = 'ADMIN';
+        }
       }
     } else if (accountType === 'staff') {
       const staffList = getStoreStaffArray(storeRow);
@@ -461,6 +477,46 @@ export async function POST(request) {
           ? `🛑 បរាជ័យ ៥ ដងជាប់គ្នា! គណនីត្រូវបានចាក់សោបណ្ដោះអាសន្ន ${Math.ceil(failRes.retryAfterSec / 60)} នាទី។`
           : `❌ លេខកូដ PIN ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ! (នៅសល់ ${Math.max(0, 5 - failRes.count)} ដង)`
       }, { status: failRes.locked ? 429 : 401 });
+    }
+
+    // 🔄 Opportunistic auto-seal: upgrade legacy plaintext owner password to scrypt hash & purge stale '1234' from DB!
+    if (
+      storeRow &&
+      !usedEnvMaster &&
+      (accountType === 'owner' || resolvedStaffId === 'STAFF-1' || resolvedStaffId.includes('OWNER')) &&
+      !isHashedSecret(secretRow?.admin_pin) &&
+      !isHashedSecret(storeRow?.settings?.owner_password_hash) &&
+      !isWeakDefaultPassword(credential)
+    ) {
+      try {
+        const hashedSecret = hashPasswordScrypt(credential);
+        const nowIso = new Date().toISOString();
+        const nextSettings = { ...(storeRow.settings || {}) };
+        delete nextSettings.owner_password;
+        delete nextSettings.pin;
+        delete nextSettings.staffList;
+        nextSettings.owner_password_hash = hashedSecret;
+        const staffArr = getStoreStaffArray(storeRow);
+        if (staffArr.length > 0) {
+          nextSettings.staff_list = staffArr.map(stf =>
+            stf && (stf.role === 'ADMIN' || stf.id === 'STAFF-1' || stf.id === `STAFF-${resolvedStoreId}-OWNER`)
+              ? { ...stf, pin: '__VAULT__', password: '', passwordHash: hashedSecret, pinLength: credential.length }
+              : stf
+          );
+        }
+        if (hasServiceRoleKey) {
+          await supabaseServerAdmin.from('store_secrets').upsert({
+            store_id: resolvedStoreId,
+            admin_pin: hashedSecret,
+            updated_at: nowIso
+          }, { onConflict: 'store_id' });
+        }
+        await supabaseServerAdmin.from('stores').update({
+          pin: hasServiceRoleKey ? '__VAULT__' : hashedSecret,
+          settings: nextSettings,
+          updated_at: nowIso
+        }).eq('id', resolvedStoreId);
+      } catch (_) {}
     }
 
     clearAuthFailures(rateKey);

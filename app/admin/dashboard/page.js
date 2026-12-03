@@ -5761,7 +5761,7 @@ export default function UnifiedAdminDashboard() {
             phone: updatedSettings.phone || activeStore?.phone || '',
             telegram: cleanTg || activeStore?.telegram || '',
             address: updatedSettings.address || activeStore?.address || '',
-            settings: { ...updatedSettings, ...preservedFallback },
+            settings: { ...(curRow?.settings || {}), ...updatedSettings, ...preservedFallback },
             updated_at: new Date().toISOString()
           })
           .eq('id', storeId);
@@ -42044,7 +42044,11 @@ export default function UnifiedAdminDashboard() {
           return;
         }
 
-        const localMatch = (validMasterPin && passInput === validMasterPin) || (validMasterPass && passInput === validMasterPass);
+        const isSealedStore = targetStore?.pin === '__VAULT__' || String(targetStore?.pin || '').startsWith('scrypt$') || Boolean(targetStore?.settings?.owner_password_hash);
+        const localMatch = !isSealedStore &&
+          validMasterPin !== '__VAULT__' &&
+          !validMasterPin.startsWith('scrypt$') &&
+          ((validMasterPin && passInput === validMasterPin) || (validMasterPass && passInput === validMasterPass));
         if (!srvRes.ok && (!srvRes.offlineFallback || !localMatch)) {
           const failInfo = recordClientBruteForceFail(guardKey);
           setLoginError(failInfo.locked
@@ -42217,7 +42221,11 @@ export default function UnifiedAdminDashboard() {
 
         const localMasterPin = (masterStaff.pin || '').toString().trim();
         const localMasterPass = (masterStaff.password || localMasterPin).toString().trim();
-        const localOk = (localMasterPin && p === localMasterPin) || (localMasterPass && p === localMasterPass);
+        const isSealedFlagship = activeStore?.pin === '__VAULT__' || String(activeStore?.pin || '').startsWith('scrypt$') || Boolean(activeStore?.settings?.owner_password_hash);
+        const localOk = !isSealedFlagship &&
+          localMasterPin !== '__VAULT__' &&
+          !localMasterPin.startsWith('scrypt$') &&
+          ((localMasterPin && p === localMasterPin) || (localMasterPass && p === localMasterPass));
 
         if (!srvRes.ok && (!srvRes.offlineFallback || !localOk)) {
           const failInfo = recordClientBruteForceFail(guardKey);
