@@ -6,6 +6,24 @@ function getOrderRevenueVal(order) {
   return Number.isFinite(raw) ? raw : 0;
 }
 
+function getOrderItemsQty(order) {
+  if (Array.isArray(order?.items) && order.items.length > 0) {
+    const valid = order.items.filter(
+      it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta
+    );
+    if (valid.length > 0) {
+      return valid.reduce((sum, it) => sum + (parseInt(it.qty || 1, 10) || 1), 0);
+    }
+  }
+  const fallback = parseInt(order?.items_count || 1, 10);
+  return Number.isFinite(fallback) && fallback > 0 ? fallback : 1;
+}
+
+function formatDmy(yyyyMmDd) {
+  if (!yyyyMmDd || yyyyMmDd.length !== 10) return yyyyMmDd || '';
+  return `${yyyyMmDd.slice(8, 10)}/${yyyyMmDd.slice(5, 7)}/${yyyyMmDd.slice(0, 4)}`;
+}
+
 function getOrderDateIso(order) {
   const ts = order?.created_at || order?.date;
   if (!ts) return '';
@@ -85,13 +103,15 @@ export default function OrdersSalesChart({
           label: `${String(h).padStart(2, '0')}:00`,
           shortLabel: h % 3 === 0 ? `${h}h` : '',
           revenue: 0,
-          orders: 0
+          orders: 0,
+          itemsQty: 0
         });
       }
     }
 
     validOrders.forEach((ord) => {
       const amt = getOrderRevenueVal(ord);
+      const qty = getOrderItemsQty(ord);
 
       // Channel split (POS vs Online)
       const ch = String(ord.order_type || ord.channel || ord.source || '').toLowerCase();
@@ -127,21 +147,25 @@ export default function OrdersSalesChart({
         if (b) {
           b.revenue += amt;
           b.orders += 1;
+          b.itemsQty += qty;
         }
       } else {
         const dKey = getOrderDateIso(ord) || 'Unknown';
         if (!bucketsMap.has(dKey)) {
+          const dmy = formatDmy(dKey);
           bucketsMap.set(dKey, {
             key: dKey,
-            label: dKey,
-            shortLabel: dKey.length === 10 ? `${dKey.slice(8, 10)}/${dKey.slice(5, 7)}` : dKey,
+            label: dmy,
+            shortLabel: dmy,
             revenue: 0,
-            orders: 0
+            orders: 0,
+            itemsQty: 0
           });
         }
         const b = bucketsMap.get(dKey);
         b.revenue += amt;
         b.orders += 1;
+        b.itemsQty += qty;
       }
     });
 
@@ -162,13 +186,15 @@ export default function OrdersSalesChart({
           prevD.setUTCDate(prevD.getUTCDate() - 1);
           prevStr = prevD.toISOString().slice(0, 10);
         } catch {}
+        const prevDmy = formatDmy(prevStr);
         series = [
           {
             key: prevStr,
-            label: prevStr,
-            shortLabel: prevStr.length === 10 ? `${prevStr.slice(8, 10)}/${prevStr.slice(5, 7)}` : prevStr,
+            label: prevDmy,
+            shortLabel: prevDmy,
             revenue: 0,
-            orders: 0
+            orders: 0,
+            itemsQty: 0
           },
           series[0]
         ];
@@ -176,8 +202,10 @@ export default function OrdersSalesChart({
     }
 
     const activeRev = validOrders.reduce((s, o) => s + getOrderRevenueVal(o), 0);
+    const totalItemsQty = validOrders.reduce((s, o) => s + getOrderItemsQty(o), 0);
     const aov = validOrders.length > 0 ? activeRev / validOrders.length : 0;
     const peakBucket = series.reduce((best, cur) => (cur.revenue > (best?.revenue ?? -1) ? cur : best), null);
+    const peakItemsBucket = series.reduce((best, cur) => (cur.itemsQty > (best?.itemsQty ?? -1) ? cur : best), null);
     const totalChannelRev = Math.max(posRevenue + onlineRevenue, 0.01);
     const posPct = Math.round((posRevenue / totalChannelRev) * 100);
     const onlinePct = posRevenue + onlineRevenue > 0 ? 100 - posPct : 0;
@@ -190,8 +218,10 @@ export default function OrdersSalesChart({
       series,
       validCount: validOrders.length,
       activeRev,
+      totalItemsQty,
       aov,
       peakBucket,
+      peakItemsBucket,
       posRevenue,
       posCount,
       onlineRevenue,
@@ -206,7 +236,7 @@ export default function OrdersSalesChart({
   const svgW = 680;
   const svgH = 220;
   const padL = 46;
-  const padR = 16;
+  const padR = 28;
   const padT = 18;
   const padB = 30;
   const plotW = svgW - padL - padR;
@@ -215,7 +245,7 @@ export default function OrdersSalesChart({
 
   const series = analytics.series;
   const maxVal = Math.max(
-    ...series.map(d => (metric === 'revenue' ? d.revenue : d.orders)),
+    ...series.map(d => (metric === 'revenue' ? d.revenue : d.itemsQty)),
     metric === 'revenue' ? 10 : 1
   );
   // Nice rounded top tick
@@ -224,7 +254,7 @@ export default function OrdersSalesChart({
     : Math.max(Math.ceil(maxVal * 1.15), 2);
 
   const points = series.map((d, idx) => {
-    const val = metric === 'revenue' ? d.revenue : d.orders;
+    const val = metric === 'revenue' ? d.revenue : d.itemsQty;
     const x = series.length <= 1 ? padL + plotW / 2 : padL + (idx / (series.length - 1)) * plotW;
     const y = baseY - (val / niceMax) * plotH;
     return { ...d, val, x, y, idx };
@@ -232,7 +262,7 @@ export default function OrdersSalesChart({
 
   const { linePath, areaPath } = buildSmoothAreaPath(points, baseY);
   const activePoint = hoverIdx !== null && points[hoverIdx] ? points[hoverIdx] : null;
-  const labelStride = series.length > 14 ? 2 : 1;
+  const labelStride = series.length > 8 ? Math.ceil(series.length / 8) : 1;
 
   return (
     <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-200/90 shadow-xs overflow-hidden">
@@ -272,12 +302,12 @@ export default function OrdersSalesChart({
             </button>
             <button
               type="button"
-              onClick={() => setMetric('orders')}
+              onClick={() => setMetric('items')}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition cursor-pointer ${
-                metric === 'orders' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-gray-600 hover:text-gray-900'
+                metric === 'items' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-gray-600 hover:text-gray-900'
               }`}
             >
-              🧾 វិក្កយបត្រ
+              📦 ទំនិញ
             </button>
           </div>
 
@@ -322,30 +352,62 @@ export default function OrdersSalesChart({
               <div className="flex items-center gap-3 text-xs">
                 {activePoint ? (
                   <div className="inline-flex items-center gap-2 bg-slate-900 text-white px-3 py-1 rounded-xl shadow-xs animate-in fade-in duration-100">
-                    <span className="text-[11px] font-bold text-slate-300">{activePoint.label}</span>
-                    <span className="font-mono font-black text-emerald-400">
-                      ${activePoint.revenue.toFixed(2)}
-                    </span>
-                    <span className="text-[10px] text-slate-300 font-bold">
-                      ({activePoint.orders} វិក្កយបត្រ)
-                    </span>
+                    <span className="text-[11px] font-bold text-slate-300">📅 {activePoint.label}</span>
+                    {metric === 'revenue' ? (
+                      <>
+                        <span className="font-mono font-black text-emerald-400">
+                          ${activePoint.revenue.toFixed(2)}
+                        </span>
+                        <span className="text-[10px] text-slate-300 font-bold">
+                          ({activePoint.itemsQty} ទំនិញ • {activePoint.orders} វិក្កយបត្រ)
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="font-mono font-black text-amber-300">
+                          {activePoint.itemsQty} ចំនួន
+                        </span>
+                        <span className="text-[10px] text-slate-300 font-bold">
+                          (${activePoint.revenue.toFixed(2)} • {activePoint.orders} វិក្កយបត្រ)
+                        </span>
+                      </>
+                    )}
                   </div>
                 ) : (
                   <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-bold text-gray-500">ចំណូលសកម្មសរុប:</span>
-                    <span className="text-sm sm:text-base font-black text-indigo-700 font-mono">
-                      ${(analytics.activeRev || totalRevenue || 0).toFixed(2)}
-                    </span>
-                    <span className="text-[11px] text-gray-400 font-mono hidden sm:inline">
-                      (~ {Math.round((analytics.activeRev || 0) * exchangeRate).toLocaleString()} ៛)
-                    </span>
+                    {metric === 'revenue' ? (
+                      <>
+                        <span className="text-[11px] font-bold text-gray-500">ចំណូលសកម្មសរុប:</span>
+                        <span className="text-sm sm:text-base font-black text-indigo-700 font-mono">
+                          ${(analytics.activeRev || totalRevenue || 0).toFixed(2)}
+                        </span>
+                        <span className="text-[11px] text-gray-400 font-mono hidden sm:inline">
+                          (~ {Math.round((analytics.activeRev || 0) * exchangeRate).toLocaleString()} ៛)
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-[11px] font-bold text-gray-500">ទំនិញលក់បានសរុប:</span>
+                        <span className="text-sm sm:text-base font-black text-indigo-700 font-mono">
+                          {analytics.totalItemsQty} ចំនួន
+                        </span>
+                        <span className="text-[11px] text-gray-400 font-bold hidden sm:inline">
+                          ({analytics.validCount} វិក្កយបត្រ)
+                        </span>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
 
-              {analytics.peakBucket && analytics.peakBucket.revenue > 0 && (
+              {metric === 'revenue' && analytics.peakBucket && analytics.peakBucket.revenue > 0 && (
                 <span className="text-[10px] font-black px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">
-                  🔥 លក់ដាច់បំផុត៖ {analytics.peakBucket.shortLabel || analytics.peakBucket.label} (${analytics.peakBucket.revenue.toFixed(2)})
+                  🔥 លក់ដាច់បំផុត៖ {analytics.peakBucket.label} (${analytics.peakBucket.revenue.toFixed(2)})
+                </span>
+              )}
+              {metric === 'items' && analytics.peakItemsBucket && analytics.peakItemsBucket.itemsQty > 0 && (
+                <span className="text-[10px] font-black px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
+                  📦 លក់ដាច់បំផុត៖ {analytics.peakItemsBucket.label} ({analytics.peakItemsBucket.itemsQty} ចំនួន)
                 </span>
               )}
             </div>
