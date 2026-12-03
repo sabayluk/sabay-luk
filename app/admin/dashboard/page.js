@@ -8479,16 +8479,14 @@ export default function UnifiedAdminDashboard() {
       const res = await approveSubscriptionPayment(paymentId, 'Master Owner', payment || { store_id: storeId, store_name: storeName, plan_key: store?.plan || 'STARTER', amount });
 
       if (res && res.success) {
-        if (storeId) {
-          await approveStoreDirectly(storeId);
-        }
         const freshStores = await fetchAllStores();
         setRegisteredStores(freshStores);
         setAllSubscriptionPayments(getSubscriptionPayments());
         const updatedActive = getActiveStore();
         if (updatedActive) {
-          setActiveStore(updatedActive);
-          setActiveStoreState(updatedActive);
+          const freshActive = freshStores.find(s => s.id === updatedActive.id || s.slug === updatedActive.slug) || updatedActive;
+          setActiveStore(freshActive);
+          setActiveStoreState(freshActive);
         }
         setApprovalModalData(null);
         setViewingPaymentSlipDetail(null);
@@ -22932,14 +22930,21 @@ export default function UnifiedAdminDashboard() {
     const expiringStores = filterExpiringStores(registeredStores);
     const expiringCount = expiringStores.length;
 
-    // Monthly Recurring Revenue (MRR) - Auto calculated & customizable
+    // Monthly Recurring Revenue (MRR) & Approved Cash Revenue - Auto calculated & customizable
     const autoCalculatedMRR = registeredStores.reduce((sum, s) => {
-      if (s.status === 'SUSPENDED') return sum;
+      if (s.status === 'SUSPENDED' || s.status === 'PENDING_APPROVAL') return sum;
       const planKey = (s.plan || s.settings?.plan || 'FREE').toUpperCase();
       const planInfo = STORE_PLANS[planKey] || STORE_PLANS.FREE;
-      return sum + (planInfo.price || 0);
+      const billingCycle = (s.billing_cycle || s.settings?.billing_cycle || 'monthly').toLowerCase();
+      const monthlyEquiv = (billingCycle === 'yearly' && planInfo.priceYearly)
+        ? (Number(planInfo.priceYearly) / 12)
+        : Number(planInfo.priceMonthly ?? planInfo.price ?? 0);
+      return sum + monthlyEquiv;
     }, 0);
     const estimatedMRR = customMrrOverride !== null ? customMrrOverride : autoCalculatedMRR;
+    const approvedPaymentsList = (allSubscriptionPayments || []).filter(p => p && p.status === 'APPROVED');
+    const totalApprovedCashRevenue = approvedPaymentsList.reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
+    const approvedPaymentsCount = approvedPaymentsList.length;
 
     // Toggle store active/suspended
     const handleToggleStoreStatus = (targetStore) => {
@@ -23004,24 +23009,61 @@ export default function UnifiedAdminDashboard() {
       setTimeout(() => setToastNotification(null), 3500);
     };
 
-    // Change plan directly
-    const handleChangeStorePlan = (targetStore, newPlanKey) => {
-    if (guardDemoAction("ប្តូរកញ្ចប់គម្រោង")) return;
+    // Change plan directly (local + Supabase Cloud sync)
+    const handleChangeStorePlan = async (targetStore, newPlanKey) => {
+      if (guardDemoAction("ប្តូរកញ្ចប់គម្រោង")) return;
       const planInfo = STORE_PLANS[newPlanKey] || STORE_PLANS.FREE;
+      const nowIso = new Date().toISOString();
+      const updatedSettings = {
+        ...(targetStore.settings || {}),
+        plan: newPlanKey,
+        updated_at: nowIso
+      };
       const updated = registeredStores.map(s => s.id === targetStore.id ? { 
         ...s, 
         plan: newPlanKey, 
         max_products: planInfo.maxProducts,
-        max_staff: planInfo.maxStaff 
+        max_staff: planInfo.maxStaff,
+        settings: updatedSettings
       } : s);
       setRegisteredStores(updated);
       saveLocalStores(updated);
       if (activeStore?.id === targetStore.id) {
-        const nextActive = { ...activeStore, plan: newPlanKey, max_products: planInfo.maxProducts, max_staff: planInfo.maxStaff };
+        const nextActive = {
+          ...activeStore,
+          plan: newPlanKey,
+          max_products: planInfo.maxProducts,
+          max_staff: planInfo.maxStaff,
+          settings: updatedSettings
+        };
         setActiveStore(nextActive);
         setActiveStoreState(nextActive);
       }
-      setToastNotification(`💎 បានប្តូរកញ្ចប់ហាង "${targetStore.name}" ទៅកាន់ ${planInfo.name} ជោគជ័យ!`);
+
+      if (supabase && targetStore?.id) {
+        try {
+          const { error: dbErr } = await supabase
+            .from('stores')
+            .update({
+              plan: newPlanKey,
+              max_products: planInfo.maxProducts,
+              max_staff: planInfo.maxStaff,
+              settings: updatedSettings,
+              updated_at: nowIso
+            })
+            .eq('id', targetStore.id);
+          if (dbErr) {
+            console.error('Supabase plan change sync error:', dbErr);
+            setToastNotification(`⚠️ ប្តូរកញ្ចប់ក្នុងម៉ាស៊ីនរួច តែ Cloud Sync មានបញ្ហា: ${dbErr.message}`);
+            setTimeout(() => setToastNotification(null), 4000);
+            return;
+          }
+        } catch (err) {
+          console.error('Supabase plan change error:', err);
+        }
+      }
+
+      setToastNotification(`💎 បានប្តូរកញ្ចប់ហាង "${targetStore.name}" ទៅកាន់ ${planInfo.name} រួចរាល់!`);
       setTimeout(() => setToastNotification(null), 3000);
     };
 
@@ -23585,11 +23627,15 @@ export default function UnifiedAdminDashboard() {
             </div>
             <div className="flex items-baseline gap-1.5">
               <span className="text-2xl font-black text-white">${estimatedMRR.toFixed(2)}</span>
+              <span className="text-[10px] text-slate-400 font-semibold">/ខែ</span>
               {customMrrOverride !== null && (
                 <span className="text-[9px] text-orange-300 font-semibold font-mono">(Custom)</span>
               )}
             </div>
-            <span className="text-[10px] text-slate-400 block">ចំណូលប្រចាំខែពីកញ្ចប់ • ចុចកែប្រែ</span>
+            <div className="pt-1 border-t border-white/10 flex items-center justify-between gap-1 text-[10px]">
+              <span className="text-emerald-300 font-bold truncate">💵 អនុម័តពិត: ${totalApprovedCashRevenue.toFixed(2)}</span>
+              <span className="text-slate-400 shrink-0 font-semibold">{approvedPaymentsCount} Slip</span>
+            </div>
           </div>
 
         </div>
