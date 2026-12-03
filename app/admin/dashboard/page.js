@@ -24,6 +24,7 @@ import {
 } from '../../../lib/categoryIcons';
 import WorldStandardFinanceView from '../../components/WorldStandardFinanceView';
 import StaffAnalyticsTrackerView from '../../components/StaffAnalyticsTrackerView';
+import VisitorAnalyticsDashboard from '../../components/VisitorAnalyticsDashboard';
 import BarcodeCameraModal from '../../components/BarcodeCameraModal';
 import BarcodeScannerSettingsModal from '../../components/BarcodeScannerSettingsModal';
 import AppInstallModal from '../../components/AppInstallModal';
@@ -43377,6 +43378,7 @@ export default function UnifiedAdminDashboard() {
                 tabs: [
                   { id: 'finance', name: 'ហិរញ្ញវត្ថុ IFRS & ចំណេញខាត', icon: '🏛️', perm: 'analytics', tag: 'ស្តង់ដារពិភពលោក', iconColor: 'text-emerald-400' },
                   { id: 'analytics', name: 'វិភាគទិន្នន័យ (P&L)', icon: '📊', perm: 'analytics', iconColor: 'text-emerald-400' },
+                  { id: 'visitor_analytics', name: 'អ្នកចូលមើលហាង (Visitors)', icon: '👁️', perm: 'analytics', tag: 'LIVE', iconColor: 'text-cyan-400' },
                   { id: 'expenses', name: 'កត់ត្រាចំណាយ (Expenses)', icon: '💸', perm: 'expenses', iconColor: 'text-rose-400' },
                   { id: 'customers', name: 'អតិថិជន (CRM)', icon: '👥', perm: 'customers', iconColor: 'text-teal-400' },
                   { id: 'feedbacks', name: 'មតិយោបល់ (Feedbacks)', icon: '💬', perm: 'feedbacks', count: unreadFeedbacksCount, iconColor: 'text-amber-400' }
@@ -43956,6 +43958,9 @@ export default function UnifiedAdminDashboard() {
           />
         )}
         {activeTab === 'analytics' && hasStaffPermission('analytics') && AnalyticsView()}
+        {activeTab === 'visitor_analytics' && hasStaffPermission('analytics') && (
+          <VisitorAnalyticsDashboard activeStore={activeStore} onRelogin={handleLogout} />
+        )}
         {activeTab === 'inventory' && hasStaffPermission('inventory') && InventoryView()}
         {activeTab === 'upload' && hasStaffPermission('upload') && UploadView()}
         {activeTab === 'categories' && hasStaffPermission('storefront') && CategoryView()}

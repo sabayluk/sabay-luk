@@ -9,6 +9,7 @@ import LocationPickerModal from './LocationPickerModal';
 import { compressImage, compressImageToDataUrl, compressMediaFile } from '../../lib/imageOptimizer';
 import { generateKhqrString, getKhqrQrImageUrl, getBakongDeepLink, getAbaDeepLink } from '../../lib/khqr';
 import { PHNOM_PENH_KHANS, DEFAULT_PHNOM_PENH_RATES, getKhanDeliveryFee } from '../../lib/phnomPenhLocations';
+import { trackStorefrontEvent } from '../../lib/visitorAnalytics';
 
 // ⭐️ Helper: បំប្លែងទិន្នន័យរូបភាពច្រើនសន្លឹក បញ្ចុះតម្លៃ & វីដេអូ YouTube ធានាមិនបាត់ ១០០%
 const parseProductMeta = (p) => {
@@ -437,6 +438,24 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
   // ⭐️ States សម្រាប់ Modal ជ្រើសរើស Size & Color នៅមុខហាង (Variant Modal)
   const [variantModalOpen, setVariantModalOpen] = useState(false);
   const hasAutoOpenedProductRef = useRef(false);
+  const trackedPageViewStoreRef = useRef('');
+  const lastTrackedSearchRef = useRef('');
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2 || q === lastTrackedSearchRef.current) return;
+    const tmr = setTimeout(() => {
+      lastTrackedSearchRef.current = q;
+      trackStorefrontEvent({
+        storeId: currentStore?.id || 'store_default_sabayluk',
+        storeSlug: currentStore?.slug || '',
+        eventType: 'search',
+        searchQuery: q,
+        clickLabel: `ស្វែងរក: ${q}`
+      });
+    }, 900);
+    return () => clearTimeout(tmr);
+  }, [searchQuery, currentStore?.id]);
 
   const handleCloseVariantModal = () => {
     setVariantModalOpen(false);
@@ -1164,6 +1183,16 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     if (e && e.stopPropagation) e.stopPropagation();
     if (!product) return;
 
+    trackStorefrontEvent({
+      storeId: currentStore?.id || 'store_default_sabayluk',
+      storeSlug: currentStore?.slug || '',
+      eventType: 'share_click',
+      productId: product.id,
+      productName: product.name,
+      productPrice: product.price,
+      clickLabel: `ចែករំលែក (${platform}): ${product.name}`
+    });
+
     // ប្រើ Domain សំខាន់ sabayluk.com ដើម្បីឱ្យ Telegram Bot & Facebook Crawlers អាចទាញយករូបភាពបានជានិច្ច
     const origin = typeof window !== 'undefined' && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1')
       ? window.location.origin
@@ -1802,6 +1831,17 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       await fetchProductsForStore(active.id);
       await fetchCategoriesForStore(active.id, active);
       await fetchRecentPurchases(active.id);
+
+      // 📊 Record Storefront Visitor View once per store load
+      if (trackedPageViewStoreRef.current !== active.id) {
+        trackedPageViewStoreRef.current = active.id;
+        trackStorefrontEvent({
+          storeId: active.id,
+          storeSlug: active.slug || '',
+          eventType: 'page_view',
+          clickLabel: `ចូលមើលហាង: ${active.name || active.slug}`
+        });
+      }
     };
 
     initStoreAndSettings();
@@ -1967,6 +2007,14 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
   // CTA Click handler for hero banner
   const handleHeroBannerCta = (slide) => {
     if (!slide) return;
+    trackStorefrontEvent({
+      storeId: currentStore?.id || 'store_default_sabayluk',
+      storeSlug: currentStore?.slug || '',
+      eventType: slide.btnAction === 'telegram' ? 'telegram_click' : 'banner_click',
+      clickLabel: slide.btnAction === 'telegram'
+        ? `ចុចទាក់ទង Telegram: ${slide.title || 'Banner'}`
+        : `ចុចប៊ូតុង Banner: ${slide.btnText || slide.title || 'CTA'}`
+    });
     if (slide.btnAction === 'telegram') {
       const tg = storeSettings?.telegram || '0967205522';
       const cleanTg = tg.startsWith('http') ? tg : `https://t.me/${tg.replace('@', '')}`;
@@ -2132,6 +2180,17 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     const allImgs = (parsedProd.images && parsedProd.images.length > 0)
       ? parsedProd.images 
       : (product.image_url ? [product.image_url] : []);
+    trackStorefrontEvent({
+      storeId: currentStore?.id || 'store_default_sabayluk',
+      storeSlug: currentStore?.slug || '',
+      eventType: 'product_view',
+      productId: product.id,
+      productName: product.name || 'ទំនិញ',
+      productImage: allImgs[0] || product.image_url || '',
+      productPrice: product.price || 0,
+      categoryName: product.category || '',
+      clickLabel: `មើលទំនិញ: ${product.name || 'Product'}`
+    });
     setModalAllImages(allImgs);
     setModalActiveImage(allImgs[0] || product.image_url || '/placeholder.png');
     setModalQty(1);
@@ -2232,6 +2291,18 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
 
   // មុខងារទិញភ្លាមៗ (Buy Now)
   const handleBuyNowFromModal = () => {
+    if (selectedProductForVariant) {
+      trackStorefrontEvent({
+        storeId: currentStore?.id || 'store_default_sabayluk',
+        storeSlug: currentStore?.slug || '',
+        eventType: 'buy_now',
+        productId: selectedProductForVariant.id,
+        productName: selectedProductForVariant.name || '',
+        productImage: selectedProductForVariant.image_url || '',
+        productPrice: selectedProductForVariant.price || 0,
+        clickLabel: `ទិញភ្លាម (Buy Now): ${selectedProductForVariant.name || ''}`
+      });
+    }
     handleConfirmVariantToCart();
     setIsCartOpen(false);
     setCheckoutModalOpen(true);
@@ -2242,6 +2313,16 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       alert('សូមអភ័យទោស ទំនិញនេះដាច់ស្តុកហើយ!');
       return;
     }
+    trackStorefrontEvent({
+      storeId: currentStore?.id || 'store_default_sabayluk',
+      storeSlug: currentStore?.slug || '',
+      eventType: 'add_to_cart',
+      productId: product.id,
+      productName: product.name || '',
+      productImage: product.image_url || '',
+      productPrice: product.price || 0,
+      clickLabel: `បញ្ចូលកន្ត្រក: ${product.name || ''}`
+    });
     const cartItemId = `${product.id}-default`;
     setCart((prevCart) => {
       const existing = prevCart.find((item) => item.cartItemId === cartItemId);
@@ -2336,6 +2417,16 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     });
 
     try { window.sabayHaptic?.medium?.(); } catch (_) {}
+    trackStorefrontEvent({
+      storeId: currentStore?.id || 'store_default_sabayluk',
+      storeSlug: currentStore?.slug || '',
+      eventType: 'add_to_cart',
+      productId: selectedProductForVariant.id,
+      productName: selectedProductForVariant.name || '',
+      productImage: selectedVariant?.image_url || selectedProductForVariant.image_url || '',
+      productPrice: selectedProductForVariant.price || 0,
+      clickLabel: `បញ្ចូលកន្ត្រក: ${selectedProductForVariant.name || ''} (${modalSelectedSize})`
+    });
     setVariantModalOpen(false);
     setIsCartOpen(true);
   };
@@ -2842,6 +2933,15 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
         console.warn('Telegram alert exception:', e);
       }
 
+      // 📊 Track completed order conversion
+      trackStorefrontEvent({
+        storeId: currentStore?.id || 'store_default_sabayluk',
+        storeSlug: currentStore?.slug || '',
+        eventType: 'order_complete',
+        clickLabel: `បញ្ជាទិញជោគជ័យ #${generatedOrderId} ($${Number(totalPrice || 0).toFixed(2)})`,
+        useBeacon: true
+      });
+
       // 🔔 ៥. ជូនដំណឹងដល់គ្រប់ផ្ទាំង Admin & ផ្នែកលក់ ភ្លាមៗ (Realtime Broadcast & Sound)
       try {
         const adminOrderAlert = {
@@ -3182,7 +3282,16 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
               <ul className="space-y-1.5 text-xs font-bold">
                 <li>
                   <button 
-                    onClick={() => setSelectedCategory('all')} 
+                    onClick={() => {
+                      setSelectedCategory('all');
+                      trackStorefrontEvent({
+                        storeId: currentStore?.id || 'store_default_sabayluk',
+                        storeSlug: currentStore?.slug || '',
+                        eventType: 'category_click',
+                        categoryName: 'All Items',
+                        clickLabel: 'ចុចមើលប្រភេទ: ទំនិញទាំងអស់'
+                      });
+                    }} 
                     className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl transition-all duration-200 group cursor-pointer ${
                       selectedCategory === 'all' 
                         ? 'bg-gradient-to-r from-[#18181b] to-[#27272a] text-white shadow-md' 
@@ -3215,7 +3324,16 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                   return (
                     <li key={cat.id || cat.name}>
                       <button 
-                        onClick={() => setSelectedCategory(cat.name)} 
+                        onClick={() => {
+                          setSelectedCategory(cat.name);
+                          trackStorefrontEvent({
+                            storeId: currentStore?.id || 'store_default_sabayluk',
+                            storeSlug: currentStore?.slug || '',
+                            eventType: 'category_click',
+                            categoryName: cat.name,
+                            clickLabel: `ចុចមើលប្រភេទ: ${cat.name}`
+                          });
+                        }} 
                         style={isSelected ? { backgroundColor: brandColor } : {}}
                         className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl transition-all duration-200 group cursor-pointer ${
                           isSelected 
@@ -4985,6 +5103,12 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
 
                 <button 
                   onClick={() => {
+                    trackStorefrontEvent({
+                      storeId: currentStore?.id || 'store_default_sabayluk',
+                      storeSlug: currentStore?.slug || '',
+                      eventType: 'checkout_start',
+                      clickLabel: `ចាប់ផ្ដើមទូទាត់ប្រាក់ (${cart.length} មុខ - $${totalPrice.toFixed(2)})`
+                    });
                     setIsCartOpen(false);
                     setCheckoutModalOpen(true);
                   }}
