@@ -25,6 +25,7 @@ import {
 import WorldStandardFinanceView from '../../components/WorldStandardFinanceView';
 import StaffAnalyticsTrackerView from '../../components/StaffAnalyticsTrackerView';
 import VisitorAnalyticsDashboard from '../../components/VisitorAnalyticsDashboard';
+import OrdersSalesChart from '../../components/OrdersSalesChart';
 import BarcodeCameraModal from '../../components/BarcodeCameraModal';
 import BarcodeScannerSettingsModal from '../../components/BarcodeScannerSettingsModal';
 import AppInstallModal from '../../components/AppInstallModal';
@@ -19484,6 +19485,16 @@ export default function UnifiedAdminDashboard() {
             </div>
           </div>
         </div>
+
+        {/* ⭐️ ENTERPRISE EXECUTIVE SALES CHART (Area / Bar + Channel & Payment Insights) ⭐️ */}
+        <OrdersSalesChart
+          orders={filteredOrders}
+          orderItemsSummary={orderItemsSummary}
+          totalRevenue={totalFilteredRevenue}
+          periodLabel={getPeriodLabel()}
+          datePeriod={orderDatePeriod}
+          exchangeRate={exchangeRate}
+        />
 
         {/* ⭐️ DATE FILTER TOOLBAR (រើសថ្ងៃខែឆ្នាំ: ថ្ងៃនេះ, ម្សិលមិញ, ចន្លោះថ្ងៃជាក់លាក់) ⭐️ */}
         <div className="bg-white p-3 sm:p-5 rounded-2xl sm:rounded-3xl border border-gray-200 shadow-xs space-y-2.5">
