@@ -19298,169 +19298,6 @@ export default function UnifiedAdminDashboard() {
           </div>
         </div>
 
-        {/* ⭐️ DATE FILTER TOOLBAR (រើសថ្ងៃខែឆ្នាំ: ថ្ងៃនេះ, ម្សិលមិញ, ចន្លោះថ្ងៃជាក់លាក់) ⭐️ */}
-        <div className="bg-white p-3 sm:p-5 rounded-2xl sm:rounded-3xl border border-gray-200 shadow-xs space-y-2.5">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
-            {/* Quick Presets Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-              <span className="text-[11px] sm:text-xs font-black text-gray-700 mr-1 flex items-center gap-1 shrink-0">
-                <span>🗓️</span> <span className="hidden sm:inline">ចម្រាញ់កាលបរិច្ឆេទ:</span>
-              </span>
-              {[
-                { key: 'all', label: '🌐 គ្រប់ពេល' },
-                { key: 'today', label: '⚡ ថ្ងៃនេះ' },
-                { key: 'yesterday', label: '⏮️ ម្សិលមិញ' },
-                { key: '7days', label: '📅 ៧ថ្ងៃ' },
-                { key: 'month', label: '📆 ខែនេះ' },
-                { key: 'custom', label: '🔍 រើសថ្ងៃ' }
-              ].map(p => (
-                <button
-                  key={p.key}
-                  type="button"
-                  onClick={() => {
-                    setOrderDatePeriod(p.key);
-                    if (p.key === 'today') {
-                      setOrderCustomStartDate(todayStr);
-                      setOrderCustomEndDate(todayStr);
-                    } else if (p.key === 'yesterday') {
-                      setOrderCustomStartDate(yesterdayStr);
-                      setOrderCustomEndDate(yesterdayStr);
-                    }
-                  }}
-                  className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer active:scale-95 shrink-0 ${
-                    orderDatePeriod === p.key
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'bg-gray-100 hover:bg-gray-200 text-gray-700'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Status Filter (សម្រាប់ Sales Orders) */}
-            <div className="flex items-center gap-1 overflow-x-auto pb-0.5 no-scrollbar">
-              {['all', 'Credit', 'Completed', 'Preparing', 'Shipped', 'Cancelled', 'Refunded'].map(st => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => {
-                    setOrderFilterStatus(st);
-                    if (st === 'Refunded') {
-                      setShowRefundBreakdown(true);
-                    }
-                  }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer shrink-0 flex items-center gap-1 ${
-                    orderFilterStatus === st 
-                      ? (st === 'Credit' || st === 'Refunded' ? 'bg-rose-600 text-white shadow-2xs font-black' : 'bg-blue-600 text-white shadow-2xs') 
-                      : (st === 'Credit' || st === 'Refunded' ? 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 font-black' : 'bg-gray-50 text-gray-600 hover:bg-gray-100 border border-gray-200')
-                  }`}
-                >
-                  {st === 'all' && `ទាំងអស់`}
-                  {st === 'Credit' && (
-                    <>
-                      <span>⚠️</span>
-                      <span>លក់ជំពាក់</span>
-                      {totalPeriodCreditOrdersCount > 0 && (
-                        <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
-                          orderFilterStatus === 'Credit' ? 'bg-white text-rose-700' : 'bg-rose-600 text-white'
-                        }`}>
-                          {totalPeriodCreditOrdersCount}
-                        </span>
-                      )}
-                    </>
-                  )}
-                  {st === 'Completed' && '✓ ជោគជ័យ'}
-                  {st === 'Preparing' && '⏳ កំពុងរៀបចំ'}
-                  {st === 'Shipped' && '🚚 កំពុងដឹក'}
-                  {st === 'Cancelled' && '✕ បានបោះបង់'}
-                  {st === 'Refunded' && `🔄 បាន Refund${refundedOrdersCount > 0 ? ' (' + refundedOrdersCount + ')' : ''}`}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Custom Date Range Picker (From Date -> To Date) */}
-          {(orderDatePeriod === 'custom' || orderCustomStartDate || orderCustomEndDate) && (
-            <div className="pt-2 border-t border-gray-100 flex flex-wrap items-center gap-2 bg-gray-50/80 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl animate-in fade-in">
-              <span className="text-xs font-bold text-gray-600">រើសចន្លោះថ្ងៃ:</span>
-              
-              <div className="flex items-center gap-1.5">
-                <label className="text-[11px] font-bold text-gray-500">ពី:</label>
-                <input 
-                  type="date"
-                  value={orderCustomStartDate}
-                  onChange={(e) => {
-                    setOrderCustomStartDate(e.target.value);
-                    setOrderDatePeriod('custom');
-                  }}
-                  className="bg-white border border-gray-300 rounded-xl px-2.5 py-1 text-xs font-black text-gray-800 outline-none focus:border-blue-500 shadow-2xs cursor-pointer"
-                />
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <label className="text-[11px] font-bold text-gray-500">ដល់:</label>
-                <input 
-                  type="date"
-                  value={orderCustomEndDate}
-                  onChange={(e) => {
-                    setOrderCustomEndDate(e.target.value);
-                    setOrderDatePeriod('custom');
-                  }}
-                  className="bg-white border border-gray-300 rounded-xl px-2.5 py-1 text-xs font-black text-gray-800 outline-none focus:border-blue-500 shadow-2xs cursor-pointer"
-                />
-              </div>
-
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOrderDatePeriod('today');
-                    setOrderCustomStartDate(todayStr);
-                    setOrderCustomEndDate(todayStr);
-                  }}
-                  className={`text-[10px] font-black px-2 py-1 rounded-lg border transition cursor-pointer ${
-                    orderDatePeriod === 'today'
-                      ? 'bg-amber-100 text-amber-900 border-amber-300'
-                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
-                  }`}
-                >
-                  ថ្ងៃនេះ
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOrderDatePeriod('yesterday');
-                    setOrderCustomStartDate(yesterdayStr);
-                    setOrderCustomEndDate(yesterdayStr);
-                  }}
-                  className={`text-[10px] font-black px-2 py-1 rounded-lg border transition cursor-pointer ${
-                    orderDatePeriod === 'yesterday'
-                      ? 'bg-amber-100 text-amber-900 border-amber-300'
-                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
-                  }`}
-                >
-                  ម្សិលមិញ
-                </button>
-              </div>
-
-              {(orderCustomStartDate || orderCustomEndDate || orderDatePeriod !== 'all') && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOrderDatePeriod('all');
-                    setOrderCustomStartDate('');
-                    setOrderCustomEndDate('');
-                  }}
-                  className="text-[11px] font-bold text-rose-600 hover:text-rose-800 bg-rose-50 px-2 py-1 rounded-lg border border-rose-200 transition cursor-pointer ml-auto"
-                >
-                  ✕ សម្អាត
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
         {/* ⭐️ SUMMARY STATS CARDS FOR SELECTED DATE ⭐️ */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-4">
           {/* 1. Total Revenue */}
@@ -19638,6 +19475,169 @@ export default function UnifiedAdminDashboard() {
               <span>{showOrderItemsBreakdown ? '▲ លាក់' : '▼ បង្ហាញលម្អិត'}</span>
             </div>
           </div>
+        </div>
+
+        {/* ⭐️ DATE FILTER TOOLBAR (រើសថ្ងៃខែឆ្នាំ: ថ្ងៃនេះ, ម្សិលមិញ, ចន្លោះថ្ងៃជាក់លាក់) ⭐️ */}
+        <div className="bg-white p-3 sm:p-5 rounded-2xl sm:rounded-3xl border border-gray-200 shadow-xs space-y-2.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+            {/* Quick Presets Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+              <span className="text-[11px] sm:text-xs font-black text-gray-700 mr-1 flex items-center gap-1 shrink-0">
+                <span>🗓️</span> <span className="hidden sm:inline">ចម្រាញ់កាលបរិច្ឆេទ:</span>
+              </span>
+              {[
+                { key: 'all', label: '🌐 គ្រប់ពេល' },
+                { key: 'today', label: '⚡ ថ្ងៃនេះ' },
+                { key: 'yesterday', label: '⏮️ ម្សិលមិញ' },
+                { key: '7days', label: '📅 ៧ថ្ងៃ' },
+                { key: 'month', label: '📆 ខែនេះ' },
+                { key: 'custom', label: '🔍 រើសថ្ងៃ' }
+              ].map(p => (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => {
+                    setOrderDatePeriod(p.key);
+                    if (p.key === 'today') {
+                      setOrderCustomStartDate(todayStr);
+                      setOrderCustomEndDate(todayStr);
+                    } else if (p.key === 'yesterday') {
+                      setOrderCustomStartDate(yesterdayStr);
+                      setOrderCustomEndDate(yesterdayStr);
+                    }
+                  }}
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer active:scale-95 shrink-0 ${
+                    orderDatePeriod === p.key
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'bg-gray-100 hover:bg-gray-200 text-gray-700'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Status Filter (សម្រាប់ Sales Orders) */}
+            <div className="flex items-center gap-1 overflow-x-auto pb-0.5 no-scrollbar">
+              {['all', 'Credit', 'Completed', 'Preparing', 'Shipped', 'Cancelled', 'Refunded'].map(st => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => {
+                    setOrderFilterStatus(st);
+                    if (st === 'Refunded') {
+                      setShowRefundBreakdown(true);
+                    }
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer shrink-0 flex items-center gap-1 ${
+                    orderFilterStatus === st 
+                      ? (st === 'Credit' || st === 'Refunded' ? 'bg-rose-600 text-white shadow-2xs font-black' : 'bg-blue-600 text-white shadow-2xs') 
+                      : (st === 'Credit' || st === 'Refunded' ? 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 font-black' : 'bg-gray-50 text-gray-600 hover:bg-gray-100 border border-gray-200')
+                  }`}
+                >
+                  {st === 'all' && `ទាំងអស់`}
+                  {st === 'Credit' && (
+                    <>
+                      <span>⚠️</span>
+                      <span>លក់ជំពាក់</span>
+                      {totalPeriodCreditOrdersCount > 0 && (
+                        <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
+                          orderFilterStatus === 'Credit' ? 'bg-white text-rose-700' : 'bg-rose-600 text-white'
+                        }`}>
+                          {totalPeriodCreditOrdersCount}
+                        </span>
+                      )}
+                    </>
+                  )}
+                  {st === 'Completed' && '✓ ជោគជ័យ'}
+                  {st === 'Preparing' && '⏳ កំពុងរៀបចំ'}
+                  {st === 'Shipped' && '🚚 កំពុងដឹក'}
+                  {st === 'Cancelled' && '✕ បានបោះបង់'}
+                  {st === 'Refunded' && `🔄 បាន Refund${refundedOrdersCount > 0 ? ' (' + refundedOrdersCount + ')' : ''}`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Custom Date Range Picker (From Date -> To Date) */}
+          {(orderDatePeriod === 'custom' || orderCustomStartDate || orderCustomEndDate) && (
+            <div className="pt-2 border-t border-gray-100 flex flex-wrap items-center gap-2 bg-gray-50/80 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl animate-in fade-in">
+              <span className="text-xs font-bold text-gray-600">រើសចន្លោះថ្ងៃ:</span>
+              
+              <div className="flex items-center gap-1.5">
+                <label className="text-[11px] font-bold text-gray-500">ពី:</label>
+                <input 
+                  type="date"
+                  value={orderCustomStartDate}
+                  onChange={(e) => {
+                    setOrderCustomStartDate(e.target.value);
+                    setOrderDatePeriod('custom');
+                  }}
+                  className="bg-white border border-gray-300 rounded-xl px-2.5 py-1 text-xs font-black text-gray-800 outline-none focus:border-blue-500 shadow-2xs cursor-pointer"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <label className="text-[11px] font-bold text-gray-500">ដល់:</label>
+                <input 
+                  type="date"
+                  value={orderCustomEndDate}
+                  onChange={(e) => {
+                    setOrderCustomEndDate(e.target.value);
+                    setOrderDatePeriod('custom');
+                  }}
+                  className="bg-white border border-gray-300 rounded-xl px-2.5 py-1 text-xs font-black text-gray-800 outline-none focus:border-blue-500 shadow-2xs cursor-pointer"
+                />
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrderDatePeriod('today');
+                    setOrderCustomStartDate(todayStr);
+                    setOrderCustomEndDate(todayStr);
+                  }}
+                  className={`text-[10px] font-black px-2 py-1 rounded-lg border transition cursor-pointer ${
+                    orderDatePeriod === 'today'
+                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
+                  }`}
+                >
+                  ថ្ងៃនេះ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrderDatePeriod('yesterday');
+                    setOrderCustomStartDate(yesterdayStr);
+                    setOrderCustomEndDate(yesterdayStr);
+                  }}
+                  className={`text-[10px] font-black px-2 py-1 rounded-lg border transition cursor-pointer ${
+                    orderDatePeriod === 'yesterday'
+                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
+                  }`}
+                >
+                  ម្សិលមិញ
+                </button>
+              </div>
+
+              {(orderCustomStartDate || orderCustomEndDate || orderDatePeriod !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrderDatePeriod('all');
+                    setOrderCustomStartDate('');
+                    setOrderCustomEndDate('');
+                  }}
+                  className="text-[11px] font-bold text-rose-600 hover:text-rose-800 bg-rose-50 px-2 py-1 rounded-lg border border-rose-200 transition cursor-pointer ml-auto"
+                >
+                  ✕ សម្អាត
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* ⭐️ ITEMIZED BREAKDOWN DRAWER: បញ្ជីមុខទំនិញដែលបានលក់ចេញក្នុងកាលបរិច្ឆេទនេះ ⭐️ */}
