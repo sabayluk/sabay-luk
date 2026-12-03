@@ -19296,43 +19296,6 @@ export default function UnifiedAdminDashboard() {
               </button>
             </div>
           </div>
-          
-          {/* Search bar */}
-          <div className="relative flex items-center">
-            <input 
-              type="text"
-              value={searchOrder}
-              onChange={(e) => setSearchOrder(e.target.value)}
-              placeholder="🔍 ស្វែងរក Order ID, ឈ្មោះភ្ញៀវ, លេខទូរស័ព្ទ..."
-              className="w-full border-2 border-gray-200 pl-4 pr-10 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl text-xs font-bold outline-none focus:border-blue-500 bg-white"
-            />
-            {searchOrder && (
-              <button
-                type="button"
-                onClick={() => setSearchOrder('')}
-                className="absolute right-3 text-gray-400 hover:text-gray-600 text-xs font-bold w-5 h-5 flex items-center justify-center cursor-pointer"
-              >
-                ✕
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* ⭐️ ACTIVE PERIOD & ORDER SUMMARY BAR ⭐️ */}
-        <div className="flex items-center justify-between bg-white p-2.5 sm:p-3 rounded-2xl border border-gray-100 shadow-2xs">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-black text-gray-800 flex items-center gap-1.5">
-              <span>🛒</span>
-              <span>បញ្ជីការលក់ ({filteredOrders.length} វិក្កយបត្រ)</span>
-            </span>
-          </div>
-
-          <div className="text-[11px] sm:text-xs font-bold text-gray-600 flex items-center gap-2">
-            <span className="hidden sm:inline">កាលបរិច្ឆេទសកម្ម:</span>
-            <span className="font-black px-2.5 py-1 rounded-xl bg-orange-50 text-orange-700 border border-orange-200 text-xs">
-              📅 {getPeriodLabel()}
-            </span>
-          </div>
         </div>
 
         {/* ⭐️ DATE FILTER TOOLBAR (រើសថ្ងៃខែឆ្នាំ: ថ្ងៃនេះ, ម្សិលមិញ, ចន្លោះថ្ងៃជាក់លាក់) ⭐️ */}
@@ -20033,7 +19996,7 @@ export default function UnifiedAdminDashboard() {
 
         {/* ⭐️ MAIN DATA TABLE (SALES ORDERS) ⭐️ */}
         <div className="bg-white rounded-3xl shadow-sm border border-gray-200 overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-gray-100 flex items-center justify-between">
+            <div className="p-4 sm:p-5 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-black text-gray-900">
                   បញ្ជីវិក្កយបត្រទាំងអស់ ({filteredOrders.length})
@@ -20041,6 +20004,26 @@ export default function UnifiedAdminDashboard() {
                 <p className="text-[11px] text-gray-400 mt-0.5">
                   បង្ហាញទិន្នន័យតាម: {getPeriodLabel()}
                 </p>
+              </div>
+
+              {/* Search bar moved to table header right */}
+              <div className="relative flex items-center w-full sm:w-80 md:w-96 shrink-0">
+                <input
+                  type="text"
+                  value={searchOrder}
+                  onChange={(e) => setSearchOrder(e.target.value)}
+                  placeholder="🔍 ស្វែងរក Order ID, ឈ្មោះភ្ញៀវ, លេខទូរស័ព្ទ..."
+                  className="w-full border-2 border-gray-200 pl-4 pr-9 py-2 rounded-xl sm:rounded-2xl text-xs font-bold outline-none focus:border-blue-500 bg-gray-50/70 focus:bg-white transition"
+                />
+                {searchOrder && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchOrder('')}
+                    className="absolute right-3 text-gray-400 hover:text-gray-600 text-xs font-bold w-5 h-5 flex items-center justify-center cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                )}
               </div>
             </div>
 
