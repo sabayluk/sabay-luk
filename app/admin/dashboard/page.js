@@ -28443,71 +28443,80 @@ export default function UnifiedAdminDashboard() {
           </div>
         </div>
 
-        {/* ⭐️ BILLING CYCLE TOGGLE SWITCH (JUST LIKE LANDING PAGE) ⭐️ */}
-        <div className="bg-slate-900/95 backdrop-blur-md p-4 sm:p-5 rounded-3xl border border-slate-800 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <span className="w-8 h-8 rounded-xl bg-orange-500/20 text-orange-400 flex items-center justify-center text-sm font-black border border-orange-500/30">
-              ⚡
-            </span>
+        {/* ⭐️ UNIFIED ENTERPRISE PRICING, BILLING CYCLE & FULL 20-FEATURE MATRIX ⭐️ */}
+        <div className="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-slate-200/90 space-y-4">
+          {/* Unified Header + Billing Cycle Segmented Control */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
             <div>
-              <span className="text-xs sm:text-sm font-black text-white uppercase tracking-wider block">
-                ជ្រើសរើសវដ្តបង់ប្រាក់ (Billing Cycle):
-              </span>
-              <p className="text-[11px] text-slate-400">
-                ជ្រើសរើសបង់ប្រចាំខែ ឬប្រចាំឆ្នាំ ដើម្បីទទួលបានការបញ្ចុះតម្លៃពិសេស
+              <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-black uppercase tracking-wider border border-indigo-200">
+                  <span>📊</span>
+                  <span>Standard Pricing &amp; Feature Matrix</span>
+                </span>
+                {upgradeBillingCycle === 'yearly' && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                    🔥 សន្សំ ២០% (Free ២ ខែ)
+                  </span>
+                )}
+              </div>
+              <h3 className="font-black text-base sm:text-xl text-slate-900 flex items-center gap-2">
+                <span>📋</span>
+                <span>តារាងតម្លៃ &amp; ប្រៀបធៀបកញ្ចប់គម្រោងទាំង ៧ (Full Option)</span>
+              </h3>
+              <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
+                រាល់មុខងារប្រព័ន្ធ POS សំខាន់ៗទាំង ២០ មានរួមបញ្ចូលគ្រប់គម្រោង — ជ្រើសរើសវដ្តបង់ប្រាក់ និងគម្រោងខាងក្រោម
               </p>
             </div>
-            {upgradeBillingCycle === 'yearly' && (
-              <span className="text-[10px] font-black text-emerald-400 bg-emerald-500/20 border border-emerald-500/30 px-2.5 py-0.5 rounded-full animate-pulse">
-                🔥 សន្សំសំចៃ ២០% (បានប្រើ ២ ខែ Free)
-              </span>
-            )}
+
+            {/* Integrated Sleek Billing Cycle Switch */}
+            <div className="flex flex-col sm:items-end gap-1.5 shrink-0">
+              <div className="inline-flex bg-slate-900 p-1 rounded-2xl border border-slate-800 shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setUpgradeBillingCycle('monthly')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 ${
+                    upgradeBillingCycle === 'monthly'
+                      ? 'bg-white text-slate-950 shadow-xs'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <span>📅</span>
+                  <span>បង់ប្រចាំខែ (Monthly)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUpgradeBillingCycle('yearly')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 ${
+                    upgradeBillingCycle === 'yearly'
+                      ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-sm'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <span>🎉</span>
+                  <span>បង់ប្រចាំឆ្នាំ (Yearly)</span>
+                  <span className="text-[9px] font-black bg-white/20 px-1.5 py-0.2 rounded-full">
+                    -20%
+                  </span>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div className="inline-flex bg-slate-950 p-1.5 rounded-2xl border border-slate-700/80 shadow-inner shrink-0">
-            <button
-              type="button"
-              onClick={() => setUpgradeBillingCycle('monthly')}
-              className={`px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 ${
-                upgradeBillingCycle === 'monthly'
-                  ? 'bg-white text-slate-950 shadow-md'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <span>📅</span>
-              <span>បង់ប្រចាំខែ (Monthly)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setUpgradeBillingCycle('yearly')}
-              className={`px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 ${
-                upgradeBillingCycle === 'yearly'
-                  ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/25'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <span>🎉</span>
-              <span>បង់ប្រចាំឆ្នាំ (Yearly)</span>
-              <span className="text-[9px] font-black bg-white/20 px-1.5 py-0.2 rounded-full ml-1">
-                -20%
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {/* ⭐️ 2. QUICK PLAN SELECTOR (បារកញ្ចប់គម្រោងទាំង 7 - ចុចរហ័សដើម្បីជ្រើសរើស ឬបន្លិចក្នុងតារាង) ⭐️ */}
-        <div className="bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 p-2 sm:p-2.5 rounded-2xl shadow-sm border border-amber-500/40">
-          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
+          {/* Integrated Compact Plan Quick-Jump Pills (Clean Modern Neutral Style) */}
+          <div className="bg-slate-50/90 p-1.5 rounded-2xl border border-slate-200/80 flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+            <span className="text-[10px] font-black text-slate-400 uppercase px-2 shrink-0 hidden sm:inline">
+              ជ្រើសរហ័ស:
+            </span>
             {plansList.map((p) => {
               const isCurrent = currentPlanKey === p.key;
               const shortTitles = {
-                FREE: 'គម្រោង Free',
-                STARTER: 'គម្រោង 1$',
-                BASIC: 'គម្រោង 2$',
-                PRO: 'គម្រោង 3$',
-                BUSINESS: 'គម្រោង 5$',
-                PREMIUM: 'គម្រោង 7$',
-                ENTERPRISE: 'គម្រោង 10$'
+                FREE: 'Free',
+                STARTER: 'Starter $1',
+                BASIC: 'Basic $2',
+                PRO: 'Pro $3',
+                BUSINESS: 'Business $5',
+                PREMIUM: 'Premium $7',
+                ENTERPRISE: 'Enterprise $10'
               };
               const displayTitle = shortTitles[p.key] || p.name;
               return (
@@ -28522,44 +28531,25 @@ export default function UnifiedAdminDashboard() {
                       setTimeout(() => colEl.classList.remove('ring-4', 'ring-orange-400'), 1400);
                     }
                   }}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-black transition whitespace-nowrap cursor-pointer flex items-center gap-2 shrink-0 ${
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-black transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 shrink-0 ${
                     isCurrent
-                      ? 'bg-slate-900 text-white shadow-md'
-                      : 'bg-white hover:bg-slate-50 text-slate-900 border border-amber-400/50 shadow-2xs hover:scale-[1.02]'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : p.popular
+                        ? 'bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200'
+                        : 'bg-white hover:bg-slate-100 text-slate-800 border border-slate-200/80'
                   }`}
                 >
-                  <span>{displayTitle}</span>
-                  <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
-                    isCurrent ? 'bg-amber-400 text-slate-900 font-black' : 'bg-amber-100 text-amber-900 font-bold border border-amber-200'
+                  <span>{isCurrent ? '✓ ' : (p.popular ? '🔥 ' : '')}{displayTitle}</span>
+                  <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded-md ${
+                    isCurrent
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-100 text-slate-600'
                   }`}>
                     {p.key === 'FREE' ? '$0' : (upgradeBillingCycle === 'yearly' ? `$${p.priceYearly}/ឆ្នាំ` : `$${p.priceMonthly}/ខែ`)}
                   </span>
                 </button>
               );
             })}
-          </div>
-        </div>
-
-        {/* ⭐️ 3. UNIFIED PRICING & FULL 20-FEATURE COMPARISON MATRIX (SINGLE CLEAN TABLE) ⭐️ */}
-        <div className="bg-white rounded-3xl p-5 sm:p-7 shadow-sm border border-slate-200 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-            <div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-black uppercase tracking-wider border border-blue-200 mb-2">
-                <span>📊</span>
-                <span>Standard Pricing &amp; Feature Matrix</span>
-              </div>
-              <h3 className="font-black text-lg sm:text-xl text-slate-900 flex items-center gap-2">
-                <span>📋</span>
-                <span>តារាងតម្លៃ &amp; ប្រៀបធៀបលក្ខណៈពិសេសកញ្ចប់គម្រោងទាំង ៧ (Full Option Matrix)</span>
-              </h3>
-              <p className="text-xs text-slate-500 mt-1">
-                ពិនិត្យតម្លៃ ការបញ្ចុះតម្លៃប្រចាំឆ្នាំ និងមុខងារស្តង់ដារទាំង ២០ យ៉ាងនៅកន្លែងតែមួយ — ងាយស្រួលប្រៀបធៀប និងចុចជ្រើសរើសភ្លាមៗ
-              </p>
-            </div>
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold self-start sm:self-auto">
-              <span>💡</span>
-              <span>រាល់មុខងារប្រព័ន្ធ POS សំខាន់ៗទាំងអស់ មានរួមបញ្ចូលគ្រប់គម្រោង!</span>
-            </div>
           </div>
 
           <div className="overflow-x-auto rounded-2xl border border-slate-200 shadow-2xs">
