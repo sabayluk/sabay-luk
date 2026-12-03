@@ -1,15 +1,71 @@
 import { NextResponse } from 'next/server';
-import { supabaseServerAdmin } from '../../../../lib/supabaseServer';
+import { supabaseServerAdmin, hasServiceRoleKey } from '../../../../lib/supabaseServer';
 import {
   getVerifiedSessionFromRequest,
   attachSessionCookie,
   clearSessionCookie,
   timingSafeEqualStr,
+  hashPasswordScrypt,
+  verifyPasswordSecret,
+  isHashedSecret,
+  isWeakDefaultPassword,
   getClientIp,
   checkAuthRateLimit,
   recordAuthFailure,
   clearAuthFailures
 } from '../../../../lib/serverAuth';
+
+function verifyStoreOwnerCredential(candidate, storeRow, secretRow, isMasterStore) {
+  const input = String(candidate ?? '').trim();
+  if (!input) return false;
+
+  const envMasterPass = (process.env.ADMIN_MASTER_PASSWORD || '').trim();
+  if (isMasterStore && envMasterPass && timingSafeEqualStr(input, envMasterPass)) {
+    return true;
+  }
+
+  const vaultAdminPin = (secretRow?.admin_pin || '').trim();
+  if (vaultAdminPin && verifyPasswordSecret(input, vaultAdminPin)) {
+    return true;
+  }
+
+  const settingsHash = (storeRow?.settings?.owner_password_hash || '').trim();
+  if (settingsHash && verifyPasswordSecret(input, settingsHash)) {
+    return true;
+  }
+
+  const dbPin = (storeRow?.pin || '').trim();
+  if (dbPin && verifyPasswordSecret(input, dbPin)) {
+    return true;
+  }
+
+  const settingsPass = (storeRow?.settings?.owner_password || '').trim();
+  if (settingsPass && verifyPasswordSecret(input, settingsPass)) {
+    return true;
+  }
+
+  const settingsPin = (storeRow?.settings?.pin || '').trim();
+  if (settingsPin && verifyPasswordSecret(input, settingsPin)) {
+    return true;
+  }
+
+  // Only allow legacy '1234' fallback on Flagship store if ZERO password/PIN was ever configured
+  if (isMasterStore && !vaultAdminPin && !settingsHash && !dbPin && !settingsPass && !settingsPin) {
+    return timingSafeEqualStr(input, '1234');
+  }
+
+  return false;
+}
+
+function getStoreStaffArray(storeRow) {
+  if (Array.isArray(storeRow?.settings?.staff_list) && storeRow.settings.staff_list.length > 0) {
+    return storeRow.settings.staff_list;
+  }
+  if (Array.isArray(storeRow?.settings?.staffList) && storeRow.settings.staffList.length > 0) {
+    return storeRow.settings.staffList;
+  }
+  return [];
+}
 
 /**
  * 🔐 GET /api/auth/session
@@ -50,6 +106,289 @@ export async function POST(request) {
     if (!/^[a-zA-Z0-9_-]{1,80}$/.test(storeId)) {
       return NextResponse.json({ success: false, message: 'Invalid store identifier' }, { status: 400 });
     }
+
+    // Query authoritative store from DB
+    const { data: storeRow, error: storeQueryErr } = await supabaseServerAdmin
+      .from('stores')
+      .select('id, slug, status, owner_name, owner_username, pin, settings')
+      .or(`id.eq.${storeId},slug.eq.${storeId}`)
+      .maybeSingle();
+
+    const resolvedStoreId = storeRow?.id || storeId;
+    const isMasterStore = resolvedStoreId === 'store_default_sabayluk';
+
+    let secretRow = null;
+    if (hasServiceRoleKey) {
+      try {
+        const { data } = await supabaseServerAdmin
+          .from('store_secrets')
+          .select('store_id, admin_pin')
+          .eq('store_id', resolvedStoreId)
+          .maybeSingle();
+        if (data) secretRow = data;
+      } catch (_) {}
+    }
+
+    // 🔐 ACTION: Seal newly registered store password (hashes initial password immediately!)
+    if (action === 'seal_new_store_password') {
+      const rawPassword = String(body.password || body.credential || '').trim();
+      if (!rawPassword || rawPassword.length < 6) {
+        return NextResponse.json({ success: false, message: 'លេខសម្ងាត់ថ្មីត្រូវមានយ៉ាងហោចណាស់ ៦ ខ្ទង់!' }, { status: 400 });
+      }
+      if (!storeRow) {
+        return NextResponse.json({ success: false, message: 'រកមិនឃើញហាងក្នុងប្រព័ន្ធទេ' }, { status: 404 });
+      }
+      const existingSecret = (secretRow?.admin_pin || '').trim();
+      const existingPin = (storeRow.pin || '').trim();
+      const existingHash = (storeRow.settings?.owner_password_hash || '').trim();
+      if (existingSecret || existingHash || isHashedSecret(existingPin) || existingPin === '__VAULT__') {
+        return NextResponse.json({ success: false, message: 'Store password already sealed' }, { status: 409 });
+      }
+      if (existingPin && !timingSafeEqualStr(rawPassword, existingPin)) {
+        return NextResponse.json({ success: false, message: 'Unauthorized password seal attempt' }, { status: 403 });
+      }
+
+      const hashedSecret = hashPasswordScrypt(rawPassword);
+      const nowIso = new Date().toISOString();
+      const nextSettings = { ...(storeRow.settings || {}) };
+      delete nextSettings.owner_password;
+      delete nextSettings.pin;
+      nextSettings.owner_password_hash = hashedSecret;
+
+      if (hasServiceRoleKey) {
+        await supabaseServerAdmin.from('store_secrets').upsert({
+          store_id: resolvedStoreId,
+          admin_pin: hashedSecret,
+          updated_at: nowIso
+        }, { onConflict: 'store_id' });
+      }
+
+      await supabaseServerAdmin
+        .from('stores')
+        .update({
+          pin: hasServiceRoleKey ? '__VAULT__' : hashedSecret,
+          settings: nextSettings,
+          updated_at: nowIso
+        })
+        .eq('id', resolvedStoreId);
+
+      const res = NextResponse.json({
+        success: true,
+        sealed: true,
+        protectedInVault: hasServiceRoleKey
+      });
+      return attachSessionCookie(res, {
+        storeId: resolvedStoreId,
+        staffId: isMasterStore ? 'STAFF-1' : `STAFF-${resolvedStoreId}-OWNER`,
+        role: 'ADMIN',
+        isMaster: isMasterStore
+      });
+    }
+
+    // 🔐 ACTION: Change Owner or Staff Password / PIN on Server (Standard Security)
+    if (action === 'change_password') {
+      const session = getVerifiedSessionFromRequest(request);
+      if (!session) {
+        return NextResponse.json({
+          success: false,
+          authRequired: true,
+          message: '🔒 សូម Log out រួច Login ឡើងវិញម្ដងសិន ដើម្បីផ្ទៀងផ្ទាត់សិទ្ធិប្ដូរពាក្យសម្ងាត់!'
+        }, { status: 401 });
+      }
+      if (!session.isMaster && (session.role !== 'ADMIN' || (session.storeId && session.storeId !== resolvedStoreId))) {
+        return NextResponse.json({
+          success: false,
+          message: '⛔ មានតែម្ចាស់ហាង (Admin) ប៉ុណ្ណោះដែលមានសិទ្ធិប្ដូរពាក្យសម្ងាត់ហាងនេះ!'
+        }, { status: 403 });
+      }
+      if (!storeRow) {
+        return NextResponse.json({
+          success: false,
+          message: storeQueryErr?.message || `រកមិនឃើញហាង (${storeId}) ក្នុង Supabase Database ទេ!`
+        }, { status: 404 });
+      }
+
+      const targetType = body.targetType === 'staff' ? 'staff' : 'owner';
+      const targetStaffId = String(body.staffId || '').trim();
+      const oldPassword = String(body.oldPassword || '').trim();
+      const newPassword = String(body.newPassword || '').trim();
+
+      if (!newPassword) {
+        return NextResponse.json({ success: false, message: 'សូមបញ្ចូលលេខសម្ងាត់ថ្មី!' }, { status: 400 });
+      }
+      if (targetType === 'owner' && newPassword.length < 6) {
+        return NextResponse.json({
+          success: false,
+          message: '🔒 ដើម្បីសុវត្ថិភាពស្តង់ដា ពាក្យសម្ងាត់ម្ចាស់ហាងត្រូវមានយ៉ាងហោចណាស់ ៦ ខ្ទង់ (គួរលាយអក្សរ និងលេខ)!'
+        }, { status: 400 });
+      }
+      if (targetType === 'staff' && newPassword.length < 4) {
+        return NextResponse.json({
+          success: false,
+          message: 'លេខសម្ងាត់ PIN បុគ្គលិកត្រូវមានយ៉ាងហោចណាស់ ៤ ខ្ទង់ឡើងទៅ!'
+        }, { status: 400 });
+      }
+      if (targetType === 'owner' && isWeakDefaultPassword(newPassword)) {
+        return NextResponse.json({
+          success: false,
+          message: `⚠️ "${newPassword}" ជាលេខសម្ងាត់ទូទៅងាយទាយ (ខ្សោយពេក)! សូមដាក់ពាក្យសម្ងាត់ផ្ទាល់ខ្លួនឱ្យរឹងមាំជាងនេះ។`
+        }, { status: 400 });
+      }
+
+      const staffList = getStoreStaffArray(storeRow);
+
+      // Verify old password when store owner changes own password (or Master changes Flagship password)
+      if (targetType === 'owner' && (!session.isMaster || isMasterStore)) {
+        if (!oldPassword) {
+          return NextResponse.json({ success: false, message: 'សូមបញ្ចូលលេខសម្ងាត់ចាស់ដើម្បីផ្ទៀងផ្ទាត់សុវត្ថិភាព!' }, { status: 400 });
+        }
+        if (!verifyStoreOwnerCredential(oldPassword, storeRow, secretRow, isMasterStore)) {
+          return NextResponse.json({ success: false, message: '❌ លេខសម្ងាត់ចាស់មិនត្រឹមត្រូវទេ! សូមពិនិត្យម្តងទៀត។' }, { status: 401 });
+        }
+      }
+
+      // Collision checks against other accounts in the same store
+      if (targetType === 'owner') {
+        const collidingStaff = staffList.find(s =>
+          s && s.role !== 'ADMIN' && !String(s.id || '').includes('OWNER') && s.id !== 'STAFF-1' &&
+          (verifyPasswordSecret(newPassword, s.passwordHash) || verifyPasswordSecret(newPassword, s.pin) || verifyPasswordSecret(newPassword, s.password))
+        );
+        if (collidingStaff) {
+          return NextResponse.json({
+            success: false,
+            message: `⚠️ លេខសម្ងាត់នេះជាន់គ្នាជាមួយបុគ្គលិក «${collidingStaff.name}»! សូមជ្រើសរើសលេខសម្ងាត់ផ្សេង។`
+          }, { status: 400 });
+        }
+      } else {
+        if (!targetStaffId) {
+          return NextResponse.json({ success: false, message: 'សូមជ្រើសរើសបុគ្គលិកជាមុនសិន!' }, { status: 400 });
+        }
+        if (verifyStoreOwnerCredential(newPassword, storeRow, secretRow, isMasterStore)) {
+          return NextResponse.json({
+            success: false,
+            message: '⚠️ លេខ PIN នេះជាន់គ្នាជាមួយលេខសម្ងាត់ម្ចាស់ហាង (Admin)! បុគ្គលិកត្រូវមានលេខ PIN ដាច់ដោយឡែកពីម្ចាស់ហាង។'
+          }, { status: 400 });
+        }
+        const otherStaff = staffList.find(s =>
+          s && s.id !== targetStaffId &&
+          (verifyPasswordSecret(newPassword, s.passwordHash) || verifyPasswordSecret(newPassword, s.pin) || verifyPasswordSecret(newPassword, s.password))
+        );
+        if (otherStaff) {
+          return NextResponse.json({
+            success: false,
+            message: `⚠️ លេខ PIN នេះត្រូវបានប្រើដោយបុគ្គលិក «${otherStaff.name}» រួចហើយ! សូមជ្រើសរើសលេខផ្សេង។`
+          }, { status: 400 });
+        }
+      }
+
+      const hashedSecret = hashPasswordScrypt(newPassword);
+      const nowIso = new Date().toISOString();
+      const nextSettings = { ...(storeRow.settings || {}) };
+      delete nextSettings.staffList;
+
+      if (targetType === 'owner') {
+        delete nextSettings.owner_password;
+        delete nextSettings.pin;
+        nextSettings.owner_password_hash = hashedSecret;
+
+        if (Array.isArray(staffList) && staffList.length > 0) {
+          nextSettings.staff_list = staffList.map(stf => {
+            if (stf && (stf.role === 'ADMIN' || stf.id === 'STAFF-1' || stf.id === `STAFF-${resolvedStoreId}-OWNER`)) {
+              return {
+                ...stf,
+                pin: '__VAULT__',
+                password: '',
+                passwordHash: hashedSecret,
+                pinLength: newPassword.length
+              };
+            }
+            return stf;
+          });
+        }
+
+        if (hasServiceRoleKey) {
+          const { error: vaultErr } = await supabaseServerAdmin
+            .from('store_secrets')
+            .upsert({
+              store_id: resolvedStoreId,
+              admin_pin: hashedSecret,
+              updated_at: nowIso
+            }, { onConflict: 'store_id' });
+          if (vaultErr) {
+            return NextResponse.json({
+              success: false,
+              message: `បរាជ័យក្នុងការរក្សាទុកក្នុង Server Vault: ${vaultErr.message}`
+            }, { status: 500 });
+          }
+        }
+
+        const { error: storeUpErr } = await supabaseServerAdmin
+          .from('stores')
+          .update({
+            pin: hasServiceRoleKey ? '__VAULT__' : hashedSecret,
+            settings: nextSettings,
+            updated_at: nowIso
+          })
+          .eq('id', resolvedStoreId);
+
+        if (storeUpErr) {
+          return NextResponse.json({
+            success: false,
+            message: `បរាជ័យក្នុងការកែប្រែពាក្យសម្ងាត់ក្នុង Database: ${storeUpErr.message}`
+          }, { status: 500 });
+        }
+
+        return NextResponse.json({
+          success: true,
+          targetType: 'owner',
+          protectedInVault: hasServiceRoleKey,
+          pinLength: newPassword.length,
+          message: `🎉 បានប្តូរពាក្យសម្ងាត់ម្ចាស់ហាង និងអ៊ិនគ្រីបសុវត្ថិភាពស្តង់ដារួចរាល់!`
+        });
+      } else {
+        const targetObj = staffList.find(s => s && s.id === targetStaffId);
+        if (!targetObj) {
+          return NextResponse.json({ success: false, message: 'រកមិនឃើញគណនីបុគ្គលិកនេះក្នុង Database ទេ!' }, { status: 404 });
+        }
+        nextSettings.staff_list = staffList.map(stf => {
+          if (stf && stf.id === targetStaffId) {
+            return {
+              ...stf,
+              pin: '__HASHED__',
+              password: '',
+              passwordHash: hashedSecret,
+              pinLength: newPassword.length
+            };
+          }
+          return stf;
+        });
+
+        const { error: staffUpErr } = await supabaseServerAdmin
+          .from('stores')
+          .update({
+            settings: nextSettings,
+            updated_at: nowIso
+          })
+          .eq('id', resolvedStoreId);
+
+        if (staffUpErr) {
+          return NextResponse.json({
+            success: false,
+            message: `បរាជ័យក្នុងការប្ដូរ PIN បុគ្គលិក: ${staffUpErr.message}`
+          }, { status: 500 });
+        }
+
+        return NextResponse.json({
+          success: true,
+          targetType: 'staff',
+          staffId: targetStaffId,
+          pinLength: newPassword.length,
+          message: `🎉 បានប្តូរលេខ PIN សម្រាប់ «${targetObj.name || 'បុគ្គលិក'}» និងអ៊ិនគ្រីបសុវត្ថិភាពរួចរាល់!`
+        });
+      }
+    }
+
+    // 🔐 ACTION: Verify & Sign In (or quick staff PIN verification)
     const identifier = (body.identifier || '').trim().toLowerCase();
     const credential = String(body.credential || '').trim();
     const accountType = body.accountType || 'owner';
@@ -72,62 +411,36 @@ export async function POST(request) {
       return NextResponse.json({ success: false, message: 'សូមបញ្ចូលពាក្យសម្ងាត់ ឬលេខ PIN!' }, { status: 400 });
     }
 
-    // Query authoritative store from DB
-    const { data: storeRow } = await supabaseServerAdmin
-      .from('stores')
-      .select('id, slug, status, owner_name, owner_username, pin, settings')
-      .or(`id.eq.${storeId},slug.eq.${storeId}`)
-      .maybeSingle();
-
-    const resolvedStoreId = storeRow?.id || storeId;
-    const isMasterStore = resolvedStoreId === 'store_default_sabayluk';
-    const envMasterPass = (process.env.ADMIN_MASTER_PASSWORD || '').trim();
-
     let verified = false;
     let isMaster = false;
     let resolvedRole = 'ADMIN';
     let resolvedStaffId = staffId || (isMasterStore ? 'STAFF-1' : `STAFF-${resolvedStoreId}-OWNER`);
 
-    // 1. Check Master Owner login (Strict password required!)
+    // 1. Check Master Owner login
     if (isMasterStore && (identifier === 'sengsoveasna93@gmail.com' || identifier === 'admin' || staffId === 'STAFF-1')) {
-      const dbMasterPin = (storeRow?.pin || storeRow?.settings?.pin || '1234').toString().trim();
-      const dbMasterPass = (storeRow?.settings?.owner_password || dbMasterPin).toString().trim();
-      if (
-        (envMasterPass && timingSafeEqualStr(credential, envMasterPass)) ||
-        timingSafeEqualStr(credential, dbMasterPin) ||
-        timingSafeEqualStr(credential, dbMasterPass)
-      ) {
+      if (verifyStoreOwnerCredential(credential, storeRow, secretRow, true)) {
         verified = true;
         isMaster = true;
         resolvedRole = 'ADMIN';
         resolvedStaffId = 'STAFF-1';
       }
     } else if (accountType === 'owner') {
-      if (storeRow) {
-        const ownerPin = (storeRow.pin || storeRow.settings?.pin || '').toString().trim();
-        const ownerPass = (storeRow.settings?.owner_password || ownerPin).toString().trim();
-        if (
-          (ownerPin && timingSafeEqualStr(credential, ownerPin)) ||
-          (ownerPass && timingSafeEqualStr(credential, ownerPass))
-        ) {
-          verified = true;
-          isMaster = isMasterStore;
-          resolvedRole = 'ADMIN';
-        }
+      if (storeRow && verifyStoreOwnerCredential(credential, storeRow, secretRow, isMasterStore)) {
+        verified = true;
+        isMaster = isMasterStore;
+        resolvedRole = 'ADMIN';
       }
     } else if (accountType === 'staff') {
-      // Staff login: check store staff list synced in storeRow.settings.staffList or verified staff credential
-      const staffList = Array.isArray(storeRow?.settings?.staffList) ? storeRow.settings.staffList : [];
+      const staffList = getStoreStaffArray(storeRow);
       const matchedStaff = staffList.find(s =>
         (staffId && s.id === staffId) ||
         (identifier && ((s.email || '').toLowerCase() === identifier || (s.username || '').toLowerCase() === identifier))
       );
       if (matchedStaff) {
-        const sPin = (matchedStaff.pin || '').toString().trim();
-        const sPass = (matchedStaff.password || sPin).toString().trim();
         if (
-          (sPin && timingSafeEqualStr(staffPin, sPin)) ||
-          (sPass && timingSafeEqualStr(staffPin, sPass))
+          verifyPasswordSecret(staffPin, matchedStaff.passwordHash) ||
+          verifyPasswordSecret(staffPin, matchedStaff.pin) ||
+          verifyPasswordSecret(staffPin, matchedStaff.password)
         ) {
           verified = true;
           resolvedRole = matchedStaff.role || 'STAFF';

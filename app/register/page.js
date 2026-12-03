@@ -180,11 +180,16 @@ function RegisterStoreForm() {
       setErrorMsg('ប្រអប់ Telegram សូមបញ្ចូល Telegram Username (ឧ. @my_store) ឬលេខទូរស័ព្ទ Telegram មិនមែនជា Gmail ឡើយ!');
       return;
     }
-    if (!pin.trim() || pin.length < 4) {
-      setErrorMsg('លេខសម្ងាត់ត្រូវមានយ៉ាងតិច ៤ ខ្ទង់ឡើងទៅ!');
+    const cleanPin = pin.trim();
+    if (!cleanPin || cleanPin.length < 6) {
+      setErrorMsg('🔒 ដើម្បីសុវត្ថិភាពស្តង់ដា ពាក្យសម្ងាត់ហាងត្រូវមានយ៉ាងតិច ៦ ខ្ទង់ឡើងទៅ (គួរលាយអក្សរ និងលេខ)!');
       return;
     }
-    if (confirmPin && pin.trim() !== confirmPin.trim()) {
+    if (['1234', '12345', '123456', '0000', '000000', '1111', 'password', 'admin', 'qwerty'].includes(cleanPin.toLowerCase())) {
+      setErrorMsg('⚠️ សូមកុំប្រើពាក្យសម្ងាត់ទូទៅងាយទាយ (ដូចជា 1234 ឬ 123456)! សូមកំណត់ពាក្យសម្ងាត់ផ្ទាល់ខ្លួនរបស់ហាង។');
+      return;
+    }
+    if (confirmPin && cleanPin !== confirmPin.trim()) {
       setErrorMsg('ការបញ្ជាក់លេខសម្ងាត់មិនត្រូវគ្នាទេ! សូមវាយលេខសម្ងាត់ឱ្យដូចគ្នា។');
       return;
     }
@@ -352,8 +357,9 @@ function RegisterStoreForm() {
           name: newStore.owner_name || newStore.name,
           email: newStore.owner_email,
           username: newStore.owner_username,
-          pin: newStore.pin,
-          password: newStore.pin,
+          pin: '__VAULT__',
+          password: '',
+          pinLength: pendingStoreData?.pin?.length || 6,
           role: 'ADMIN',
           roleLabel: 'ម្ចាស់ហាង (Store Admin)',
           phone: newStore.phone,
@@ -839,16 +845,16 @@ function RegisterStoreForm() {
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
                     <span>លេខសម្ងាត់ / Password <span className="text-rose-500">*</span></span>
-                    <span className="text-[10px] text-slate-400 font-normal">យ៉ាងហោច ៤ ខ្ទង់</span>
+                    <span className="text-[10px] text-slate-400 font-normal">យ៉ាងហោច ៦ ខ្ទង់</span>
                   </label>
                   <div className="relative">
                     <input
                       type={showPassword ? 'text' : 'password'}
                       required
-                      minLength={4}
+                      minLength={6}
                       value={pin}
                       onChange={(e) => setPin(e.target.value)}
-                      placeholder="បញ្ចូលលេខសម្ងាត់ (ឧ. 1234 ឬ Password)..."
+                      placeholder="បញ្ចូលពាក្យសម្ងាត់សុវត្ថិភាព (ឧ. Shop@2026)..."
                       className="w-full bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 focus:border-blue-500 rounded-2xl pl-4 pr-11 py-3 text-sm font-bold text-slate-800 outline-none transition"
                     />
                     <button
