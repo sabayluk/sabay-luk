@@ -19298,8 +19298,8 @@ export default function UnifiedAdminDashboard() {
           </div>
         </div>
 
-        {/* ⭐️ SUMMARY STATS CARDS FOR SELECTED DATE ⭐️ */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-4">
+        {/* ⭐️ SUMMARY STATS CARDS FOR SELECTED DATE (5 Cards Full-Width) ⭐️ */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4">
           {/* 1. Total Revenue */}
           <div className="bg-gradient-to-br from-slate-900 to-indigo-950 text-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-indigo-500/30 shadow-md">
             <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider truncate">
@@ -19315,7 +19315,53 @@ export default function UnifiedAdminDashboard() {
             </p>
           </div>
 
-          {/* 2. Unpaid Credit Debt KPI Card */}
+          {/* 2. Merged Card: Total Items Qty + Toggle Itemized Breakdown */}
+          <div
+            onClick={() => setShowOrderItemsBreakdown(prev => !prev)}
+            className={`p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border-2 transition cursor-pointer group shadow-xs flex flex-col justify-between ${
+              showOrderItemsBreakdown
+                ? 'bg-gradient-to-br from-amber-500 to-orange-600 text-white border-orange-600 shadow-md ring-2 ring-amber-300'
+                : 'bg-gradient-to-br from-amber-50 to-orange-50/70 hover:from-amber-100 hover:to-orange-100 border-amber-200 hover:border-amber-300'
+            }`}
+          >
+            <div>
+              <div className="flex items-center justify-between">
+                <span className={`text-[10px] uppercase font-black tracking-wider truncate ${
+                  showOrderItemsBreakdown ? 'text-amber-100' : 'text-amber-900'
+                }`}>
+                  ទំនិញលក់បាន
+                </span>
+                <span className="text-base sm:text-lg group-hover:scale-110 transition-transform">📦</span>
+              </div>
+              <div className="flex items-baseline gap-1.5 mt-1 sm:mt-2">
+                <span className={`text-xl sm:text-3xl font-black font-mono ${
+                  showOrderItemsBreakdown ? 'text-white' : 'text-blue-600'
+                }`}>
+                  {totalFilteredItemsQty}
+                </span>
+                <span className={`text-[11px] sm:text-xs font-bold ${
+                  showOrderItemsBreakdown ? 'text-amber-100' : 'text-gray-600'
+                }`}>
+                  ចំនួន
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-1 pt-1 mt-0.5">
+              <span className={`text-[10px] sm:text-[11px] font-bold truncate ${
+                showOrderItemsBreakdown ? 'text-amber-50' : 'text-gray-600'
+              }`}>
+                ពី <b>{orderItemsSummary.length}</b> មុខ
+              </span>
+              <span className={`text-[10px] font-black shrink-0 ${
+                showOrderItemsBreakdown ? 'text-white' : 'text-amber-700 group-hover:text-amber-900'
+              }`}>
+                {showOrderItemsBreakdown ? '▲ លាក់' : '▼ បង្ហាញលម្អិត'}
+              </span>
+            </div>
+          </div>
+
+          {/* 3. Unpaid Credit Debt KPI Card */}
           <div 
             onClick={() => setOrderFilterStatus(orderFilterStatus === 'Credit' ? 'all' : 'Credit')}
             className={`p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border-2 transition cursor-pointer group shadow-xs ${
@@ -19360,7 +19406,7 @@ export default function UnifiedAdminDashboard() {
             </div>
           </div>
 
-          {/* 3. 🔄 Refund & Return KPI Card */}
+          {/* 4. 🔄 Refund & Return KPI Card */}
           <div 
             onClick={() => {
               if (orderFilterStatus === 'Refunded') {
@@ -19414,7 +19460,7 @@ export default function UnifiedAdminDashboard() {
             </div>
           </div>
 
-          {/* 4. Total Orders */}
+          {/* 5. Total Orders */}
           <div className="bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs">
             <span className="text-[10px] uppercase font-bold text-gray-400 block tracking-wider truncate">
               វិក្កយបត្រ (Orders)
@@ -19435,44 +19481,6 @@ export default function UnifiedAdminDashboard() {
                   <span className="text-rose-600">⚠️ {totalPeriodCreditOrdersCount} ជំពាក់</span>
                 </>
               )}
-            </div>
-          </div>
-
-          {/* 5. Total Items Qty */}
-          <div className="bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xs">
-            <span className="text-[10px] uppercase font-bold text-gray-400 block tracking-wider truncate">
-              ទំនិញលក់បាន
-            </span>
-            <div className="flex items-baseline gap-1.5 mt-1 sm:mt-2">
-              <span className="text-xl sm:text-3xl font-black text-blue-600 font-mono">
-                {totalFilteredItemsQty}
-              </span>
-              <span className="text-[11px] sm:text-xs text-gray-500 font-bold">ចំនួន</span>
-            </div>
-            <p className="text-[10px] sm:text-[11px] text-gray-500 mt-1 sm:mt-2 truncate">
-              ពី <b>{orderItemsSummary.length}</b> មុខទំនិញ
-            </p>
-          </div>
-
-          {/* 6. Action Card: Toggle Breakdown */}
-          <div 
-            onClick={() => setShowOrderItemsBreakdown(prev => !prev)}
-            className="bg-gradient-to-br from-amber-50 to-orange-50/70 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-amber-200 shadow-xs flex flex-col justify-between cursor-pointer hover:border-amber-300 transition group"
-          >
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] uppercase font-black text-amber-900 tracking-wider truncate">
-                  មុខទំនិញលម្អិត
-                </span>
-                <span className="text-base sm:text-lg group-hover:scale-110 transition-transform">📦</span>
-              </div>
-              <h4 className="text-xs sm:text-sm font-black text-gray-900 mt-1 sm:mt-2 truncate">
-                {orderItemsSummary.length} មុខទំនិញ
-              </h4>
-            </div>
-
-            <div className="pt-1.5 text-[10px] sm:text-xs font-black text-amber-700 flex items-center gap-1">
-              <span>{showOrderItemsBreakdown ? '▲ លាក់' : '▼ បង្ហាញលម្អិត'}</span>
             </div>
           </div>
         </div>
