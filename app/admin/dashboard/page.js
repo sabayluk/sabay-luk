@@ -3979,7 +3979,7 @@ export default function UnifiedAdminDashboard() {
   const [orderDatePeriod, setOrderDatePeriod] = useState('all'); // 'all' | 'today' | 'yesterday' | '7days' | 'month' | 'custom'
   const [orderCustomStartDate, setOrderCustomStartDate] = useState('');
   const [orderCustomEndDate, setOrderCustomEndDate] = useState('');
-  const [showOrderItemsBreakdown, setShowOrderItemsBreakdown] = useState(true);
+  const [showOrderItemsBreakdown, setShowOrderItemsBreakdown] = useState(false);
   const [showRefundBreakdown, setShowRefundBreakdown] = useState(false);
 
   // ⭐️ STATES សម្រាប់ប្រព័ន្ធ REFUND & RETURN ទំនិញស្វ័យប្រវត្តិ (WORLD-STANDARD RETURN & REFUND SYSTEM) ⭐️
