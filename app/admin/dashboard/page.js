@@ -29,6 +29,7 @@ import OrdersSalesChart from '../../components/OrdersSalesChart';
 import BarcodeCameraModal from '../../components/BarcodeCameraModal';
 import BarcodeScannerSettingsModal from '../../components/BarcodeScannerSettingsModal';
 import AppInstallModal from '../../components/AppInstallModal';
+import PlanTierIcon, { getPlanTierTheme } from '../../components/PlanTierIcon';
 import { cacheProductsOffline, getCachedProductsOffline, queueOfflineOrder, syncOfflineOrdersToCloud, getOfflineOrdersQueue } from '../../../lib/offlinePos';
 import { getInvoiceUrl, openInvoiceInBrowser } from '../../../lib/openInvoice';
 import { 
@@ -43589,47 +43590,131 @@ export default function UnifiedAdminDashboard() {
             });
           })()}
 
-          {/* ACTIVE STAFF PROFILE CARD AT BOTTOM */}
-          <div className="pt-2 pb-1 border-t border-slate-800/80 mt-2">
-            <div className="bg-slate-950/90 p-3 rounded-2xl border border-slate-800 flex items-center justify-between gap-2 shadow-xs">
-              <div className="flex items-center gap-2.5 overflow-hidden">
-                <span className={`w-9 h-9 rounded-xl bg-gradient-to-br ${currentStaff?.color || 'from-amber-500 to-orange-600'} text-white flex items-center justify-center text-base shrink-0 shadow-xs`}>
-                  {currentStaff?.avatar || '👑'}
-                </span>
-                <div className="min-w-0">
-                  <span className="font-black text-xs text-white block truncate leading-tight">
-                    {currentStaff?.name || 'Admin'}
-                  </span>
-                  <span className="text-[10px] text-slate-400 font-bold block truncate">
-                    {currentStaff?.roleLabel || 'Super Admin'}
-                  </span>
+          {/* ACTIVE STAFF & SERVICE PLAN TIER CARD AT BOTTOM */}
+          {(() => {
+            const currentPlanKey = (activeStore?.plan || activeStore?.settings?.plan || 'FREE').toUpperCase();
+            const tierTheme = getPlanTierTheme(currentPlanKey);
+            const planObj = STORE_PLANS[currentPlanKey] || STORE_PLANS.FREE;
+            const billingCycle = (activeStore?.billing_cycle || activeStore?.settings?.billing_cycle || 'monthly').toLowerCase();
+            const priceLabel = currentPlanKey === 'FREE'
+              ? '$0/Free'
+              : billingCycle === 'yearly' && planObj.priceYearly
+                ? `$${planObj.priceYearly}/ឆ្នាំ`
+                : `$${planObj.priceMonthly ?? planObj.price}/ខែ`;
+            const maxProductsDisplay = activeStore?.max_products || planObj.maxProducts || 15;
+            const expiryInfo = getStorePlanExpiryInfo(activeStore);
+            const pendingPay = activeStore?.settings?.pending_payment;
+            const hasPendingUpgrade = Boolean(pendingPay && pendingPay.status !== 'APPROVED' && pendingPay.status !== 'REJECTED');
+            const canOpenUpgrade = hasStaffPermission('staff');
+
+            const statusSubline = hasPendingUpgrade
+              ? '⏳ រង់ចាំ Approve'
+              : currentPlanKey === 'FREE'
+                ? `អតិបរមា ${maxProductsDisplay} មុខ • Free`
+                : expiryInfo?.isExpired
+                  ? '🔴 ផុតកំណត់សុពលភាព'
+                  : expiryInfo?.isLifetime
+                    ? `♾️ VIP គ្មានដែនកំណត់ • ${maxProductsDisplay} មុខ`
+                    : typeof expiryInfo?.daysLeft === 'number'
+                      ? `${expiryInfo.isExpiringSoon ? '⚠️ ' : '✓ '}សល់ ${expiryInfo.daysLeft} ថ្ងៃ • ${maxProductsDisplay} មុខ`
+                      : `អតិបរមា ${maxProductsDisplay} មុខ • ${tierTheme.rankName}`;
+
+            return (
+              <div className="pt-2 pb-1 border-t border-slate-800/80 mt-2">
+                <div className={`relative overflow-hidden bg-gradient-to-br ${tierTheme.cardGlow} p-2.5 rounded-2xl border ${tierTheme.cardBorder} shadow-lg transition-colors`}>
+                  {/* Ambient prestige glow */}
+                  <span className={`pointer-events-none absolute -top-7 -right-7 w-20 h-20 rounded-full ${tierTheme.ambientColor} opacity-15 blur-2xl`} />
+
+                  {/* Row 1: Active Staff Profile + Lock/Logout */}
+                  <div className="relative flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className={`w-8 h-8 rounded-xl bg-gradient-to-br ${currentStaff?.color || 'from-amber-500 to-orange-600'} text-white flex items-center justify-center text-sm shrink-0 shadow-xs ring-1 ring-white/15`}>
+                        {currentStaff?.avatar || '👑'}
+                      </span>
+                      <div className="min-w-0">
+                        <span className="font-black text-xs text-white block truncate leading-tight">
+                          {currentStaff?.name || 'Admin'}
+                        </span>
+                        <span className="text-[10px] text-slate-400 font-semibold block truncate">
+                          {currentStaff?.roleLabel || 'Super Admin'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedStaffToLogin(null);
+                          setEnteredPin('');
+                          setPinError('');
+                          setSwitchStaffModalOpen(true);
+                        }}
+                        className="bg-slate-800/90 hover:bg-blue-600 text-slate-300 hover:text-white w-7 h-7 rounded-xl text-[10px] font-black transition border border-slate-700/80 flex items-center justify-center cursor-pointer"
+                        title="ប្តូរបុគ្គលិក (Switch Staff)"
+                      >
+                        🔒
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="bg-rose-500/20 hover:bg-rose-600 text-rose-300 hover:text-white w-7 h-7 rounded-xl text-[10px] font-black transition border border-rose-500/30 flex items-center justify-center cursor-pointer"
+                        title="ចាកចេញពីប្រព័ន្ធ (Logout & Lock)"
+                      >
+                        🚪
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Row 2: Tiered Service Plan Showcase */}
+                  <button
+                    type="button"
+                    disabled={!canOpenUpgrade}
+                    onClick={() => {
+                      if (!canOpenUpgrade) return;
+                      setActiveTab('upgrade_plan');
+                      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                        setIsSidebarOpen(false);
+                      }
+                    }}
+                    title={canOpenUpgrade ? 'ចុចដើម្បីពិនិត្យ ឬដំឡើងកញ្ចប់សេវាកម្ម (Upgrade Plan)' : `កញ្ចប់សេវាកម្មបច្ចុប្បន្ន: ${tierTheme.khTitle}`}
+                    className={`relative mt-2.5 w-full flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-950/75 border border-white/10 text-left transition-all ${
+                      canOpenUpgrade ? 'hover:bg-slate-900/95 hover:border-white/20 cursor-pointer active:scale-[0.98] group/plan' : 'cursor-default'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <div className="transition-transform duration-200 group-hover/plan:scale-105 shrink-0">
+                        <PlanTierIcon planKey={currentPlanKey} size="sm" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className={`text-[10.5px] font-black truncate ${tierTheme.accentText}`}>
+                            {tierTheme.khTitle}
+                          </span>
+                          <span className={`text-[8.5px] font-black px-1.5 py-0.2 rounded-full border shrink-0 ${tierTheme.pillBg}`}>
+                            {priceLabel}
+                          </span>
+                        </div>
+                        <p className={`text-[9px] font-semibold truncate mt-0.5 ${
+                          hasPendingUpgrade
+                            ? 'text-amber-300 animate-pulse'
+                            : expiryInfo?.isExpired
+                              ? 'text-rose-400'
+                              : 'text-slate-400'
+                        }`}>
+                          {statusSubline}
+                        </p>
+                      </div>
+                    </div>
+                    {canOpenUpgrade && (
+                      <span className={`text-[9px] font-black px-2 py-1 rounded-lg border shrink-0 transition ${tierTheme.ctaBg}`}>
+                        {tierTheme.ctaText}
+                      </span>
+                    )}
+                  </button>
                 </div>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedStaffToLogin(null);
-                    setEnteredPin('');
-                    setPinError('');
-                    setSwitchStaffModalOpen(true);
-                  }}
-                  className="bg-slate-800 hover:bg-blue-600 text-slate-300 hover:text-white px-2 py-1.5 rounded-xl text-[10px] font-black transition border border-slate-700/80 cursor-pointer"
-                  title="ប្តូរបុគ្គលិក (Switch Staff)"
-                >
-                  🔒
-                </button>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="bg-rose-500/20 hover:bg-rose-600 text-rose-300 hover:text-white px-2 py-1.5 rounded-xl text-[10px] font-black transition border border-rose-500/30 cursor-pointer"
-                  title="ចាកចេញពីប្រព័ន្ធ (Logout & Lock)"
-                >
-                  🚪
-                </button>
-              </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* QUICK STOREFRONT LINK & OFFLINE APP DOWNLOAD */}
           <div className="pt-1 pb-1 space-y-2">
