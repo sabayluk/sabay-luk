@@ -8435,6 +8435,15 @@ export default function UnifiedAdminDashboard() {
   const [planPasswordInput, setPlanPasswordInput] = useState('');
   const [planPasswordError, setPlanPasswordError] = useState('');
   const [showPlanPassword, setShowPlanPassword] = useState(false);
+  const [isChangingStorePlan, setIsChangingStorePlan] = useState(false);
+
+  // 🔒 Password Confirmation State for Suspending / Reactivating Store in Platform Stores Manager
+  const [pendingStatusToggleStore, setPendingStatusToggleStore] = useState(null); // { store, nextStatus, defaultReason }
+  const [statusPasswordInput, setStatusPasswordInput] = useState('');
+  const [statusPasswordError, setStatusPasswordError] = useState('');
+  const [showStatusPassword, setShowStatusPassword] = useState(false);
+  const [statusToggleReason, setStatusToggleReason] = useState('');
+  const [isTogglingStoreStatus, setIsTogglingStoreStatus] = useState(false);
 
   // 🗑️ Password Confirmation State for Deleting Store in Platform Stores Manager
   const [pendingDeleteStore, setPendingDeleteStore] = useState(null);
@@ -23047,46 +23056,139 @@ export default function UnifiedAdminDashboard() {
     const totalApprovedCashRevenue = approvedPaymentsList.reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
     const approvedPaymentsCount = approvedPaymentsList.length;
 
-    // Toggle store active/suspended
+    // 🔐 Unified Admin Password Verification Helper (Server Vault scrypt + local fallback)
+    const verifyMasterAdminPassword = async (passwordInput) => {
+      const inputTrimmed = String(passwordInput || '').trim();
+      if (!inputTrimmed) {
+        return { ok: false, error: 'សូមបញ្ចូលលេខសម្ងាត់ Admin / Super Owner!' };
+      }
+
+      // 1. Authoritative server-side verification via /api/auth/session (supports hashed scrypt passwords in Vault & DB)
+      try {
+        const authRes = await fetch('/api/auth/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'verify_admin_password',
+            storeId: 'store_default_sabayluk',
+            credential: inputTrimmed
+          })
+        });
+        const authData = await authRes.json().catch(() => ({}));
+        if (authRes.ok && authData?.success) {
+          return { ok: true };
+        }
+        if (authRes.status === 401 || authRes.status === 429) {
+          return { ok: false, error: authData?.message || '❌ លេខសម្ងាត់ Admin មិនត្រឹមត្រូវទេ!' };
+        }
+      } catch (_) {}
+
+      // 2. Fallback check against non-placeholder local admin credentials (for offline mode)
+      const adminFromStaffList = (staffList || []).find(s => s.role === 'ADMIN' || s.id === 'STAFF-1');
+      let localActiveStaff = null;
+      if (typeof window !== 'undefined') {
+        try {
+          const raw = localStorage.getItem('sabay_active_staff');
+          if (raw) localActiveStaff = JSON.parse(raw);
+        } catch (_) {}
+      }
+      const isPlainSecret = (v) => {
+        const s = String(v ?? '').trim();
+        return s && !s.startsWith('__') && !s.startsWith('scrypt$') && !s.startsWith('sha256$');
+      };
+      const validPasswords = [
+        currentStaff?.password,
+        currentStaff?.pin,
+        localActiveStaff?.password,
+        localActiveStaff?.pin,
+        adminFromStaffList?.password,
+        adminFromStaffList?.pin
+      ].filter(isPlainSecret).map(p => String(p).trim());
+
+      if (validPasswords.includes(inputTrimmed)) {
+        return { ok: true };
+      }
+
+      return { ok: false, error: '❌ លេខសម្ងាត់ Admin មិនត្រឹមត្រូវទេ! (ត្រូវតែដូចនឹង Password Login)' };
+    };
+
+    // Toggle store active/suspended -> Require Admin Password Confirmation
     const handleToggleStoreStatus = (targetStore) => {
-    if (guardDemoAction("កែប្រែស្ថានភាពហាង")) return;
+      if (guardDemoAction("កែប្រែស្ថានភាពហាង")) return;
       if (targetStore.id === 'store_default_sabayluk') {
         alert('មិនអាចផ្អាកហាងមេ Sabay Luk Flagship Store បានទេ!');
         return;
       }
-      const newStatus = targetStore.status === 'SUSPENDED' ? 'ACTIVE' : 'SUSPENDED';
-      const updated = registeredStores.map(s => s.id === targetStore.id ? { ...s, status: newStatus } : s);
-      setRegisteredStores(updated);
-      saveLocalStores(updated);
-      if (activeStore?.id === targetStore.id) {
-        const nextActive = { ...activeStore, status: newStatus };
-        setActiveStore(nextActive);
-        setActiveStoreState(nextActive);
-      }
-      setToastNotification(`${newStatus === 'ACTIVE' ? '🟢 បានបើកដំណើរការហាង' : '🔴 បានផ្អាកដំណើរការហាង'} "${targetStore.name}" រួចរាល់!`);
-      setTimeout(() => setToastNotification(null), 3000);
+      const nextStatus = targetStore.status === 'SUSPENDED' ? 'ACTIVE' : 'SUSPENDED';
+      setPendingStatusToggleStore({
+        store: targetStore,
+        nextStatus,
+        defaultReason: nextStatus === 'SUSPENDED' ? 'ផ្អាកដំណើរការបណ្ដោះអាសន្នដោយ Master Admin' : ''
+      });
+      setStatusToggleReason('');
+      setStatusPasswordInput('');
+      setStatusPasswordError('');
+      setShowStatusPassword(false);
     };
 
-    // 🔒 ផ្អាកហាងអសកម្មលើសពី ៣០ ថ្ងៃ (Suspend Inactive Store)
-    const handleSuspendInactiveStore = async (targetStore) => {
+    // Confirm Admin Password and Execute Store Suspend / Reactivate (Local + Supabase Cloud DB)
+    const handleConfirmToggleStatusWithPassword = async (e) => {
+      if (e) e.preventDefault();
+      if (!pendingStatusToggleStore || isTogglingStoreStatus) return;
+
+      setIsTogglingStoreStatus(true);
+      try {
+        const verifyRes = await verifyMasterAdminPassword(statusPasswordInput);
+        if (!verifyRes.ok) {
+          setStatusPasswordError(verifyRes.error);
+          return;
+        }
+
+        const { store: targetStore, nextStatus, defaultReason } = pendingStatusToggleStore;
+        const reason = (statusToggleReason || defaultReason || 'ផ្អាកដំណើរការបណ្ដោះអាសន្នដោយ Master Admin').trim();
+        const updatedStoreResult = nextStatus === 'SUSPENDED'
+          ? await suspendStore(targetStore.id, reason)
+          : await reactivateStore(targetStore.id);
+
+        const freshStores = updatedStoreResult
+          ? getLocalStores()
+          : registeredStores.map(s => (s.id === targetStore.id ? { ...s, status: nextStatus } : s));
+        setRegisteredStores(freshStores);
+        saveLocalStores(freshStores);
+
+        if (activeStore?.id === targetStore.id) {
+          const nextActive = updatedStoreResult || { ...activeStore, status: nextStatus };
+          setActiveStore(nextActive);
+          setActiveStoreState(nextActive);
+        }
+
+        setPendingStatusToggleStore(null);
+        setStatusPasswordInput('');
+        setStatusPasswordError('');
+        setStatusToggleReason('');
+        setToastNotification(`${nextStatus === 'ACTIVE' ? '🟢 បានបើកដំណើរការហាង' : '🔴 បានផ្អាកដំណើរការហាង'} "${targetStore.name}" រួចរាល់!`);
+        setTimeout(() => setToastNotification(null), 3500);
+      } catch (err) {
+        setStatusPasswordError('❌ មិនអាចកែប្រែស្ថានភាពហាងបានទេ: ' + (err?.message || 'សូមព្យាយាមម្តងទៀត'));
+      } finally {
+        setIsTogglingStoreStatus(false);
+      }
+    };
+
+    // 🔒 ផ្អាកហាងអសកម្មលើសពី ៣០ ថ្ងៃ (Suspend Inactive Store -> Require Admin Password Confirmation)
+    const handleSuspendInactiveStore = (targetStore) => {
       if (guardDemoAction("ផ្អាកហាង")) return;
       if (targetStore.id === 'store_default_sabayluk') return;
       const days = getStoreInactivityDays(targetStore);
-      const ok = await showConfirmModal({
-        title: 'ផ្អាកដំណើរការហាង (Suspend Store)',
-        message: `⚠️ ហាង "${targetStore.name}" មិនមានសកម្មភាពចំនួន ${days} ថ្ងៃហើយ!\n\nតើបងពិតជាចង់ផ្អាកដំណើរការហាងនេះជាបណ្តោះអាសន្នមែនទេ?`,
-        confirmText: 'យល់ព្រមផ្អាក',
-        cancelText: 'បោះបង់',
-        type: 'warning',
-        icon: '🔒'
+      setPendingStatusToggleStore({
+        store: targetStore,
+        nextStatus: 'SUSPENDED',
+        defaultReason: `អសកម្មចំនួន ${days} ថ្ងៃ`
       });
-      if (!ok) return;
-      const res = await suspendStore(targetStore.id, `អសកម្មចំនួន ${days} ថ្ងៃ`);
-      if (res) {
-        setRegisteredStores(getLocalStores());
-        setToastNotification(`🔒 បានផ្អាកដំណើរការហាង "${targetStore.name}" ដោយសារអសកម្ម!`);
-        setTimeout(() => setToastNotification(null), 3000);
-      }
+      setStatusToggleReason(`អសកម្មចំនួន ${days} ថ្ងៃ`);
+      setStatusPasswordInput('');
+      setStatusPasswordError('');
+      setShowStatusPassword(false);
     };
 
     // 🔒 ផ្អាកហាងអសកម្មទាំងអស់តែម្តង (Bulk Suspend All Inactive Stores)
@@ -23170,52 +23272,27 @@ export default function UnifiedAdminDashboard() {
 
     // 🔐 Request change plan -> Require Admin Login Password confirmation
     const handleRequestChangeStorePlan = (targetStore, newPlanKey) => {
-    if (guardDemoAction("ប្តូរកញ្ចប់គម្រោង")) return;
-      if (targetStore.plan === newPlanKey) return;
+      if (guardDemoAction("ប្តូរកញ្ចប់គម្រោង")) return;
+      if ((targetStore.plan || 'FREE') === newPlanKey) return;
       setPendingPlanChange({ store: targetStore, newPlanKey });
       setPlanPasswordInput('');
       setPlanPasswordError('');
+      setShowPlanPassword(false);
     };
 
     // ⭐️ Step 2: Confirm Admin Password and Execute Plan Extension (+1 ខែ / +1 ឆ្នាំ) ⭐️
     const handleConfirmRenewStoreWithPassword = async (e) => {
       if (e) e.preventDefault();
-      if (!pendingRenewStore) return;
-
-      const inputTrimmed = (renewPasswordInput || '').trim();
-      if (!inputTrimmed) {
-        setRenewPasswordError('សូមបញ្ចូលលេខសម្ងាត់ Admin / Super Owner!');
-        return;
-      }
-
-      // Check against current logged in admin password / PIN or default 1234
-      const adminFromStaffList = (staffList || []).find(s => s.role === 'ADMIN' || s.id === 'STAFF-1');
-      let localActiveStaff = null;
-      if (typeof window !== 'undefined') {
-        try {
-          const raw = localStorage.getItem('sabay_active_staff');
-          if (raw) localActiveStaff = JSON.parse(raw);
-        } catch (err) {}
-      }
-
-      const validPasswords = [
-        currentStaff?.password,
-        currentStaff?.pin,
-        localActiveStaff?.password,
-        localActiveStaff?.pin,
-        adminFromStaffList?.password,
-        adminFromStaffList?.pin
-      ].filter(Boolean).map(p => String(p).trim());
-
-      const isMatch = validPasswords.length > 0 && validPasswords.includes(inputTrimmed);
-
-      if (!isMatch) {
-        setRenewPasswordError('❌ លេខសម្ងាត់ Admin មិនត្រឹមត្រូវទេ! (Password មិនដូចនឹង Password Login ឡើយ)');
-        return;
-      }
+      if (!pendingRenewStore || isRenewingStore) return;
 
       setIsRenewingStore(true);
       try {
+        const verifyRes = await verifyMasterAdminPassword(renewPasswordInput);
+        if (!verifyRes.ok) {
+          setRenewPasswordError(verifyRes.error);
+          return;
+        }
+
         const { store, months } = pendingRenewStore;
         const renewed = await renewStoreSubscription(store.id, months);
         if (renewed) {
@@ -23234,47 +23311,28 @@ export default function UnifiedAdminDashboard() {
       }
     };
 
-    const handleConfirmPlanChangeWithPassword = (e) => {
+    const handleConfirmPlanChangeWithPassword = async (e) => {
       if (e) e.preventDefault();
-      if (!pendingPlanChange) return;
+      if (!pendingPlanChange || isChangingStorePlan) return;
 
-      const inputTrimmed = (planPasswordInput || '').trim();
-      if (!inputTrimmed) {
-        setPlanPasswordError('សូមបញ្ចូលលេខសម្ងាត់ Login របស់អ្នក!');
-        return;
+      setIsChangingStorePlan(true);
+      try {
+        const verifyRes = await verifyMasterAdminPassword(planPasswordInput);
+        if (!verifyRes.ok) {
+          setPlanPasswordError(verifyRes.error);
+          return;
+        }
+
+        // Password matches! Apply plan change & close modal
+        await handleChangeStorePlan(pendingPlanChange.store, pendingPlanChange.newPlanKey);
+        setPendingPlanChange(null);
+        setPlanPasswordInput('');
+        setPlanPasswordError('');
+      } catch (err) {
+        setPlanPasswordError('❌ មិនអាចប្តូរកញ្ចប់បានទេ: ' + (err?.message || 'សូមព្យាយាមម្តងទៀត'));
+      } finally {
+        setIsChangingStorePlan(false);
       }
-
-      // Check against current logged in admin password / PIN or default 1234
-      const adminFromStaffList = (staffList || []).find(s => s.role === 'ADMIN' || s.id === 'STAFF-1');
-      let localActiveStaff = null;
-      if (typeof window !== 'undefined') {
-        try {
-          const raw = localStorage.getItem('sabay_active_staff');
-          if (raw) localActiveStaff = JSON.parse(raw);
-        } catch (e) {}
-      }
-
-      const validPasswords = [
-        currentStaff?.password,
-        currentStaff?.pin,
-        localActiveStaff?.password,
-        localActiveStaff?.pin,
-        adminFromStaffList?.password,
-        adminFromStaffList?.pin
-      ].filter(Boolean).map(p => String(p).trim());
-
-      const isMatch = validPasswords.length > 0 && validPasswords.includes(inputTrimmed);
-
-      if (!isMatch) {
-        setPlanPasswordError('លេខសម្ងាត់មិនត្រឹមត្រូវទេ! (ត្រូវតែដូចនឹងលេខសម្ងាត់ Login)');
-        return;
-      }
-
-      // Password matches! Apply plan change
-      handleChangeStorePlan(pendingPlanChange.store, pendingPlanChange.newPlanKey);
-      setPendingPlanChange(null);
-      setPlanPasswordInput('');
-      setPlanPasswordError('');
     };
 
     // 📥 Export Payment Slips History to Excel (.xlsx)
@@ -23397,43 +23455,17 @@ export default function UnifiedAdminDashboard() {
     // ⭐️ Step 2: Confirm Admin Password and Execute Delete
     const handleConfirmDeleteStoreWithPassword = async (e) => {
       if (e) e.preventDefault();
-      if (!pendingDeleteStore) return;
+      if (!pendingDeleteStore || isDeletingStore) return;
 
-      const inputTrimmed = (deletePasswordInput || '').trim();
-      if (!inputTrimmed) {
-        setDeletePasswordError('សូមបញ្ចូលលេខសម្ងាត់ Admin / Super Owner!');
-        return;
-      }
-
-      // Check against current logged in admin password / PIN or default 1234
-      const adminFromStaffList = (staffList || []).find(s => s.role === 'ADMIN' || s.id === 'STAFF-1');
-      let localActiveStaff = null;
-      if (typeof window !== 'undefined') {
-        try {
-          const raw = localStorage.getItem('sabay_active_staff');
-          if (raw) localActiveStaff = JSON.parse(raw);
-        } catch (err) {}
-      }
-
-      const validPasswords = [
-        currentStaff?.password,
-        currentStaff?.pin,
-        localActiveStaff?.password,
-        localActiveStaff?.pin,
-        adminFromStaffList?.password,
-        adminFromStaffList?.pin
-      ].filter(Boolean).map(p => String(p).trim());
-
-      const isMatch = validPasswords.length > 0 && validPasswords.includes(inputTrimmed);
-
-      if (!isMatch) {
-        setDeletePasswordError('❌ លេខសម្ងាត់ Admin មិនត្រឹមត្រូវទេ! (Password មិនដូចនឹង Password Login ឡើយ)');
-        return;
-      }
-
-      // Password matches! Delete store completely from LocalStorage AND Supabase Cloud DB
       setIsDeletingStore(true);
       try {
+        const verifyRes = await verifyMasterAdminPassword(deletePasswordInput);
+        if (!verifyRes.ok) {
+          setDeletePasswordError(verifyRes.error);
+          return;
+        }
+
+        // Password matches! Delete store completely from LocalStorage AND Supabase Cloud DB
         const targetStore = pendingDeleteStore;
         const updated = await deleteStoreRecord(targetStore.id);
         const remainingStores = Array.isArray(updated) ? updated : (registeredStores || []).filter(s => s.id !== targetStore.id);
@@ -24279,14 +24311,15 @@ export default function UnifiedAdminDashboard() {
                             type="button"
                             disabled={isFlagship}
                             onClick={() => handleToggleStoreStatus(st)}
-                            className={`px-3 py-1 rounded-xl text-[10px] font-black transition cursor-pointer border ${
+                            className={`px-3 py-1 rounded-xl text-[10px] font-black transition cursor-pointer border inline-flex items-center gap-1 ${
                               isSuspended
                                 ? 'bg-rose-50 text-rose-600 border-rose-300 hover:bg-rose-100'
                                 : 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
                             } ${isFlagship ? 'opacity-50 cursor-not-allowed' : ''}`}
-                            title="ចុចដើម្បី បើកដំណើរការ ឬ ផ្អាកដំណើរការហាងនេះ"
+                            title={isFlagship ? 'មិនអាចផ្អាកហាងមេបានទេ' : 'ចុចដើម្បី បើកដំណើរការ ឬ ផ្អាកដំណើរការហាង (តម្រូវឱ្យវាយ Password បញ្ជាក់)'}
                           >
-                            {isSuspended ? '🔴 ផ្អាក (Suspended)' : '🟢 សកម្ម (Active)'}
+                            <span>{isSuspended ? '🔴 ផ្អាក (Suspended)' : '🟢 សកម្ម (Active)'}</span>
+                            {!isFlagship && <span className="text-[9px] opacity-70">🔒</span>}
                           </button>
                         )}
                       </td>
@@ -25708,6 +25741,7 @@ export default function UnifiedAdminDashboard() {
                   <div className="flex gap-2.5 pt-2">
                     <button
                       type="button"
+                      disabled={isChangingStorePlan}
                       onClick={() => {
                         setPendingPlanChange(null);
                         setPlanPasswordInput('');
@@ -25719,13 +25753,197 @@ export default function UnifiedAdminDashboard() {
                     </button>
                     <button
                       type="submit"
-                      className="flex-1 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white py-3 rounded-2xl font-black text-xs transition shadow-lg shadow-orange-500/25 active:scale-95 cursor-pointer"
+                      disabled={isChangingStorePlan || !planPasswordInput.trim()}
+                      className="flex-1 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 disabled:opacity-50 text-white py-3 rounded-2xl font-black text-xs transition shadow-lg shadow-orange-500/25 active:scale-95 cursor-pointer disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                     >
-                      ✓ យល់ព្រមប្តូរកញ្ចប់
+                      {isChangingStorePlan ? (
+                        <>
+                          <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                          <span>កំពុងផ្ទៀងផ្ទាត់...</span>
+                        </>
+                      ) : (
+                        <span>✓ យល់ព្រមប្តូរកញ្ចប់</span>
+                      )}
                     </button>
                   </div>
                 </form>
 
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ========================================================================= */}
+        {/* 🔒 MODAL បញ្ជាក់លេខសម្ងាត់ ADMIN ពេលផ្អាក / បើកដំណើរការហាង (STATUS TOGGLE) 🔒 */}
+        {/* ========================================================================= */}
+        {pendingStatusToggleStore && (() => {
+          const targetStore = pendingStatusToggleStore.store;
+          const isSuspending = pendingStatusToggleStore.nextStatus === 'SUSPENDED';
+
+          return (
+            <div
+              onClick={() => {
+                if (!isTogglingStoreStatus) {
+                  setPendingStatusToggleStore(null);
+                  setStatusPasswordInput('');
+                  setStatusPasswordError('');
+                  setStatusToggleReason('');
+                }
+              }}
+              className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl relative animate-in zoom-in-95 duration-200 border border-slate-100"
+              >
+                {/* Header */}
+                <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
+                  <div className="flex items-center gap-3">
+                    <span className={`w-10 h-10 rounded-2xl flex items-center justify-center text-xl font-black border ${
+                      isSuspending
+                        ? 'bg-rose-500/15 text-rose-600 border-rose-500/25'
+                        : 'bg-emerald-500/15 text-emerald-600 border-emerald-500/25'
+                    }`}>
+                      {isSuspending ? '🔒' : '🔓'}
+                    </span>
+                    <div>
+                      <h3 className="font-black text-sm text-slate-900 leading-tight">
+                        {isSuspending ? 'បញ្ជាក់លេខសម្ងាត់ដើម្បីផ្អាកសកម្មភាពហាង' : 'បញ្ជាក់លេខសម្ងាត់ដើម្បីបើកដំណើរការហាងវិញ'}
+                      </h3>
+                      <p className="text-[10px] text-slate-400 mt-0.5">
+                        តម្រូវឱ្យបញ្ចូល Password Admin ដើម្បីការពារសុវត្ថិភាពប្រព័ន្ធ
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isTogglingStoreStatus}
+                    onClick={() => {
+                      setPendingStatusToggleStore(null);
+                      setStatusPasswordInput('');
+                      setStatusPasswordError('');
+                      setStatusToggleReason('');
+                    }}
+                    className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold flex items-center justify-center text-xs transition cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {/* Store status transition summary */}
+                <div className={`rounded-2xl p-4 border mb-5 space-y-2.5 ${
+                  isSuspending ? 'bg-rose-50/60 border-rose-200/80' : 'bg-emerald-50/60 border-emerald-200/80'
+                }`}>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-500 font-bold">ហាងគោលដៅ:</span>
+                    <span className="font-black text-slate-900">{targetStore.name}</span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-500 font-bold">តំណភ្ជាប់:</span>
+                    <span className="font-mono font-bold text-slate-700">/store/{targetStore.slug}</span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/70">
+                    <span className="text-slate-500 font-bold">ការផ្លាស់ប្ដូរស្ថានភាព:</span>
+                    <span className="font-black flex items-center gap-1.5 text-[11px]">
+                      <span className="text-slate-600">{isSuspending ? '🟢 សកម្ម' : '🔴 ផ្អាក'}</span>
+                      <span className="text-slate-400">➔</span>
+                      <span className={isSuspending ? 'text-rose-600' : 'text-emerald-600'}>
+                        {isSuspending ? '🔴 ផ្អាកសកម្មភាព (Suspended)' : '🟢 បើកដំណើរការ (Active)'}
+                      </span>
+                    </span>
+                  </div>
+                </div>
+
+                {/* Password Form */}
+                <form onSubmit={handleConfirmToggleStatusWithPassword} className="space-y-4">
+                  {isSuspending && (
+                    <div>
+                      <label className="block text-xs font-black text-slate-700 mb-1.5">
+                        មូលហេតុផ្អាកដំណើរការ (មិនបង្ខំ)
+                      </label>
+                      <input
+                        type="text"
+                        value={statusToggleReason}
+                        onChange={(e) => setStatusToggleReason(e.target.value)}
+                        placeholder={pendingStatusToggleStore.defaultReason || 'ឧ. ផ្អាកបណ្ដោះអាសន្ន / ផុតកំណត់បង់ប្រាក់...'}
+                        className="w-full bg-slate-50 border border-slate-200 focus:border-rose-400 rounded-2xl px-4 py-2.5 text-xs font-bold text-slate-800 outline-none transition"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-black text-slate-700 mb-1.5">
+                      🔑 លេខសម្ងាត់ Admin / Super Owner (Password Login) *
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showStatusPassword ? 'text' : 'password'}
+                        autoFocus
+                        value={statusPasswordInput}
+                        onChange={(e) => {
+                          setStatusPasswordInput(e.target.value);
+                          if (statusPasswordError) setStatusPasswordError('');
+                        }}
+                        placeholder="បញ្ចូល Password Admin របស់អ្នក..."
+                        className={`w-full bg-slate-50 border-2 rounded-2xl px-4 py-3 text-xs font-bold text-slate-900 outline-none pr-10 transition ${
+                          isSuspending ? 'border-slate-200 focus:border-rose-500' : 'border-slate-200 focus:border-emerald-500'
+                        }`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowStatusPassword(!showStatusPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer"
+                      >
+                        {showStatusPassword ? '🙈' : '👁️'}
+                      </button>
+                    </div>
+
+                    {statusPasswordError && (
+                      <p className="text-[11px] text-rose-600 font-bold mt-1.5 flex items-center gap-1">
+                        <span>⚠️</span> {statusPasswordError}
+                      </p>
+                    )}
+                    <p className="text-[10px] text-slate-400 mt-1">
+                      💡 លេខសម្ងាត់គឺដូចគ្នាទៅនឹង Password Admin ដែលអ្នកបាន Login ចូល Dashboard
+                    </p>
+                  </div>
+
+                  <div className="flex gap-2.5 pt-2">
+                    <button
+                      type="button"
+                      disabled={isTogglingStoreStatus}
+                      onClick={() => {
+                        setPendingStatusToggleStore(null);
+                        setStatusPasswordInput('');
+                        setStatusPasswordError('');
+                        setStatusToggleReason('');
+                      }}
+                      className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-3 rounded-2xl font-bold text-xs transition cursor-pointer"
+                    >
+                      បោះបង់
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isTogglingStoreStatus || !statusPasswordInput.trim()}
+                      className={`flex-1 disabled:opacity-50 text-white py-3 rounded-2xl font-black text-xs transition shadow-lg active:scale-95 cursor-pointer disabled:cursor-not-allowed flex items-center justify-center gap-1.5 ${
+                        isSuspending
+                          ? 'bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 shadow-rose-600/30'
+                          : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 shadow-emerald-600/30'
+                      }`}
+                    >
+                      {isTogglingStoreStatus ? (
+                        <>
+                          <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                          <span>កំពុងដំណើរការ...</span>
+                        </>
+                      ) : (
+                        <span>{isSuspending ? '🔒 បញ្ជាក់ផ្អាកហាង' : '🔓 បញ្ជាក់បើកដំណើរការ'}</span>
+                      )}
+                    </button>
+                  </div>
+                </form>
               </div>
             </div>
           );

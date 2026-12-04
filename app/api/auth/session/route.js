@@ -138,6 +138,62 @@ export async function POST(request) {
       } catch (_) {}
     }
 
+    // 🔐 ACTION: Verify Admin / Super Owner Password for sensitive dashboard controls (Plan change, Suspend, Delete, Renew)
+    if (action === 'verify_admin_password') {
+      const ip = getClientIp(request);
+      const rateKey = `${ip}:${resolvedStoreId}:verify_admin_password`;
+      const rateStatus = checkAuthRateLimit(rateKey);
+      if (!rateStatus.allowed) {
+        return NextResponse.json({
+          success: false,
+          locked: true,
+          retryAfterSec: rateStatus.retryAfterSec,
+          message: `🛑 អ្នកបានវាយពាក្យសម្ងាត់ខុសច្រើនដងពេក! សូមរង់ចាំ ${Math.ceil(rateStatus.retryAfterSec / 60)} នាទីទៀត (${rateStatus.retryAfterSec} វិនាទី)។`
+        }, { status: 429 });
+      }
+
+      const candidate = String(body.credential || body.password || '').trim();
+      if (!candidate) {
+        return NextResponse.json({ success: false, message: 'សូមបញ្ចូលលេខសម្ងាត់ Admin / Super Owner!' }, { status: 400 });
+      }
+
+      const checkRes = verifyStoreOwnerCredential(candidate, storeRow, secretRow, isMasterStore);
+      let staffMatched = false;
+      if (!checkRes.matched) {
+        const staffArr = getStoreStaffArray(storeRow);
+        staffMatched = staffArr.some(s =>
+          s &&
+          (s.role === 'ADMIN' || s.id === 'STAFF-1' || String(s.id || '').includes('OWNER')) &&
+          (
+            verifyPasswordSecret(candidate, s.passwordHash) ||
+            verifyPasswordSecret(candidate, s.password) ||
+            verifyPasswordSecret(candidate, s.pin)
+          )
+        );
+      }
+
+      if (!checkRes.matched && !staffMatched) {
+        const failRes = recordAuthFailure(rateKey);
+        return NextResponse.json({
+          success: false,
+          locked: failRes.locked,
+          remainingAttempts: Math.max(0, 5 - failRes.count),
+          message: failRes.locked
+            ? `🛑 បរាជ័យ ៥ ដងជាប់គ្នា! គណនីត្រូវបានចាក់សោបណ្ដោះអាសន្ន ${Math.ceil(failRes.retryAfterSec / 60)} នាទី។`
+            : `❌ លេខសម្ងាត់ Admin មិនត្រឹមត្រូវទេ! (នៅសល់ ${Math.max(0, 5 - failRes.count)} ដង)`
+        }, { status: failRes.locked ? 429 : 401 });
+      }
+
+      clearAuthFailures(rateKey);
+      const res = NextResponse.json({ success: true, verified: true });
+      return attachSessionCookie(res, {
+        storeId: resolvedStoreId,
+        staffId: isMasterStore ? 'STAFF-1' : `STAFF-${resolvedStoreId}-OWNER`,
+        role: 'ADMIN',
+        isMaster: isMasterStore
+      });
+    }
+
     // 🔐 ACTION: Seal newly registered store password (hashes initial password immediately!)
     if (action === 'seal_new_store_password') {
       const rawPassword = String(body.password || body.credential || '').trim();
