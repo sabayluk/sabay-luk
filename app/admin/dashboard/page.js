@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { supabase, normalizeEnableTax } from '../../../supabase';
 import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, STORE_PLANS, checkStorePlanLimit, getStorePlanExpiryInfo, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, deleteSubscriptionPayment, approveStoreDirectly, acknowledgeStoreCelebration, resolvePlatformBankDetails, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
-import { sendStorePlanExpiryTelegramAlert, sendAllExpiringStoresTelegramAlerts, filterExpiringStores } from '../../../lib/planExpiryAlertEngine';
+import { sendStorePlanExpiryTelegramAlert, sendAllExpiringStoresTelegramAlerts, filterExpiringStores, getPhnomPenhDateStr, isExpiryAlertSentToday } from '../../../lib/planExpiryAlertEngine';
 // ⭐️ Lazy-loaded XLSX for fast initial bundle & zero page freeze ⭐️
 let _cachedXlsx = null;
 const getXlsx = async () => {
@@ -4585,6 +4585,102 @@ export default function UnifiedAdminDashboard() {
     }, 20000);
     return () => clearInterval(timer);
   }, [activeStore?.id, activeStore?.status, activeStore?.settings?.pending_payment]);
+
+  // ⭐️ AUTO PLAN EXPIRY ALERTS (<= 7 DAYS): Store Owner Center Top-Up Popup + Store & Admin Telegram ⭐️
+  const autoTopUpPromptedRef = useRef({});
+  const autoStoreExpiryTgRef = useRef({});
+  const autoAdminExpiryRanRef = useRef({});
+
+  useEffect(() => {
+    if (!isAuthenticated || isDemoMode || typeof window === 'undefined') return;
+    if (!activeStore || !activeStore.id || activeStore.id === 'store_default_sabayluk') return;
+    if (activeStore.plan === 'FREE' || activeStore.status === 'SUSPENDED' || activeStore.status === 'PENDING_APPROVAL') return;
+
+    const expiry = getStorePlanExpiryInfo(activeStore);
+    if (!expiry || expiry.daysLeft > 7) return;
+
+    const todayStr = getPhnomPenhDateStr();
+    const storeKey = `${activeStore.id}_${todayStr}`;
+
+    // 1. ផ្ញើសារជូនដំណឹងទៅ Telegram របស់ម្ចាស់ហាង (និង Admin Copy) ដោយស្វ័យប្រវត្តិ (១ ដង/ថ្ងៃ)
+    if (!autoStoreExpiryTgRef.current[storeKey] && !isExpiryAlertSentToday(activeStore)) {
+      autoStoreExpiryTgRef.current[storeKey] = true;
+      sendStorePlanExpiryTelegramAlert(activeStore, { force: false })
+        .then((res) => {
+          if (res?.success && res?.sentToStoreOwner) {
+            setToastNotification(
+              `📱 បានផ្ញើសារជូនដំណឹងផុតកំណត់ (${expiry.isExpired ? 'ផុតកំណត់ហើយ' : `សល់ ${expiry.daysLeft} ថ្ងៃ`}) ទៅ Telegram ហាង "${activeStore.name}" រួចរាល់!`
+            );
+            setTimeout(() => setToastNotification(null), 6000);
+          }
+        })
+        .catch(() => {});
+    }
+
+    // 2. លោតផ្ទាំង Top Up នៅចំកណ្ដាលអេក្រង់ Dashboard ម្ចាស់ហាង (ពេល <= 7 ថ្ងៃ ឬផុតកំណត់)
+    const celebPending = Boolean(
+      approvalCelebration ||
+      (activeStore.settings?.approval_celebration?.id &&
+        !activeStore.settings?.approval_celebration?.ack_by_owner &&
+        !localStorage.getItem(`sabay_seen_celeb_${activeStore.settings.approval_celebration.id}`))
+    );
+    const hasPendingSlip = Boolean(activeStore.settings?.pending_payment);
+    const sessionPromptKey = `sabay_topup_expiry_prompted_${storeKey}`;
+    const alreadyPromptedInSession = Boolean(
+      autoTopUpPromptedRef.current[storeKey] || sessionStorage.getItem(sessionPromptKey)
+    );
+
+    if (!celebPending && !hasPendingSlip && !alreadyPromptedInSession) {
+      autoTopUpPromptedRef.current[storeKey] = true;
+      try {
+        sessionStorage.setItem(sessionPromptKey, '1');
+      } catch (_) {}
+
+      const targetPlan =
+        UPGRADE_PLANS_LIST.find(p => p.key === activeStore.plan) ||
+        UPGRADE_PLANS_LIST.find(p => p.key === 'STARTER') ||
+        UPGRADE_PLANS_LIST[1];
+      const isYearly = activeStore.billing_cycle === 'yearly' || activeStore.settings?.billing_cycle === 'yearly';
+
+      setSelectedUpgradePlan(targetPlan);
+      setUpgradeBillingCycle(isYearly ? 'yearly' : 'monthly');
+      setUpgradeSlipFile(null);
+      setUpgradeSlipPreview(null);
+      setUpgradeTxRef('');
+      setUpgradePlanModalOpen(true);
+    }
+  }, [
+    isAuthenticated,
+    isDemoMode,
+    activeStore?.id,
+    activeStore?.plan,
+    activeStore?.plan_expires_at,
+    activeStore?.billing_cycle,
+    activeStore?.status,
+    activeStore?.settings?.pending_payment,
+    activeStore?.settings?.approval_celebration?.ack_by_owner,
+    activeStore?.settings?.lastExpiryAlertDate,
+    approvalCelebration
+  ]);
+
+  // ⭐️ AUTO ADMIN TELEGRAM DISPATCH (<= 7 DAYS): ផ្ញើជូន Admin & ម្ចាស់ហាងស្វ័យប្រវត្តិពេល Admin បើក Dashboard (១ ដង/ថ្ងៃ) ⭐️
+  useEffect(() => {
+    if (!isAuthenticated || isDemoMode || !canManageStores) return;
+    if (activeStore?.id && activeStore.id !== 'store_default_sabayluk') return;
+    if (!Array.isArray(registeredStores) || registeredStores.length === 0) return;
+
+    const todayStr = getPhnomPenhDateStr();
+    const pendingStores = filterExpiringStores(registeredStores)
+      .filter(item => !isExpiryAlertSentToday(item.store) && !autoAdminExpiryRanRef.current[`${item.store.id}_${todayStr}`]);
+
+    if (pendingStores.length === 0) return;
+
+    pendingStores.forEach(item => {
+      autoAdminExpiryRanRef.current[`${item.store.id}_${todayStr}`] = true;
+    });
+
+    sendAllExpiringStoresTelegramAlerts(pendingStores.map(i => i.store), { force: false }).catch(() => {});
+  }, [isAuthenticated, isDemoMode, canManageStores, activeStore?.id, registeredStores]);
 
   // Function ប្តូរ Status នៃការកុម្ម៉ង់ (Pending ➔ Preparing ➔ Shipped ➔ Completed)
   const handleUpdateOrderStatus = async (orderId, newStatus) => {
@@ -46399,6 +46495,10 @@ export default function UnifiedAdminDashboard() {
       {upgradePlanModalOpen && (() => {
         const plan = selectedUpgradePlan || UPGRADE_PLANS_LIST.find(p => p.key === 'STARTER') || UPGRADE_PLANS_LIST[1];
         const proration = getPlanProrationInfo(activeStore);
+        const modalExpiry = (activeStore && activeStore.id !== 'store_default_sabayluk' && activeStore.plan !== 'FREE')
+          ? getStorePlanExpiryInfo(activeStore)
+          : null;
+        const showExpiryTopUpAlert = Boolean(modalExpiry && modalExpiry.daysLeft <= 7);
         const isFreePlan = plan.key === 'FREE';
         const rawAmount = isFreePlan ? 0 : (upgradeBillingCycle === 'yearly' ? plan.priceYearly : plan.priceMonthly);
         const isUpgradingPaidDiff = !isFreePlan && plan.key !== activeStore?.plan;
@@ -46410,18 +46510,26 @@ export default function UnifiedAdminDashboard() {
         const requiresSlip = !isFreePlan && totalAmount > 0;
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-200">
+          <div className="fixed inset-0 z-[99980] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-200">
             <div className="bg-white rounded-3xl max-w-4xl w-full shadow-2xl relative max-h-[92vh] flex flex-col overflow-hidden border border-slate-100 animate-in zoom-in-95 duration-200">
               
               {/* ⭐️ FIXED TOP HEADER ⭐️ */}
               <div className="px-5 sm:px-7 py-3.5 sm:py-4 border-b border-slate-100 bg-white flex items-center justify-between shrink-0 z-10 shadow-xs">
                 <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-10 h-10 rounded-2xl bg-orange-50 text-[#ff6a00] flex items-center justify-center text-xl font-black shrink-0 shadow-xs">
-                    💳
+                  <span className={`w-10 h-10 rounded-2xl flex items-center justify-center text-xl font-black shrink-0 shadow-xs ${
+                    showExpiryTopUpAlert
+                      ? (modalExpiry.isExpired ? 'bg-rose-100 text-rose-600' : 'bg-amber-100 text-amber-600 animate-pulse')
+                      : 'bg-orange-50 text-[#ff6a00]'
+                  }`}>
+                    {showExpiryTopUpAlert ? (modalExpiry.isExpired ? '🚨' : '⏳') : '💳'}
                   </span>
                   <div className="min-w-0">
                     <h3 className="font-black text-sm sm:text-base text-slate-900 truncate flex items-center gap-2">
-                      <span>បង់ប្រាក់តាម KHQR & Upload បង្កាន់ដៃ (Slip)</span>
+                      <span>
+                        {showExpiryTopUpAlert
+                          ? (modalExpiry.isExpired ? 'ផុតកំណត់ប្រើប្រាស់ — សូម Top Up បន្តកញ្ចប់' : 'ជិតផុតកំណត់ — សូម Top Up បន្តកញ្ចប់សេវា')
+                          : 'បង់ប្រាក់តាម KHQR & Upload បង្កាន់ដៃ (Slip)'}
+                      </span>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
                         {plan.name}
                       </span>
@@ -46435,7 +46543,7 @@ export default function UnifiedAdminDashboard() {
                   type="button"
                   onClick={() => setUpgradePlanModalOpen(false)}
                   className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 font-black flex items-center justify-center text-sm transition cursor-pointer shrink-0 ml-2"
-                  title="បិទ (Close)"
+                  title="បិទ (រំលឹកពេលក្រោយ)"
                 >
                   ✕
                 </button>
@@ -46443,6 +46551,38 @@ export default function UnifiedAdminDashboard() {
 
               {/* ⭐️ SCROLLABLE 2-COLUMN RESPONSIVE BODY ⭐️ */}
               <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
+
+                {/* 🚨 EXPIRY / TOP-UP URGENT ALERT STRIP INSIDE CENTER MODAL 🚨 */}
+                {showExpiryTopUpAlert && (
+                  <div className={`p-3.5 sm:p-4 rounded-2xl border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm ${
+                    modalExpiry.isExpired
+                      ? 'bg-gradient-to-r from-rose-50 via-red-50 to-orange-50 border-rose-300 text-rose-950'
+                      : 'bg-gradient-to-r from-amber-50 via-orange-50 to-yellow-50 border-amber-300 text-amber-950'
+                  }`}>
+                    <div className="flex items-start gap-3">
+                      <span className="text-2xl shrink-0">{modalExpiry.isExpired ? '🚨' : '⏳'}</span>
+                      <div className="space-y-0.5">
+                        <p className="text-xs sm:text-sm font-black">
+                          {modalExpiry.daysLeft < 0
+                            ? `កញ្ចប់សេវាកម្មហាង "${activeStore?.name}" បានផុតកំណត់ ${Math.abs(modalExpiry.daysLeft)} ថ្ងៃហើយ!`
+                            : modalExpiry.daysLeft === 0
+                            ? `ថ្ងៃនេះជាថ្ងៃផុតកំណត់ចុងក្រោយនៃកញ្ចប់ហាង "${activeStore?.name}"!`
+                            : `កញ្ចប់សេវាកម្មហាង "${activeStore?.name}" នៅសល់តែ ${modalExpiry.daysLeft} ថ្ងៃទៀតនឹងផុតកំណត់!`}
+                        </p>
+                        <p className="text-[11px] font-semibold opacity-90">
+                          📅 ថ្ងៃផុតកំណត់៖ <b>{modalExpiry.formattedExpiry}</b> • ⏳ {modalExpiry.usedText} — សូមស្កេន KHQR Top Up និង Upload Slip ខាងក្រោម ដើម្បីបន្តដំណើរការលក់ដោយគ្មានការរំខាន។
+                        </p>
+                      </div>
+                    </div>
+                    <span className={`px-3 py-1 rounded-full text-[11px] font-black shrink-0 self-start sm:self-center border ${
+                      modalExpiry.isExpired
+                        ? 'bg-rose-600 text-white border-rose-700'
+                        : 'bg-amber-600 text-white border-amber-700'
+                    }`}>
+                      {modalExpiry.isExpired ? `ផុត ${Math.abs(modalExpiry.daysLeft)} ថ្ងៃ` : `សល់ ${modalExpiry.daysLeft} ថ្ងៃ`}
+                    </span>
+                  </div>
+                )}
 
                 {/* ⭐️ IN-MODAL BILLING CYCLE & PLAN SELECTOR CONTROLS ⭐️ */}
                 <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-3">
