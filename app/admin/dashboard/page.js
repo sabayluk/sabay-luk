@@ -5929,6 +5929,7 @@ export default function UnifiedAdminDashboard() {
 
   // ⭐️ States សម្រាប់ Telegram Notifications & Server-Side Vault (Zero Client Token Exposure) ⭐️
   const [telegramTesting, setTelegramTesting] = useState(false);
+  const [savingTelegramSettings, setSavingTelegramSettings] = useState(false);
   const [telegramStatusMsg, setTelegramStatusMsg] = useState('');
   const [paywayStatusMsg, setPaywayStatusMsg] = useState('');
   const [newBotTokenInput, setNewBotTokenInput] = useState('');
@@ -5947,6 +5948,7 @@ export default function UnifiedAdminDashboard() {
   const handleSaveStoreSettings = async (e, sectionType = 'general') => {
     if (e && e.preventDefault) e.preventDefault();
     if (guardDemoAction("កែប្រែការកំណត់ហាង")) return;
+    if (sectionType === 'telegram') setSavingTelegramSettings(true);
 
     const cleanTg = (storeSettings.telegram || '').replace(/^@/, '').trim();
     let cleanBotUser = (storeSettings.telegramBotUsername || '').replace(/^@/, '').trim();
@@ -5980,6 +5982,7 @@ export default function UnifiedAdminDashboard() {
           }
           const errMsg = secData?.message || 'មិនអាចរក្សាទុក Bot Token បានទេ!';
           setTelegramStatusMsg('❌ ' + errMsg);
+          setSavingTelegramSettings(false);
           alert('❌ ' + errMsg);
           return;
         }
@@ -6005,6 +6008,7 @@ export default function UnifiedAdminDashboard() {
         console.warn('Vault save error:', secErr);
         const netMsg = '❌ មិនអាចតភ្ជាប់ទៅ Server ដើម្បីរក្សាទុក Bot Token បានទេ! សូមពិនិត្យអ៊ីនធឺណិត និងព្យាយាមម្ដងទៀត។';
         setTelegramStatusMsg(netMsg);
+        setSavingTelegramSettings(false);
         alert(netMsg);
         return;
       }
@@ -6115,6 +6119,7 @@ export default function UnifiedAdminDashboard() {
     }
 
     if (sectionType === 'telegram') {
+      setSavingTelegramSettings(false);
       setTelegramStatusMsg(
         vaultSavedConfigured
           ? `✅ បានរក្សាទុក Telegram Bot (${cleanBotUser ? `@${cleanBotUser}` : activeStore?.name}) ចូល Server ជោគជ័យ! ចុច "សាកល្បងផ្ញើសារ Test Telegram" ដើម្បីផ្ទៀងផ្ទាត់។`
@@ -42378,23 +42383,18 @@ export default function UnifiedAdminDashboard() {
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-black text-gray-700 uppercase tracking-wider mb-2 flex items-center justify-between gap-2">
-                    <span>Telegram Bot Token (Server Vault 🔐) <span className="text-red-500">*</span></span>
-                    {(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) && (
-                      <span className="text-[10px] font-black text-emerald-700 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full">
-                        ✅ រក្សាទុករួច {telegramVaultMeta?.tokenMasked ? `(${telegramVaultMeta.tokenMasked})` : ''}
-                      </span>
-                    )}
+                  <label className="block text-xs font-black text-gray-700 uppercase tracking-wider mb-2">
+                    Telegram Bot Token <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
                     <input 
                       type={showBotTokenInput ? 'text' : 'password'} 
                       value={newBotTokenInput} 
                       onChange={(e) => setNewBotTokenInput(e.target.value.trim())}
-                      placeholder={(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) ? `✅ រក្សាទុករួច ${telegramVaultMeta?.tokenMasked ? `(${telegramVaultMeta.tokenMasked})` : '••••'} — មិនបាច់វាយម្ដងទៀតទេ` : 'ឧ. 7123456789:AAHxxxxx_xxxxxxxxxxxxxxx'} 
+                      placeholder={(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) ? '•••••••••••• (វាយថ្មីបើចង់ប្ដូរ Token)' : 'ឧ. 7123456789:AAHxxxxx_xxxxxxxxxxxxxxx'} 
                       className={`w-full border-2 p-3 pr-10 rounded-2xl text-xs font-mono focus:border-blue-500 outline-none transition ${
                         (storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) && !newBotTokenInput
-                          ? 'border-emerald-400 bg-emerald-50/40 placeholder:text-emerald-700 placeholder:font-bold'
+                          ? 'border-emerald-400 bg-emerald-50/30 placeholder:text-emerald-700'
                           : 'border-gray-200 bg-white'
                       }`} 
                     />
@@ -42408,18 +42408,11 @@ export default function UnifiedAdminDashboard() {
                     </button>
                   </div>
                   {(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) ? (
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        🔐 Token ត្រូវបានការពារក្នុង Server {telegramVaultMeta?.tokenMasked ? `(${telegramVaultMeta.tokenMasked})` : ''} (វាយថ្មីតែពេលចង់ប្តូរ Token)
-                      </span>
-                      {!telegramVaultMeta?.vaultActive && telegramVaultMeta?.source && telegramVaultMeta.source !== 'store_secrets' && (
-                        <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
-                          ✓ Fallback Database Mode
-                        </span>
-                      )}
-                    </div>
+                    <p className="text-[11px] font-bold text-emerald-700 mt-1.5 truncate">
+                      ✅ បានរក្សាទុកក្នុង Server {telegramVaultMeta?.tokenMasked ? `(${telegramVaultMeta.tokenMasked})` : ''}
+                    </p>
                   ) : (
-                    <p className="text-[11px] text-gray-400 mt-1">ទទួលបានពីការ Chat បង្កើត Bot ជាមួយ @BotFather (មិនរក្សាទុកលើ Public Frontend ឡើយ)</p>
+                    <p className="text-[11px] text-gray-400 mt-1">ទទួលបានពី @BotFather (មិនបង្ហាញជាសាធារណៈឡើយ)</p>
                   )}
                 </div>
 
@@ -42512,14 +42505,24 @@ export default function UnifiedAdminDashboard() {
               )}
 
               {/* Action Buttons */}
-              <div className="flex flex-wrap items-center gap-3 pt-2">
+              <div className="flex flex-wrap items-center gap-2.5 pt-2">
                 <button 
                   type="button"
+                  disabled={savingTelegramSettings || telegramTesting}
                   onClick={(e) => handleSaveStoreSettings(e, 'telegram')}
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-2xl font-black text-xs shadow-md transition flex items-center gap-2 cursor-pointer active:scale-95"
+                  className="bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white px-5 py-3 rounded-2xl font-black text-xs shadow-md transition inline-flex items-center gap-2 cursor-pointer active:scale-95 shrink-0"
                 >
-                  <span>💾</span>
-                  <span>រក្សាទុក Telegram Bot ({activeStore?.name || 'ហាងនេះ'})</span>
+                  {savingTelegramSettings ? (
+                    <>
+                      <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <span>កំពុងរក្សាទុក...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>✓</span>
+                      <span>រក្សាទុក Telegram Bot</span>
+                    </>
+                  )}
                 </button>
 
                 <button 
