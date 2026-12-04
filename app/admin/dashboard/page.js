@@ -45003,10 +45003,20 @@ export default function UnifiedAdminDashboard() {
               <div>
                 <p className="font-black text-rose-900 text-sm">ហាងនេះត្រូវបានផ្អាកដំណើរការជាបណ្តោះអាសន្ន (Store Suspended)</p>
                 <p className="text-[11px] text-rose-700 mt-0.5">
-                  មូលហេតុ៖ {activeStore.suspend_reason || 'ហាងមិនមានសកម្មភាពលក់ ឬ Login លើសពី ៣០ ថ្ងៃ'} • សូមទំនាក់ទំនងមកកាន់ Master Owner តាមរយៈ Telegram @Sabay_luk ឬទូរស័ព្ទ 096 720 5522 ដើម្បីបើកដំណើរការឡើងវិញ។
+                  មូលហេតុ៖ {activeStore.suspend_reason || 'ហាងមិនមានសកម្មភាពលក់ ឬ Login លើសពី ៣០ ថ្ងៃ'} • សូមទំនាក់ទំនងមកកាន់ Master Owner តាមរយៈ Telegram @Sabay_luk ដើម្បីបើកដំណើរការឡើងវិញ។
                 </p>
               </div>
             </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <a
+                href="https://t.me/Sabay_luk"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-black text-xs sm:text-sm shadow-md shadow-sky-500/25 transition flex items-center gap-2 cursor-pointer active:scale-95"
+              >
+                <span>✈️</span>
+                <span>ទំនាក់ទំនង Telegram (@Sabay_luk)</span>
+              </a>
             {(isMasterOwner || canManageStores) && (
               <button
                 type="button"
@@ -45024,6 +45034,7 @@ export default function UnifiedAdminDashboard() {
                 ✓ បើកដំណើរការវិញ
               </button>
             )}
+            </div>
           </div>
         )}
 
