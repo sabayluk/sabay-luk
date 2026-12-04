@@ -44530,6 +44530,9 @@ export default function UnifiedAdminDashboard() {
                             {priceLabel}
                           </span>
                         </div>
+                        <p className="text-[9px] font-bold text-slate-300 truncate mt-0.5">
+                          {currentStaff?.avatar || '👑'} {currentStaff?.roleLabel || 'ម្ចាស់ហាង (Store Admin)'}
+                        </p>
                         <p className={`text-[9px] font-semibold truncate mt-0.5 ${
                           hasPendingUpgrade
                             ? 'text-amber-300 animate-pulse'
