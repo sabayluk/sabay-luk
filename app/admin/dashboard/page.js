@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { supabase, normalizeEnableTax } from '../../../supabase';
-import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, STORE_PLANS, checkStorePlanLimit, getStorePlanExpiryInfo, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, deleteSubscriptionPayment, approveStoreDirectly, acknowledgeStoreCelebration, resolvePlatformBankDetails, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
+import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, STORE_PLANS, checkStorePlanLimit, getEffectiveStorePlanLimits, getStorePlanExpiryInfo, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, deleteSubscriptionPayment, approveStoreDirectly, acknowledgeStoreCelebration, resolvePlatformBankDetails, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
 import { sendStorePlanExpiryTelegramAlert, sendAllExpiringStoresTelegramAlerts, filterExpiringStores, getPhnomPenhDateStr, isExpiryAlertSentToday } from '../../../lib/planExpiryAlertEngine';
 // ⭐️ Lazy-loaded XLSX for fast initial bundle & zero page freeze ⭐️
 let _cachedXlsx = null;
@@ -4621,6 +4621,7 @@ export default function UnifiedAdminDashboard() {
     }
 
     // 2. លោតផ្ទាំង Top Up នៅចំកណ្ដាលអេក្រង់ Dashboard ម្ចាស់ហាង (ពេល <= 7 ថ្ងៃ ឬផុតកំណត់)
+    //    ប្រសិនបើផុតកំណត់ >= 4 ថ្ងៃ (Option B Strict Paywall): បង្ខំឱ្យលោតជានិច្ច ដោយដកប៊ូតុង ✕ ចេញ ទាល់តែ Upload Slip ឬប្ដូរទៅ Free!
     const celebPending = Boolean(
       approvalCelebration ||
       (activeStore.settings?.approval_celebration?.id &&
@@ -4628,16 +4629,20 @@ export default function UnifiedAdminDashboard() {
         !localStorage.getItem(`sabay_seen_celeb_${activeStore.settings.approval_celebration.id}`))
     );
     const hasPendingSlip = Boolean(activeStore.settings?.pending_payment);
+    const overdueDays = expiry.isExpired ? Math.max(0, Math.abs(expiry.daysLeft || 0)) : 0;
+    const isStrictPaywall = overdueDays >= 4 && !hasPendingSlip;
     const sessionPromptKey = `sabay_topup_expiry_prompted_${storeKey}`;
-    const alreadyPromptedInSession = Boolean(
+    const alreadyPromptedInSession = !isStrictPaywall && Boolean(
       autoTopUpPromptedRef.current[storeKey] || sessionStorage.getItem(sessionPromptKey)
     );
 
     if (!celebPending && !hasPendingSlip && !alreadyPromptedInSession) {
-      autoTopUpPromptedRef.current[storeKey] = true;
-      try {
-        sessionStorage.setItem(sessionPromptKey, '1');
-      } catch (_) {}
+      if (!isStrictPaywall) {
+        autoTopUpPromptedRef.current[storeKey] = true;
+        try {
+          sessionStorage.setItem(sessionPromptKey, '1');
+        } catch (_) {}
+      }
 
       const targetPlan =
         UPGRADE_PLANS_LIST.find(p => p.key === activeStore.plan) ||
@@ -28196,16 +28201,20 @@ export default function UnifiedAdminDashboard() {
             <button
               type="button"
               onClick={() => {
-                const maxStaff = activeStore?.max_staff || STORE_PLANS[activeStore?.plan || 'FREE']?.maxStaff || 1;
+                const { maxStaff, isSoftLocked } = getEffectiveStorePlanLimits(activeStore);
                 if (staffList.length >= maxStaff) {
-                  const nextSuggested = (activeStore?.plan === 'FREE' || !activeStore?.plan) ? 'STARTER' : (activeStore?.plan === 'STARTER' ? 'BASIC' : 'PRO');
+                  const nextSuggested = (activeStore?.plan === 'FREE' || !activeStore?.plan || isSoftLocked) ? 'STARTER' : (activeStore?.plan === 'STARTER' ? 'BASIC' : 'PRO');
                   setLimitModalTierKey(nextSuggested);
                   setPlanLimitInfo({
                     type: 'staff',
                     currentCount: staffList.length,
                     maxLimit: maxStaff,
-                    title: `ដល់កម្រិតកំណត់គណនីបុគ្គលិក ${maxStaff} នាក់`,
-                    description: `ហាង "${activeStore?.name}" បានប្រើប្រាស់ដល់កម្រិតកំណត់បុគ្គលិក ${maxStaff} នាក់ នៃកញ្ចប់ ${activeStore?.plan || 'FREE'} ហើយ! សូមដំឡើងកញ្ចប់ដើម្បីបង្កើតគណនីបុគ្គលិកបន្ថែមទៀត។`,
+                    title: isSoftLocked
+                      ? `🔒 Soft Lock: កម្រិតបុគ្គលិកត្រឹម ${maxStaff} នាក់ (កញ្ចប់ផុតកំណត់)`
+                      : `ដល់កម្រិតកំណត់គណនីបុគ្គលិក ${maxStaff} នាក់`,
+                    description: isSoftLocked
+                      ? `ហាង "${activeStore?.name}" បានផុតកំណត់លើស ៤ ថ្ងៃ ហើយត្រូវបានកម្រិតបណ្ដោះអាសន្នត្រឹមគម្រោង Free (${maxStaff} បុគ្គលិក)។ សូមបន្តកញ្ចប់ដើម្បីបង្កើតគណនីបុគ្គលិកបន្ថែម។`
+                      : `ហាង "${activeStore?.name}" បានប្រើប្រាស់ដល់កម្រិតកំណត់បុគ្គលិក ${maxStaff} នាក់ នៃកញ្ចប់ ${activeStore?.plan || 'FREE'} ហើយ! សូមដំឡើងកញ្ចប់ដើម្បីបង្កើតគណនីបុគ្គលិកបន្ថែមទៀត។`,
                     suggestedPlanKey: nextSuggested
                   });
                   return;
@@ -44777,6 +44786,12 @@ export default function UnifiedAdminDashboard() {
                     <span>•</span>
                     <span>📅 ផុតកំណត់៖ {expiryInfo.formattedExpiry}</span>
                   </div>
+                  {isExpired && Math.abs(expiryInfo.daysLeft || 0) >= 4 && (
+                    <div className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-100/90 border border-rose-300 text-[10px] font-black text-rose-900">
+                      <span>🔒 Soft Lock (&ge; ៤ ថ្ងៃ)៖</span>
+                      <span>កំណត់ត្រឹម ១៥ ទំនិញ • ១ បុគ្គលិក • បិទ Bot Storefront បណ្ដោះអាសន្ន (អាចមើលទិន្នន័យ &amp; ព្រីនរបាយការណ៍បានធម្មតា)</span>
+                    </div>
+                  )}
                   <p className="text-[11px] opacity-80 mt-1">
                     សូមស្កេនបន្តការជាវ ($1, $2, $3.../ខែ) ដើម្បីកុំឱ្យខកខាន ឬរអាក់រអួលដល់ប្រតិបត្តិការលក់ និងកត់ត្រាស្តុក។
                   </p>
@@ -46769,6 +46784,13 @@ export default function UnifiedAdminDashboard() {
           ? getStorePlanExpiryInfo(activeStore)
           : null;
         const showExpiryTopUpAlert = Boolean(modalExpiry && modalExpiry.daysLeft <= 7);
+        const overdueModalDays = modalExpiry?.isExpired ? Math.max(0, Math.abs(modalExpiry.daysLeft || 0)) : 0;
+        const isPaywallLocked = Boolean(
+          modalExpiry &&
+          modalExpiry.isExpired &&
+          overdueModalDays >= 4 &&
+          !activeStore?.settings?.pending_payment
+        );
         const isFreePlan = plan.key === 'FREE';
         const rawAmount = isFreePlan ? 0 : (upgradeBillingCycle === 'yearly' ? plan.priceYearly : plan.priceMonthly);
         const isUpgradingPaidDiff = !isFreePlan && plan.key !== activeStore?.plan;
@@ -46778,6 +46800,53 @@ export default function UnifiedAdminDashboard() {
         const totalAmount = isFreePlan ? 0 : Math.max(0, Number((rawAmount - creditDiscount).toFixed(2)));
         const khrAmount = Math.round(totalAmount * 4100).toLocaleString();
         const requiresSlip = !isFreePlan && totalAmount > 0;
+
+        const handleQuickDowngradeToFree = async () => {
+          if (upgradeSubmitting || !activeStore) return;
+          const freePlan = STORE_PLANS.FREE;
+          setUpgradeSubmitting(true);
+          try {
+            const nowIso = new Date().toISOString();
+            const nextFreeSettings = {
+              ...(activeStore.settings || {}),
+              plan: 'FREE',
+              billing_cycle: 'monthly',
+              plan_expires_at: null,
+              pending_payment: null,
+              pending_plan: null,
+              pending_amount: null,
+              pending_cycle: null
+            };
+            const updatedFreeStore = {
+              ...activeStore,
+              plan: 'FREE',
+              billing_cycle: 'monthly',
+              plan_expires_at: null,
+              max_products: freePlan.maxProducts || 15,
+              max_staff: freePlan.maxStaff || 1,
+              settings: nextFreeSettings
+            };
+            setActiveStore(updatedFreeStore);
+            setActiveStoreState(updatedFreeStore);
+            const stores = getLocalStores().map(s => s.id === updatedFreeStore.id ? updatedFreeStore : s);
+            saveLocalStores(stores);
+            setRegisteredStores(stores);
+            try {
+              await supabase.from('stores').update({
+                plan: 'FREE',
+                max_products: updatedFreeStore.max_products,
+                max_staff: updatedFreeStore.max_staff,
+                settings: nextFreeSettings,
+                updated_at: nowIso
+              }).eq('id', updatedFreeStore.id);
+            } catch (_) {}
+            setUpgradePlanModalOpen(false);
+            setToastNotification('🎁 បានប្ដូរទៅគម្រោង Free ($0) រួចរាល់ — អាចមើលទិន្នន័យ និងព្រីនរបាយការណ៍បានធម្មតា!');
+            setTimeout(() => setToastNotification(null), 5000);
+          } finally {
+            setUpgradeSubmitting(false);
+          }
+        };
 
         return (
           <div className="fixed inset-0 z-[99980] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-200">
@@ -46791,12 +46860,14 @@ export default function UnifiedAdminDashboard() {
                       ? (modalExpiry.isExpired ? 'bg-rose-100 text-rose-600' : 'bg-amber-100 text-amber-600 animate-pulse')
                       : 'bg-orange-50 text-[#ff6a00]'
                   }`}>
-                    {showExpiryTopUpAlert ? (modalExpiry.isExpired ? '🚨' : '⏳') : '💳'}
+                    {isPaywallLocked ? '🔒' : showExpiryTopUpAlert ? (modalExpiry.isExpired ? '🚨' : '⏳') : '💳'}
                   </span>
                   <div className="min-w-0">
                     <h3 className="font-black text-sm sm:text-base text-slate-900 truncate flex items-center gap-2">
                       <span>
-                        {showExpiryTopUpAlert
+                        {isPaywallLocked
+                          ? `🔒 ហាងផុតកំណត់ ${overdueModalDays} ថ្ងៃ — សូម Top Up ឬប្ដូរទៅ Free`
+                          : showExpiryTopUpAlert
                           ? (modalExpiry.isExpired ? 'ផុតកំណត់ប្រើប្រាស់ — សូម Top Up បន្តកញ្ចប់' : 'ជិតផុតកំណត់ — សូម Top Up បន្តកញ្ចប់សេវា')
                           : 'បង់ប្រាក់តាម KHQR & Upload បង្កាន់ដៃ (Slip)'}
                       </span>
@@ -46809,14 +46880,20 @@ export default function UnifiedAdminDashboard() {
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setUpgradePlanModalOpen(false)}
-                  className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 font-black flex items-center justify-center text-sm transition cursor-pointer shrink-0 ml-2"
-                  title="បិទ (រំលឹកពេលក្រោយ)"
-                >
-                  ✕
-                </button>
+                {!isPaywallLocked ? (
+                  <button
+                    type="button"
+                    onClick={() => setUpgradePlanModalOpen(false)}
+                    className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 font-black flex items-center justify-center text-sm transition cursor-pointer shrink-0 ml-2"
+                    title="បិទ (រំលឹកពេលក្រោយ)"
+                  >
+                    ✕
+                  </button>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-black shrink-0 ml-2">
+                    🔒 Lock Paywall
+                  </span>
+                )}
               </div>
 
               {/* ⭐️ SCROLLABLE 2-COLUMN RESPONSIVE BODY ⭐️ */}
@@ -46824,33 +46901,54 @@ export default function UnifiedAdminDashboard() {
 
                 {/* 🚨 EXPIRY / TOP-UP URGENT ALERT STRIP INSIDE CENTER MODAL 🚨 */}
                 {showExpiryTopUpAlert && (
-                  <div className={`p-3.5 sm:p-4 rounded-2xl border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm ${
+                  <div className={`p-3.5 sm:p-4 rounded-2xl border-2 space-y-2.5 shadow-sm ${
                     modalExpiry.isExpired
                       ? 'bg-gradient-to-r from-rose-50 via-red-50 to-orange-50 border-rose-300 text-rose-950'
                       : 'bg-gradient-to-r from-amber-50 via-orange-50 to-yellow-50 border-amber-300 text-amber-950'
                   }`}>
-                    <div className="flex items-start gap-3">
-                      <span className="text-2xl shrink-0">{modalExpiry.isExpired ? '🚨' : '⏳'}</span>
-                      <div className="space-y-0.5">
-                        <p className="text-xs sm:text-sm font-black">
-                          {modalExpiry.daysLeft < 0
-                            ? `កញ្ចប់សេវាកម្មហាង "${activeStore?.name}" បានផុតកំណត់ ${Math.abs(modalExpiry.daysLeft)} ថ្ងៃហើយ!`
-                            : modalExpiry.daysLeft === 0
-                            ? `ថ្ងៃនេះជាថ្ងៃផុតកំណត់ចុងក្រោយនៃកញ្ចប់ហាង "${activeStore?.name}"!`
-                            : `កញ្ចប់សេវាកម្មហាង "${activeStore?.name}" នៅសល់តែ ${modalExpiry.daysLeft} ថ្ងៃទៀតនឹងផុតកំណត់!`}
-                        </p>
-                        <p className="text-[11px] font-semibold opacity-90">
-                          📅 ថ្ងៃផុតកំណត់៖ <b>{modalExpiry.formattedExpiry}</b> • ⏳ {modalExpiry.usedText} — សូមស្កេន KHQR Top Up និង Upload Slip ខាងក្រោម ដើម្បីបន្តដំណើរការលក់ដោយគ្មានការរំខាន។
-                        </p>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <span className="text-2xl shrink-0">{isPaywallLocked ? '🔒' : modalExpiry.isExpired ? '🚨' : '⏳'}</span>
+                        <div className="space-y-0.5">
+                          <p className="text-xs sm:text-sm font-black">
+                            {modalExpiry.daysLeft < 0
+                              ? `កញ្ចប់សេវាកម្មហាង "${activeStore?.name}" បានផុតកំណត់ ${Math.abs(modalExpiry.daysLeft)} ថ្ងៃហើយ!`
+                              : modalExpiry.daysLeft === 0
+                              ? `ថ្ងៃនេះជាថ្ងៃផុតកំណត់ចុងក្រោយនៃកញ្ចប់ហាង "${activeStore?.name}"!`
+                              : `កញ្ចប់សេវាកម្មហាង "${activeStore?.name}" នៅសល់តែ ${modalExpiry.daysLeft} ថ្ងៃទៀតនឹងផុតកំណត់!`}
+                          </p>
+                          <p className="text-[11px] font-semibold opacity-90">
+                            📅 ថ្ងៃផុតកំណត់៖ <b>{modalExpiry.formattedExpiry}</b> • ⏳ {modalExpiry.usedText}
+                            {isPaywallLocked
+                              ? ' — ហាងត្រូវបាន Soft Lock (១៥ ទំនិញ • ១ បុគ្គលិក • បិទ Bot Storefront)។ សូម Upload Slip ខាងក្រោម ឬប្ដូរទៅ Free ដើម្បីបើក Dashboard។'
+                              : ' — សូមស្កេន KHQR Top Up និង Upload Slip ខាងក្រោម ដើម្បីបន្តដំណើរការលក់ដោយគ្មានការរំខាន។'}
+                          </p>
+                        </div>
                       </div>
+                      <span className={`px-3 py-1 rounded-full text-[11px] font-black shrink-0 self-start sm:self-center border ${
+                        modalExpiry.isExpired
+                          ? 'bg-rose-600 text-white border-rose-700'
+                          : 'bg-amber-600 text-white border-amber-700'
+                      }`}>
+                        {modalExpiry.isExpired ? `ផុត ${Math.abs(modalExpiry.daysLeft)} ថ្ងៃ` : `សល់ ${modalExpiry.daysLeft} ថ្ងៃ`}
+                      </span>
                     </div>
-                    <span className={`px-3 py-1 rounded-full text-[11px] font-black shrink-0 self-start sm:self-center border ${
-                      modalExpiry.isExpired
-                        ? 'bg-rose-600 text-white border-rose-700'
-                        : 'bg-amber-600 text-white border-amber-700'
-                    }`}>
-                      {modalExpiry.isExpired ? `ផុត ${Math.abs(modalExpiry.daysLeft)} ថ្ងៃ` : `សល់ ${modalExpiry.daysLeft} ថ្ងៃ`}
-                    </span>
+
+                    {isPaywallLocked && (
+                      <div className="pt-2 border-t border-rose-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-rose-900">
+                          💡 ចង់មើលទិន្នន័យ &amp; ព្រីនរបាយការណ៍សិន? ប្ដូរទៅ Free ($0) ជាបណ្ដោះអាសន្នបានភ្លាម៖
+                        </span>
+                        <button
+                          type="button"
+                          disabled={upgradeSubmitting}
+                          onClick={handleQuickDowngradeToFree}
+                          className="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-50 text-emerald-800 border-2 border-emerald-300 font-black text-xs transition cursor-pointer shrink-0 active:scale-95 shadow-2xs"
+                        >
+                          🎁 ប្ដូរទៅគម្រោង Free ($0) ដើម្បីបើកប្រើ
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 

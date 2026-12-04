@@ -3,6 +3,7 @@ import { generateInvoicePdf } from '../../../lib/generateInvoicePdf';
 import { supabase } from '../../../supabase';
 import { getStoreSecretsServer } from '../../../lib/supabaseServer';
 import { getVerifiedSessionFromRequest, timingSafeEqualStr } from '../../../lib/serverAuth';
+import { getStorePlanExpiryInfo } from '../../../lib/stores';
 
 // Telegram Bot API strictly rejects inline keyboard button URLs pointing to localhost or private IPs.
 // This validator ensures only valid public URLs are sent in inline_keyboard buttons to prevent 400 Bad Request.
@@ -70,6 +71,7 @@ export async function POST(request) {
     let token = '';
     let chat = (chatId || '').trim();
     let isFallbackToCentralBot = false;
+    let resolvedStoreRowForPolicy = null;
 
     // ⭐️ កំណត់សម្គាល់សកម្មភាពកម្រិត Platform Master Admin (ចុះឈ្មោះហាងថ្មី & បង់ប្រាក់ Slip)
     const isPlatformAction = [
@@ -92,6 +94,7 @@ export async function POST(request) {
         ? storeId
         : (storeSlug || storeId || 'store_default_sabayluk');
       const storeSec = await getStoreSecretsServer(targetKey);
+      resolvedStoreRowForPolicy = storeSec?.storeRow || null;
       token = (storeSec.telegramBotToken || '').trim();
       if (!chat) chat = (storeSec.telegramChatId || '').trim();
 
@@ -561,6 +564,24 @@ export async function POST(request) {
         `⏰ <b>ពេលវេលា:</b> ${new Date().toLocaleString('km-KH')}\n\n` +
         `<i>ប្រព័ន្ធនឹងផ្ញើសារ និងវិក្កយបត្រ PDF ស្វ័យប្រវត្តិចូលទីនេះរាល់ពេលមានការបញ្ជាទិញ ឬទំនិញជិតអស់ស្តុក!</i>`;
     } else if (action === 'new_order' || action === 'send_invoice') {
+      // Option A Soft Lock: Pause Storefront Telegram Order Bot when store is overdue >= 4 days (paid plans only)
+      if (
+        action === 'new_order' &&
+        resolvedStoreRowForPolicy &&
+        resolvedStoreRowForPolicy.id !== 'store_default_sabayluk' &&
+        resolvedStoreRowForPolicy.plan !== 'FREE' &&
+        !resolvedStoreRowForPolicy.settings?.pending_payment
+      ) {
+        const expCheck = getStorePlanExpiryInfo(resolvedStoreRowForPolicy);
+        const overdue = expCheck?.isExpired ? Math.max(0, Math.abs(expCheck.daysLeft || 0)) : 0;
+        if (expCheck?.isExpired && overdue >= 4) {
+          return NextResponse.json({
+            success: false,
+            softLocked: true,
+            message: `⏸️ Telegram Bot Storefront របស់ហាង "${resolvedStoreRowForPolicy.name}" ត្រូវបានផ្អាកបណ្ដោះអាសន្ន (ផុតកំណត់ ${overdue} ថ្ងៃ)។ សូមបន្តកញ្ចប់ ឬប្ដូរទៅ Free Plan។`
+          });
+        }
+      }
       const ord = order || {};
       const orderItems = Array.isArray(ord.items) ? ord.items.filter(it => !it.is_tax_meta && !it.is_delivery_meta) : [];
       const taxMeta = Array.isArray(ord.items) ? ord.items.find(it => it.is_tax_meta) : null;
