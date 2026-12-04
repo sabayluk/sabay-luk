@@ -29041,9 +29041,28 @@ export default function UnifiedAdminDashboard() {
     const proration = getPlanProrationInfo(activeStore);
 
     // Filter, deduplicate & sort store's subscription payments newest-first
+    const activePendingPay = activeStore?.settings?.pending_payment;
+    const activeCloudHistory = Array.isArray(activeStore?.settings?.subscription_payments)
+      ? activeStore.settings.subscription_payments
+      : [];
+    const activePendingIsFinalized = Boolean(
+      activePendingPay?.id &&
+      activeCloudHistory.some(sp => sp && sp.id === activePendingPay.id && (sp.status === 'APPROVED' || sp.status === 'REJECTED'))
+    );
+    const activePendingId = (
+      activePendingPay?.id &&
+      !activePendingIsFinalized &&
+      activePendingPay.status !== 'APPROVED' &&
+      activePendingPay.status !== 'REJECTED'
+    ) ? activePendingPay.id : null;
+
     const storePayments = (() => {
       const seenIds = new Set();
-      const filtered = (allSubscriptionPayments || []).filter(p => {
+      const sourceList = [...(allSubscriptionPayments || [])];
+      if (activePendingId && !sourceList.some(p => p && p.id === activePendingId)) {
+        sourceList.unshift({ ...activePendingPay, status: 'PENDING' });
+      }
+      const filtered = sourceList.filter(p => {
         if (!p || !p.id) return false;
         const belongs = p.store_id === activeStore?.id ||
           (activeStore?.slug && (p.store_id === activeStore.slug || p.store_name?.toLowerCase() === activeStore.slug.toLowerCase())) ||
@@ -29051,7 +29070,7 @@ export default function UnifiedAdminDashboard() {
         if (!belongs || seenIds.has(p.id)) return false;
         seenIds.add(p.id);
         return true;
-      });
+      }).map(p => (activePendingId && p.id === activePendingId ? { ...p, status: 'PENDING' } : p));
       const hasReal = filtered.some(p => !/^(SUB_INIT_|SUB_REG_)/.test(String(p.id)));
       return filtered
         .filter(p => !(hasReal && /^(SUB_INIT_|SUB_REG_)/.test(String(p.id))))
