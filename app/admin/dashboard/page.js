@@ -28989,37 +28989,23 @@ export default function UnifiedAdminDashboard() {
         } catch (_) {}
       }
 
-      // 3. Record single payment in Supabase & local state (keeps store active without resetting status)
-      const submittedPay = await submitSubscriptionPayment({
+      // 3. Record single payment in Supabase & local state (also sends single authoritative Telegram alert)
+      await submitSubscriptionPayment({
         storeId: activeStore?.id || 'store_default_sabayluk',
+        storeSlug: activeStore?.slug || '',
         storeName: activeStore?.name || 'My Store',
+        ownerName: activeStore?.owner_name || '',
+        ownerEmail: activeStore?.owner_email || '',
         customerPhone: activeStore?.phone || '',
         planKey: selectedUpgradePlan.key,
         planName: planInfo.name,
         billingCycle: upgradeBillingCycle,
         amount: totalAmount,
+        amountDisplay: `$${totalAmount}${creditDiscount > 0 ? ` (តម្លៃដើម $${rawAmount} - កាត់កងសល់ $${creditDiscount.toFixed(2)})` : ''}`,
         slipUrl: finalSlipUrl,
+        ref: upgradeTxRef || '',
         notes: upgradeTxRef ? `Ref: ${upgradeTxRef} (តម្លៃដើម ${rawAmount} - កាត់កងសល់ ${creditDiscount.toFixed(2)} = ត្រូវបង់ ${totalAmount})` : `ស្នើសុំដំឡើងគម្រោង ${selectedUpgradePlan.name} (${upgradeBillingCycle === 'yearly' ? 'ប្រចាំឆ្នាំ' : 'ប្រចាំខែ'}) - កាត់កងសល់ ${creditDiscount.toFixed(2)} ត្រូវបង់ ${totalAmount}`
       });
-
-      // 4. Send instant Telegram notification to Master Admin (skip if deduplicated duplicate submit)
-      if (!submittedPay?.deduplicated) {
-        try {
-          fetch('/api/telegram', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              action: 'store_plan_upgrade_requested',
-              store: activeStore,
-              newPlan: planInfo.name,
-              cycle: upgradeBillingCycle === 'yearly' ? 'ប្រចាំឆ្នាំ (Yearly)' : 'ប្រចាំខែ (Monthly)',
-              amount: `${totalAmount}${creditDiscount > 0 ? ` (តម្លៃដើម ${rawAmount} - កាត់កងសល់ ${creditDiscount.toFixed(2)})` : ''}`,
-              slipUrl: finalSlipUrl,
-              ref: upgradeTxRef || ''
-            })
-          }).catch(() => {});
-        } catch (_) {}
-      }
 
       // Refresh stores + payments list cleanly so UI & activeStore reflect single authoritative state
       const localStoresNow = getLocalStores();
