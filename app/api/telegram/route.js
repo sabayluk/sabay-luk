@@ -88,7 +88,9 @@ export async function POST(request) {
       token = (masterSec.telegramBotToken || DEFAULT_PLATFORM_BOT_TOKEN).trim();
       chat = (masterSec.telegramChatId || DEFAULT_PLATFORM_CHAT_ID).trim();
     } else {
-      const targetKey = storeSlug || storeId || 'store_default_sabayluk';
+      const targetKey = (storeId && storeId !== 'store_default_sabayluk')
+        ? storeId
+        : (storeSlug || storeId || 'store_default_sabayluk');
       const storeSec = await getStoreSecretsServer(targetKey);
       token = (storeSec.telegramBotToken || '').trim();
       if (!chat) chat = (storeSec.telegramChatId || '').trim();
@@ -238,7 +240,7 @@ export async function POST(request) {
             const ownerSec = await getStoreSecretsServer(storeLookupKey);
             const ownerBot = (ownerSec.telegramBotToken || token || '').trim();
             const ownerChat = (ownerSec.telegramChatId || st.settings?.telegramChatId || '').trim();
-            if (ownerBot && ownerChat && ownerChat !== chat) {
+            if (ownerBot && ownerChat && (ownerChat !== chat || ownerBot !== token)) {
               const ownerMsg =
                 `🌸🎉 <b>សូមអបអរសាទរ! ហាង & គម្រោងរបស់អ្នកត្រូវបានអនុម័តហើយ!</b> 💐\n` +
                 `━━━━━━━━━━━━━━━━━━\n` +
@@ -381,48 +383,118 @@ export async function POST(request) {
         ];
       }
 
-      // ⭐️ DUAL DISPATCH: ផ្ញើទៅទាំង Telegram ម្ចាស់ហាង និង Telegram Master Owner (ពី store_secrets សម្ងាត់) ⭐️
+      // ⭐️ DUAL DISPATCH: ផ្ញើទៅ Bot & Chat ផ្ទាល់របស់ហាង (ពី API & Bot / store_secrets) និង Master Owner ដាច់ដោយឡែកពីគ្នា ⭐️
       const masterSecDual = await getStoreSecretsServer('store_default_sabayluk');
       const masterToken = (masterSecDual.telegramBotToken || DEFAULT_PLATFORM_BOT_TOKEN).trim();
       const masterChat = (masterSecDual.telegramChatId || DEFAULT_PLATFORM_CHAT_ID).trim();
 
-      const alertPayload = {
-        chat_id: chat,
-        text: finalMessage,
-        parse_mode: 'HTML'
-      };
-      if (inlineKeyboard && inlineKeyboard.length > 0) {
-        // Sanitize inline_keyboard: ensure only valid public URLs are included to avoid Telegram 400 Bad Request
-        const sanitizedKb = inlineKeyboard
-          .map(row => (Array.isArray(row) ? row.filter(btn => !btn.url || isValidTelegramUrl(btn.url)) : []))
-          .filter(row => row.length > 0);
-        if (sanitizedKb.length > 0) {
-          alertPayload.reply_markup = { inline_keyboard: sanitizedKb };
-        }
-      }
+      const ownerLookupKey = (storeId && storeId !== 'store_default_sabayluk') ? storeId : (storeSlug || storeId);
+      const ownerSecDual = ownerLookupKey ? await getStoreSecretsServer(ownerLookupKey) : {};
+      const storeOwnBot = (ownerSecDual?.telegramBotToken || '').trim();
+      let storeOwnChat = (
+        ownerSecDual?.telegramChatId ||
+        ownerSecDual?.storeRow?.settings?.telegramChatId ||
+        body.telegramChatId ||
+        body.telegram ||
+        ownerSecDual?.storeRow?.telegram ||
+        ''
+      ).trim();
 
-      // 1. Send to Store Owner's Telegram
+      const botForStoreOwner = storeOwnBot || masterToken;
+      let resolvedStoreChat = storeOwnChat;
       let storeSendRes = null;
-      if (token && chat) {
+      let storeSendError = '';
+      let sentToStoreOwner = false;
+
+      // Resolve @username to numeric chat_id via bot getUpdates if needed
+      if (botForStoreOwner && resolvedStoreChat && !/^-?\d+$/.test(resolvedStoreChat)) {
+        const cleanHandle = resolvedStoreChat.replace(/^@/, '').toLowerCase().trim();
+        let foundNumeric = '';
         try {
-          const sRes = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(alertPayload)
-          });
-          storeSendRes = await sRes.json();
-        } catch (e) {
-          console.warn('Telegram send to store owner failed:', e);
+          const updRes = await fetch(`https://api.telegram.org/bot${botForStoreOwner}/getUpdates?limit=100`);
+          const updData = await updRes.json();
+          if (updData?.ok && Array.isArray(updData.result)) {
+            for (let i = updData.result.length - 1; i >= 0; i--) {
+              const u = updData.result[i];
+              const fromUser = u.message?.from || u.callback_query?.from;
+              const chatObj = u.message?.chat;
+              if (fromUser?.username && fromUser.username.toLowerCase() === cleanHandle) {
+                foundNumeric = String(fromUser.id);
+                break;
+              }
+              if (chatObj?.username && chatObj.username.toLowerCase() === cleanHandle) {
+                foundNumeric = String(chatObj.id);
+                break;
+              }
+            }
+          }
+        } catch (_) {}
+        if (foundNumeric) {
+          resolvedStoreChat = foundNumeric;
+        } else {
+          resolvedStoreChat = '';
+          storeSendError = `ហាងមិនទាន់កំណត់លេខ Chat ID ក្នុង API & Bot ហើយ @${cleanHandle} មិនទាន់ចុច Start លើ Bot`;
         }
       }
 
-      // 2. Send to Platform Master Owner Telegram (if different destination)
+      const sanitizedKb = Array.isArray(inlineKeyboard) && inlineKeyboard.length > 0
+        ? inlineKeyboard
+            .map(row => (Array.isArray(row) ? row.filter(btn => !btn.url || isValidTelegramUrl(btn.url)) : []))
+            .filter(row => row.length > 0)
+        : [];
+
+      // 1. Send directly to Store Owner's connected Bot & Chat ID
+      if (!storeOwnBot && !resolvedStoreChat) {
+        storeSendError = storeSendError || 'ហាងនេះមិនទាន់ភ្ជាប់ Telegram Bot Token & Chat ID ក្នុង API & Bot ទេ';
+      } else if (botForStoreOwner && resolvedStoreChat) {
+        // Guard: if using Central Bot (no own bot) and destination is identical to Master Chat, avoid sending Central Admin echo pretending to be store
+        const isIdenticalCentralOnly = !storeOwnBot && masterChat && resolvedStoreChat === masterChat;
+        if (isIdenticalCentralOnly) {
+          storeSendError = 'ហាងនេះមិនទាន់ភ្ជាប់ Bot Token ផ្ទាល់ខ្លួន និង Chat ID ខុសពី Admin ទេ';
+        } else {
+          try {
+            const storePayload = {
+              chat_id: resolvedStoreChat,
+              text: finalMessage,
+              parse_mode: 'HTML',
+              ...(sanitizedKb.length > 0 ? { reply_markup: { inline_keyboard: sanitizedKb } } : {})
+            };
+            const sRes = await fetch(`https://api.telegram.org/bot${botForStoreOwner}/sendMessage`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(storePayload)
+            });
+            storeSendRes = await sRes.json();
+            if (storeSendRes?.ok) {
+              sentToStoreOwner = true;
+            } else {
+              storeSendError = storeSendRes?.description || 'Telegram API rejected store message';
+            }
+          } catch (e) {
+            storeSendError = e?.message || 'Telegram send to store owner failed';
+          }
+        }
+      } else if (storeOwnBot && !resolvedStoreChat) {
+        storeSendError = 'ហាងបានដាក់ Bot Token រួច តែខ្វះ Telegram Chat ID ក្នុង API & Bot';
+      }
+
+      // 2. Send honest copy/status to Platform Master Owner Telegram (when distinct destination or store failed)
       let masterSendRes = null;
-      if (masterToken && masterChat && (masterChat !== chat || masterToken !== token)) {
+      const shouldSendMasterCopy = Boolean(
+        masterToken &&
+        masterChat &&
+        (!sentToStoreOwner || masterChat !== resolvedStoreChat || masterToken !== botForStoreOwner)
+      );
+      if (shouldSendMasterCopy) {
         try {
+          const masterPrefix = sentToStoreOwner
+            ? `📨 <i>[ច្បាប់ចម្លងជូន Master Admin • បានផ្ញើដល់ Telegram ហាងរួចរាល់]</i>\n`
+            : `⚠️ <i>[ផ្ញើដល់តែ Admin • មិនទាន់ផ្ញើទៅហាងទេ: ${escapeHtml(storeSendError)}]</i>\n`;
           const mPayload = {
-            ...alertPayload,
-            chat_id: masterChat
+            chat_id: masterChat,
+            text: masterPrefix + finalMessage,
+            parse_mode: 'HTML',
+            ...(sanitizedKb.length > 0 ? { reply_markup: { inline_keyboard: sanitizedKb } } : {})
           };
           const mRes = await fetch(`https://api.telegram.org/bot${masterToken}/sendMessage`, {
             method: 'POST',
@@ -436,8 +508,15 @@ export async function POST(request) {
       }
 
       return NextResponse.json({
-        success: true,
-        message: 'បានផ្ញើសារ Alert ជិតផុតកំណត់ទៅ Telegram ម្ចាស់ហាង និង Owner ជោគជ័យ!',
+        success: sentToStoreOwner || Boolean(masterSendRes?.ok),
+        sentToStoreOwner,
+        sentToMasterAdmin: Boolean(masterSendRes?.ok),
+        usedStoreBot: Boolean(storeOwnBot && sentToStoreOwner),
+        storeBotUsername: ownerSecDual?.telegramBotUsername || null,
+        storeSendError: storeSendError || null,
+        message: sentToStoreOwner
+          ? `✅ បានផ្ញើសារ Alert ទៅ Telegram ហាង "${stName}"${ownerSecDual?.telegramBotUsername ? ` (@${ownerSecDual.telegramBotUsername})` : ''} រួចរាល់!`
+          : `⚠️ ផ្ញើបានតែ Admin ទេ — ហាង "${stName}": ${storeSendError}`,
         storeSend: storeSendRes,
         masterSend: masterSendRes
       });

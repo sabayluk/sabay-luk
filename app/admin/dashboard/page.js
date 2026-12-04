@@ -5677,7 +5677,7 @@ export default function UnifiedAdminDashboard() {
     fetch(`/api/store-secrets?storeId=${encodeURIComponent(sid)}`)
       .then(async r => ({ status: r.status, data: await r.json().catch(() => ({})) }))
       .then(({ status, data }) => {
-        if (status === 401 || data?.authRequired) {
+        if (status === 401 || status === 403 || data?.authRequired) {
           setTelegramVaultMeta(prev => ({ ...prev, authRequired: true }));
           return;
         }
@@ -5789,8 +5789,11 @@ export default function UnifiedAdminDashboard() {
             abaApiKey: newAbaApiKeyInput.trim() || undefined
           })
         });
-        const secData = await secRes.json();
+        const secData = await secRes.json().catch(() => ({}));
         if (!secRes.ok || !secData?.success) {
+          if (secRes.status === 401 || secRes.status === 403 || secData?.authRequired) {
+            setTelegramVaultMeta(prev => ({ ...prev, authRequired: true }));
+          }
           const errMsg = secData?.message || 'មិនអាចរក្សាទុក Bot Token បានទេ!';
           setTelegramStatusMsg('❌ ' + errMsg);
           alert('❌ ' + errMsg);
@@ -5805,12 +5808,17 @@ export default function UnifiedAdminDashboard() {
           tokenMasked: secData.tokenMasked || '',
           vaultActive: savedToVaultFlag,
           abaKeyConfigured: vaultAbaConfigured,
-          source: savedToVaultFlag ? 'store_secrets' : 'fallback'
+          source: savedToVaultFlag ? 'store_secrets' : 'fallback',
+          authRequired: false
         });
         setNewBotTokenInput('');
         setNewAbaApiKeyInput('');
       } catch (secErr) {
         console.warn('Vault save error:', secErr);
+        const netMsg = '❌ មិនអាចតភ្ជាប់ទៅ Server ដើម្បីរក្សាទុក Bot Token បានទេ! សូមពិនិត្យអ៊ីនធឺណិត និងព្យាយាមម្ដងទៀត។';
+        setTelegramStatusMsg(netMsg);
+        alert(netMsg);
+        return;
       }
     }
 
@@ -5876,30 +5884,30 @@ export default function UnifiedAdminDashboard() {
     setExchangeRate(Number(updatedSettings.exchangeRate) || 4100);
 
     // ⭐️ SYNC TO SUPABASE CLOUD DATABASE (stores table) ⭐️
-    // ចំណាំ: បើ sectionType === 'telegram' | 'payway' គឺ /api/store-secrets បាន Sync រួចហើយ (ហាមសរសេរជាន់លុប Token ពេល Vault មិនទាន់បើក!)
+    // ចំណាំ: រក្សាទុក token fallback ក្នុង curRow.settings ប្រសិនបើ Vault មិនទាន់បើក ហើយ sync ការកំណត់ផ្សេងៗ (lowStockThreshold...)
     try {
-      if (sectionType !== 'telegram' && sectionType !== 'payway') {
-        const { data: curRow } = await supabase.from('stores').select('settings').eq('id', storeId).maybeSingle();
-        const preservedFallback = !savedToVaultFlag && curRow?.settings?.telegramBotToken
-          ? { telegramBotToken: curRow.settings.telegramBotToken }
-          : {};
-        const { error: dbErr } = await supabase
-          .from('stores')
-          .update({
+      const { data: curRow } = await supabase.from('stores').select('settings').eq('id', storeId).maybeSingle();
+      const preservedFallback = !savedToVaultFlag && curRow?.settings?.telegramBotToken
+        ? { telegramBotToken: curRow.settings.telegramBotToken }
+        : {};
+      const { error: dbErr } = await supabase
+        .from('stores')
+        .update({
+          ...(sectionType !== 'telegram' && sectionType !== 'payway' ? {
             name: updatedSettings.storeName || activeStore?.name || 'SABAY LUK',
             phone: updatedSettings.phone || activeStore?.phone || '',
             telegram: cleanTg || activeStore?.telegram || '',
-            address: updatedSettings.address || activeStore?.address || '',
-            settings: { ...(curRow?.settings || {}), ...updatedSettings, ...preservedFallback },
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', storeId);
+            address: updatedSettings.address || activeStore?.address || ''
+          } : {}),
+          settings: { ...(curRow?.settings || {}), ...updatedSettings, ...preservedFallback },
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', storeId);
 
-        if (dbErr) {
-          console.warn('Supabase store update warning:', dbErr);
-        } else {
-          console.log('✅ Successfully synced store settings to Supabase for store:', storeId);
-        }
+      if (dbErr) {
+        console.warn('Supabase store update warning:', dbErr);
+      } else {
+        console.log('✅ Successfully synced store settings to Supabase for store:', storeId);
       }
     } catch (err) {
       console.warn('Failed to update Supabase stores table:', err);
@@ -5912,7 +5920,11 @@ export default function UnifiedAdminDashboard() {
     }
 
     if (sectionType === 'telegram') {
-      setTelegramStatusMsg(`✅ បានរក្សាទុកការកំណត់ Telegram Bot សម្រាប់ហាង "${activeStore?.name || 'SABAY LUK'}" ជោគជ័យ!`);
+      setTelegramStatusMsg(
+        vaultSavedConfigured
+          ? `✅ បានរក្សាទុក Telegram Bot (${cleanBotUser ? `@${cleanBotUser}` : activeStore?.name}) ចូល Server ជោគជ័យ! ចុច "សាកល្បងផ្ញើសារ Test Telegram" ដើម្បីផ្ទៀងផ្ទាត់។`
+          : `⚠️ បានរក្សាទុក Chat ID រួច តែមិនទាន់មាន Telegram Bot Token ទេ — សូមបញ្ចូល Bot Token ពី @BotFather ហើយចុចរក្សាទុក។`
+      );
       setTimeout(() => setTelegramStatusMsg(''), 4000);
     } else if (sectionType === 'payway') {
       setPaywayStatusMsg(`✅ បានរក្សាទុក ABA Payway Merchant ID សម្រាប់ហាង "${activeStore?.name || 'SABAY LUK'}" ជោគជ័យ!`);
@@ -23839,12 +23851,15 @@ export default function UnifiedAdminDashboard() {
                   setToastNotification('⏳ កំពុងផ្ញើ Telegram Alert ទៅគ្រប់ហាងជិតផុតកំណត់...');
                   const res = await sendAllExpiringStoresTelegramAlerts(registeredStores, { force: true });
                   setIsSendingAllExpiryAlerts(false);
-                  if (res.success) {
-                    setToastNotification(`✅ បានផ្ញើ Telegram Alert ទៅកាន់ ${res.sentCount}/${res.totalExpiring} ហាងជោគជ័យ!`);
+                  if (res.success && res.sentToStoreCount > 0) {
+                    setToastNotification(`✅ បានផ្ញើ Telegram Alert ទៅ Bot ម្ចាស់ហាងចំនួន ${res.sentToStoreCount}/${res.totalExpiring} ហាងជោគជ័យ!`);
+                  } else if (res.success && res.totalExpiring > 0) {
+                    const firstErr = res.results?.[0]?.storeSendError || 'ហាងមិនទាន់ភ្ជាប់ Bot Token & Chat ID ក្នុង API & Bot';
+                    setToastNotification(`⚠️ ផ្ញើបានតែ Admin ទេ (0/${res.totalExpiring} ដល់ហាង): ${firstErr}`);
                   } else {
                     setToastNotification('⚠️ បរាជ័យក្នុងការផ្ញើ Telegram Alert');
                   }
-                  setTimeout(() => setToastNotification(null), 4000);
+                  setTimeout(() => setToastNotification(null), 6000);
                 }}
                 className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700 text-white text-xs font-black transition cursor-pointer shadow-xs active:scale-95 flex items-center gap-1.5"
               >
@@ -24250,12 +24265,14 @@ export default function UnifiedAdminDashboard() {
                                         onClick={async () => {
                                           setToastNotification(`⏳ កំពុងផ្ញើ Alert Telegram សម្រាប់ហាង "${st.name}"...`);
                                           const res = await sendStorePlanExpiryTelegramAlert(st, { force: true });
-                                          if (res.success) {
-                                            setToastNotification(`✅ បានផ្ញើ Alert ទៅ Telegram ម្ចាស់ហាង និង Owner ជោគជ័យ!`);
+                                          if (res.success && res.sentToStoreOwner) {
+                                            setToastNotification(`✅ បានផ្ញើ Alert ទៅ Telegram Bot ហាង "${st.name}"${res.storeBotUsername ? ` (@${res.storeBotUsername})` : ''} ជោគជ័យ!`);
+                                          } else if (res.success) {
+                                            setToastNotification(`⚠️ ផ្ញើបានតែ Admin ទេ — ហាង "${st.name}": ${res.storeSendError || 'មិនទាន់ភ្ជាប់ Bot Token & Chat ID'}`);
                                           } else {
                                             setToastNotification(`⚠️ ផ្ញើមិនបាន: ${res.error || res.reason}`);
                                           }
-                                          setTimeout(() => setToastNotification(null), 4000);
+                                          setTimeout(() => setToastNotification(null), 6000);
                                         }}
                                         className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 transition cursor-pointer flex items-center gap-0.5 shadow-2xs"
                                         title="ផ្ញើសារ Alert រំលឹកទៅ Telegram ម្ចាស់ហាង និង Telegram Owner ភ្លាមៗ"
@@ -41956,24 +41973,33 @@ export default function UnifiedAdminDashboard() {
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-black text-gray-700 uppercase tracking-wider mb-2">
-                    Telegram Bot Token (Server Vault 🔐) <span className="text-red-500">*</span>
+                  <label className="block text-xs font-black text-gray-700 uppercase tracking-wider mb-2 flex items-center justify-between gap-2">
+                    <span>Telegram Bot Token (Server Vault 🔐) <span className="text-red-500">*</span></span>
+                    {(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) && (
+                      <span className="text-[10px] font-black text-emerald-700 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full">
+                        ✓ បានរក្សាទុក
+                      </span>
+                    )}
                   </label>
                   <input 
                     type="password" 
                     value={newBotTokenInput} 
                     onChange={(e) => setNewBotTokenInput(e.target.value.trim())}
-                    placeholder={(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) ? '•••••••• (រក្សាទុកក្នុង Server សម្ងាត់រួចរាល់ — វាយថ្មីបើចង់ប្តូរ)' : 'ឧ. 7123456789:AAHxxxxx_xxxxxxxxxxxxxxx'} 
-                    className="w-full border-2 border-gray-200 p-3 rounded-2xl text-xs font-mono focus:border-blue-500 outline-none transition bg-white" 
+                    placeholder={(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) ? `🔐 រក្សាទុករួច ${telegramVaultMeta?.tokenMasked ? `(${telegramVaultMeta.tokenMasked})` : '••••'} — វាយថ្មីបើចង់ប្តូរ` : 'ឧ. 7123456789:AAHxxxxx_xxxxxxxxxxxxxxx'} 
+                    className={`w-full border-2 p-3 rounded-2xl text-xs font-mono focus:border-blue-500 outline-none transition ${
+                      (storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) && !newBotTokenInput
+                        ? 'border-emerald-400 bg-emerald-50/40 placeholder:text-emerald-700 placeholder:font-bold'
+                        : 'border-gray-200 bg-white'
+                    }`} 
                   />
                   {(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) ? (
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        🔐 បានការពារក្នុង Server Vault {telegramVaultMeta?.tokenMasked ? `(${telegramVaultMeta.tokenMasked})` : ''}
+                        🔐 Token ត្រូវបានការពារក្នុង Server {telegramVaultMeta?.tokenMasked ? `(${telegramVaultMeta.tokenMasked})` : ''}
                       </span>
-                      {!telegramVaultMeta?.vaultActive && (
-                        <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
-                          ⚠️ សូមដាក់ SUPABASE_SERVICE_ROLE_KEY & Run SQL
+                      {!telegramVaultMeta?.vaultActive && telegramVaultMeta?.source && telegramVaultMeta.source !== 'store_secrets' && (
+                        <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
+                          ✓ Fallback Database Mode
                         </span>
                       )}
                     </div>
