@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { supabase, normalizeEnableTax } from '../../supabase';
 import { renderCategorySvg, getDefaultCategoriesForStore } from '../../lib/categoryIcons';
-import { getActiveStore, isItemBelongsToStore, fetchStoreBySlug, DEFAULT_FLAGSHIP_STORE } from '../../lib/stores';
+import { getActiveStore, isItemBelongsToStore, fetchStoreBySlug, DEFAULT_FLAGSHIP_STORE, isStoreOverdueSuspended } from '../../lib/stores';
 import { getInvoiceUrl, openInvoiceInBrowser } from '../../lib/openInvoice';
 import LocationPickerModal from './LocationPickerModal';
 import { compressImage, compressImageToDataUrl, compressMediaFile } from '../../lib/imageOptimizer';
@@ -3044,6 +3044,45 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
   return (
     <div className={`min-h-screen font-sans transition-colors duration-300 ${themeMode === 'dark' ? 'bg-[#0b0f19] text-gray-100 dark' : 'bg-[#fafafa] text-gray-900'} selection:bg-orange-500 selection:text-white pb-16 md:pb-0`}>
       
+      {/* 🛑 STOREFRONT PAUSED / AUTO-SUSPENDED OVERLAY (OVERDUE > 7 DAYS OR SUSPENDED — ZERO DATA DELETED) 🛑 */}
+      {currentStore && currentStore.id !== 'store_default_sabayluk' && isStoreOverdueSuspended(currentStore) && (
+        <div className="fixed inset-0 z-[99990] bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="max-w-lg w-full bg-white text-slate-900 rounded-3xl p-6 sm:p-8 shadow-2xl border-2 border-rose-200 text-center space-y-5">
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-100 text-rose-600 border border-rose-200 flex items-center justify-center text-3xl shadow-sm">
+              🛑
+            </div>
+            <div className="space-y-2">
+              <span className="inline-block px-3 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-black uppercase tracking-wider">
+                Store Temporarily Paused
+              </span>
+              <h2 className="text-lg sm:text-xl font-black text-slate-900 leading-snug">
+                {currentStore?.name || 'ហាង'}
+              </h2>
+              <p className="text-sm sm:text-base font-black text-rose-700 leading-relaxed">
+                ហាងកំពុងផ្អាកដំណើរការបណ្ដោះអាសន្ន — សូមម្ចាស់ហាងធ្វើការ Top Up បន្តកញ្ចប់
+              </p>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                🛡️ រាល់ទិន្នន័យទំនិញ និងប្រវត្តិការបញ្ជាទិញរបស់ហាងត្រូវបានរក្សាទុកសុវត្ថិភាព ១០០% មិនមានការលុបចោលឡើយ។ ពេលម្ចាស់ហាងបន្តកញ្ចប់រួច មុខហាងនឹងបើកដំណើរការវិញភ្លាមៗ!
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+              <a
+                href="/admin/dashboard"
+                className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-gradient-to-r from-[#ff6a00] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white font-black text-xs shadow-lg shadow-orange-500/25 transition"
+              >
+                🔑 ចូល Dashboard ដើម្បី Top Up បន្តកញ្ចប់
+              </a>
+              <a
+                href={`/plans?store=${encodeURIComponent(currentStore?.slug || currentStore?.id || '')}`}
+                className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-black text-xs border border-slate-200 transition"
+              >
+                💳 មើលគម្រោងបង់ប្រាក់
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ⚠️ SUSPENDED STORE NOTICE (ហាងត្រូវបានផ្អាកដំណើរការជាបណ្តោះអាសន្ន) ⚠️ */}
       {currentStore?.status === 'SUSPENDED' && (
         <div className="bg-gradient-to-r from-rose-700 via-rose-600 to-rose-700 text-white text-xs sm:text-sm py-3 px-4 text-center font-bold sticky top-0 z-[110] shadow-lg flex flex-wrap items-center justify-center gap-2">

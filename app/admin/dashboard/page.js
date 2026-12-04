@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { supabase, normalizeEnableTax } from '../../../supabase';
-import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, STORE_PLANS, checkStorePlanLimit, getEffectiveStorePlanLimits, getStorePlanExpiryInfo, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, deleteSubscriptionPayment, approveStoreDirectly, acknowledgeStoreCelebration, resolvePlatformBankDetails, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
+import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, STORE_PLANS, checkStorePlanLimit, getEffectiveStorePlanLimits, getStorePlanExpiryInfo, isStoreOverdueSuspended, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, deleteSubscriptionPayment, approveStoreDirectly, acknowledgeStoreCelebration, resolvePlatformBankDetails, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
 import { sendStorePlanExpiryTelegramAlert, sendAllExpiringStoresTelegramAlerts, filterExpiringStores, getPhnomPenhDateStr, isExpiryAlertSentToday } from '../../../lib/planExpiryAlertEngine';
 // ⭐️ Lazy-loaded XLSX for fast initial bundle & zero page freeze ⭐️
 let _cachedXlsx = null;
@@ -4620,6 +4620,18 @@ export default function UnifiedAdminDashboard() {
         .catch(() => {});
     }
 
+    const overdueDays = expiry.isExpired ? Math.max(0, Math.abs(expiry.daysLeft || 0)) : 0;
+    const hasPendingSlip = Boolean(activeStore.settings?.pending_payment);
+
+    // 1.5 Auto Suspend ប្រសិនបើផុតកំណត់លើស +7 ថ្ងៃ (រក្សាទុកទិន្នន័យ products, orders, customers ១០០% មិនលុបឡើយ)
+    if (overdueDays > 7 && !hasPendingSlip && activeStore.status !== 'SUSPENDED') {
+      suspendStore(activeStore.id, 'ផុតកំណត់បង់ប្រាក់លើស ៧ ថ្ងៃ (Auto Suspend — រក្សាទុកទិន្នន័យ ១០០%)')
+        .then((susp) => {
+          if (susp) setActiveStoreState(susp);
+        })
+        .catch(() => {});
+    }
+
     // 2. លោតផ្ទាំង Top Up នៅចំកណ្ដាលអេក្រង់ Dashboard ម្ចាស់ហាង (ពេល <= 7 ថ្ងៃ ឬផុតកំណត់)
     //    ប្រសិនបើផុតកំណត់ >= 4 ថ្ងៃ (Option B Strict Paywall): បង្ខំឱ្យលោតជានិច្ច ដោយដកប៊ូតុង ✕ ចេញ ទាល់តែ Upload Slip ឬប្ដូរទៅ Free!
     const celebPending = Boolean(
@@ -4628,9 +4640,7 @@ export default function UnifiedAdminDashboard() {
         !activeStore.settings?.approval_celebration?.ack_by_owner &&
         !localStorage.getItem(`sabay_seen_celeb_${activeStore.settings.approval_celebration.id}`))
     );
-    const hasPendingSlip = Boolean(activeStore.settings?.pending_payment);
-    const overdueDays = expiry.isExpired ? Math.max(0, Math.abs(expiry.daysLeft || 0)) : 0;
-    const isStrictPaywall = overdueDays >= 4 && !hasPendingSlip;
+    const isStrictPaywall = overdueDays >= 4 && overdueDays <= 7 && !hasPendingSlip;
     const sessionPromptKey = `sabay_topup_expiry_prompted_${storeKey}`;
     const alreadyPromptedInSession = !isStrictPaywall && Boolean(
       autoTopUpPromptedRef.current[storeKey] || sessionStorage.getItem(sessionPromptKey)
@@ -4678,6 +4688,25 @@ export default function UnifiedAdminDashboard() {
     if (!Array.isArray(registeredStores) || registeredStores.length === 0) return;
 
     const todayStr = getPhnomPenhDateStr();
+
+    // Auto Suspend paid stores overdue > 7 days without pending payment (NEVER deletes store data!)
+    const toAutoSuspend = filterExpiringStores(registeredStores).filter(({ store: st, expiry }) => {
+      const ov = expiry?.isExpired ? Math.max(0, Math.abs(expiry.daysLeft || 0)) : 0;
+      return st.status !== 'SUSPENDED' && !st.settings?.pending_payment && ov > 7 && !autoAdminExpiryRanRef.current[`suspend_${st.id}_${todayStr}`];
+    });
+    if (toAutoSuspend.length > 0) {
+      toAutoSuspend.forEach(({ store: st }) => {
+        autoAdminExpiryRanRef.current[`suspend_${st.id}_${todayStr}`] = true;
+        suspendStore(st.id, 'ផុតកំណត់បង់ប្រាក់លើស ៧ ថ្ងៃ (Auto Suspend — រក្សាទុកទិន្នន័យ ១០០%)')
+          .then((susp) => {
+            if (susp) {
+              setRegisteredStores(prev => (prev || []).map(x => (x.id === st.id ? susp : x)));
+            }
+          })
+          .catch(() => {});
+      });
+    }
+
     const pendingStores = filterExpiringStores(registeredStores)
       .filter(item => !isExpiryAlertSentToday(item.store) && !autoAdminExpiryRanRef.current[`${item.store.id}_${todayStr}`]);
 
@@ -42871,8 +42900,9 @@ export default function UnifiedAdminDashboard() {
       const passInput = (loginGmailPassword || '').trim();
       const targetStore = loginTargetStore || getLocalStores()[0];
 
-      // 🛑 បើហាងត្រូវបានផ្អាក (SUSPENDED) មិនអនុញ្ញាតឱ្យចូលប្រើទេ (លើកលែងតែ Master Owner)
-      if (targetStore.status === 'SUSPENDED' && emailInput !== 'sengsoveasna93@gmail.com') {
+      // 🛑 បើហាងត្រូវបានផ្អាក (SUSPENDED) ដោយអសកម្មលើស ៣០ ថ្ងៃ មិនអនុញ្ញាតឱ្យចូលទេ (លើកលែងតែផុតកំណត់បង់ប្រាក់ ដើម្បីឱ្យម្ចាស់ហាងចូល Top Up បាន ឬ Master Owner)
+      const isSuspendedForExpiry = isStoreOverdueSuspended(targetStore) && targetStore.plan !== 'FREE';
+      if (targetStore.status === 'SUSPENDED' && !isSuspendedForExpiry && emailInput !== 'sengsoveasna93@gmail.com') {
         setLoginError(`🛑 ហាង "${targetStore.name}" ត្រូវបានផ្អាកដំណើរការ (Suspended) ដោយសារអសកម្មលើសពី ៣០ ថ្ងៃ! សូមទាក់ទង Master Owner តាម Telegram: @Sabay_luk ឬទូរស័ព្ទ 096 720 5522 ដើម្បីបើកដំណើរការឡើងវិញ។`);
         return;
       }
@@ -44903,6 +44933,116 @@ export default function UnifiedAdminDashboard() {
           </div>
         )}
 
+        {/* 🛑 FULL-SCREEN AUTO-SUSPENDED PAYWALL OVERLAY (OVERDUE > 7 DAYS — ZERO DATA DELETED) 🛑 */}
+        {activeStore && activeStore.id !== 'store_default_sabayluk' && isStoreOverdueSuspended(activeStore) && !canManageStores && (
+          <div className="fixed inset-0 z-[99950] bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+            <div className="max-w-lg w-full bg-white text-slate-900 rounded-3xl p-6 sm:p-8 shadow-2xl border-2 border-rose-300 text-center space-y-5 my-auto">
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-100 text-rose-600 border border-rose-200 flex items-center justify-center text-3xl shadow-sm">
+                🛑
+              </div>
+              <div className="space-y-2">
+                <span className="inline-block px-3 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-black uppercase tracking-wider">
+                  Auto Suspended (&gt; 7 Days Overdue)
+                </span>
+                <h2 className="text-lg sm:text-xl font-black text-slate-900">
+                  {activeStore?.name}
+                </h2>
+                <p className="text-sm sm:text-base font-black text-rose-700 leading-relaxed">
+                  ហាងកំពុងផ្អាកដំណើរការបណ្ដោះអាសន្ន — សូមម្ចាស់ហាងធ្វើការ Top Up បន្តកញ្ចប់
+                </p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs text-left space-y-1">
+                <p className="font-black text-emerald-800 flex items-center gap-1.5">
+                  <span>🛡️</span>
+                  <span>ទិន្នន័យហាងរបស់អ្នកត្រូវបានរក្សាទុកសុវត្ថិភាព ១០០%</span>
+                </p>
+                <p className="text-[11px] leading-relaxed text-emerald-900">
+                  ប្រព័ន្ធមិនបានលុប <b>ទំនិញ ({products.length} មុខ)</b>, <b>ប្រវត្តិលក់ &amp; វិក្កយបត្រ ({realOrders.length})</b> ឬ <b>ទិន្នន័យអតិថិជន</b> ឡើយ! ពេលបង់ប្រាក់ Top Up និង Admin អនុម័តភ្លាម អ្នកអាចបើកប្រើទិន្នន័យចាស់វិញបាន ១០០% ភ្លាមៗ។
+                </p>
+              </div>
+
+              {activeStore?.settings?.pending_payment ? (
+                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold">
+                  ⏳ អ្នកបានផ្ញើបង្កាន់ដៃ (Slip) រួចហើយ! សូមរង់ចាំ Admin ពិនិត្យ និងអនុម័ត ដើម្បីបើកហាងដំណើរការឡើងវិញភ្លាមៗ។
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = UPGRADE_PLANS_LIST.find(p => p.key === activeStore?.plan) || UPGRADE_PLANS_LIST[1];
+                      setSelectedUpgradePlan(target);
+                      setUpgradeSlipFile(null);
+                      setUpgradeSlipPreview(null);
+                      setUpgradeTxRef('');
+                      setUpgradePlanModalOpen(true);
+                    }}
+                    className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-[#ff6a00] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white font-black text-xs sm:text-sm shadow-lg shadow-orange-500/25 transition cursor-pointer active:scale-95"
+                  >
+                    💳 Top Up បន្តកញ្ចប់ភ្លាម (KHQR &amp; Upload Slip)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const freePlan = STORE_PLANS.FREE;
+                      const nowIso = new Date().toISOString();
+                      const nextSettings = {
+                        ...(activeStore.settings || {}),
+                        plan: 'FREE',
+                        billing_cycle: 'monthly',
+                        plan_expires_at: null,
+                        pending_payment: null,
+                        suspend_reason: null
+                      };
+                      const updatedFree = {
+                        ...activeStore,
+                        status: 'ACTIVE',
+                        suspend_reason: null,
+                        suspended_at: null,
+                        plan: 'FREE',
+                        billing_cycle: 'monthly',
+                        plan_expires_at: null,
+                        max_products: freePlan.maxProducts || 15,
+                        max_staff: freePlan.maxStaff || 1,
+                        settings: nextSettings
+                      };
+                      setActiveStore(updatedFree);
+                      setActiveStoreState(updatedFree);
+                      const stores = getLocalStores().map(s => s.id === updatedFree.id ? updatedFree : s);
+                      saveLocalStores(stores);
+                      setRegisteredStores(stores);
+                      try {
+                        await supabase.from('stores').update({
+                          status: 'ACTIVE',
+                          plan: 'FREE',
+                          max_products: updatedFree.max_products,
+                          max_staff: updatedFree.max_staff,
+                          settings: nextSettings,
+                          updated_at: nowIso
+                        }).eq('id', updatedFree.id);
+                      } catch (_) {}
+                      setToastNotification('🎁 បានប្ដូរទៅគម្រោង Free ($0) និងបើកប្រើទិន្នន័យចាស់វិញ ១០០%!');
+                      setTimeout(() => setToastNotification(null), 5000);
+                    }}
+                    className="w-full py-3 px-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-black text-xs transition cursor-pointer"
+                  >
+                    🎁 ប្ដូរទៅគម្រោង Free ($0) ដើម្បីបើកប្រើទិន្នន័យចាស់វិញ
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="text-xs font-bold text-slate-400 hover:text-slate-700 underline cursor-pointer"
+              >
+                🚪 ចាកចេញពីគណនី (Logout)
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* ⚠️ SUSPENSION WARNING ALERT IF STORE IS SUSPENDED ⚠️ */}
         {activeStore?.status === 'SUSPENDED' && (
           <div className="p-4 mb-4 rounded-2xl bg-rose-50 border-2 border-rose-300 text-rose-800 text-xs font-bold flex flex-wrap items-center justify-between gap-3">
@@ -46819,6 +46959,9 @@ export default function UnifiedAdminDashboard() {
             };
             const updatedFreeStore = {
               ...activeStore,
+              status: 'ACTIVE',
+              suspend_reason: null,
+              suspended_at: null,
               plan: 'FREE',
               billing_cycle: 'monthly',
               plan_expires_at: null,
@@ -46833,6 +46976,7 @@ export default function UnifiedAdminDashboard() {
             setRegisteredStores(stores);
             try {
               await supabase.from('stores').update({
+                status: 'ACTIVE',
                 plan: 'FREE',
                 max_products: updatedFreeStore.max_products,
                 max_staff: updatedFreeStore.max_staff,
