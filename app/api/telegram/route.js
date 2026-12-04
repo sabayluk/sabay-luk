@@ -363,15 +363,15 @@ export async function POST(request) {
 
       finalMessage = `⚠️ <b>ការជូនដំណឹង៖ គម្រោងសេវាកម្មហាងជិតផុតកំណត់! (Plan Expiring Alert)</b>\n` +
         `━━━━━━━━━━━━━━━━━━━━\n` +
-        `🏬 <b>ហាង៖</b> <b>${stName}</b> (<code>${stSlug}</code>)\n` +
-        `👤 <b>ម្ចាស់ហាង៖</b> <b>${ownerName}</b>\n` +
-        `📞 <b>លេខទូរស័ព្ទ៖</b> <code>${phone}</code>\n` +
-        `💎 <b>គម្រោងបច្ចុប្បន្ន៖</b> <b>${planName}</b>\n` +
+        `🏬 <b>ហាង៖</b> <b>${escapeHtml(stName)}</b> (<code>${escapeHtml(stSlug)}</code>)\n` +
+        `👤 <b>ម្ចាស់ហាង៖</b> <b>${escapeHtml(ownerName)}</b>\n` +
+        `📞 <b>លេខទូរស័ព្ទ៖</b> <code>${escapeHtml(phone)}</code>\n` +
+        `💎 <b>គម្រោងបច្ចុប្បន្ន៖</b> <b>${escapeHtml(planName)}</b>\n` +
         `━━━━━━━━━━━━━━━━━━━━\n` +
         `⏳ <b>រយៈពេលប្រើអស់៖</b> <b>${daysUsed} ថ្ងៃ</b>\n` +
         (isExpired 
-          ? `🔴 <b>ស្ថានភាព៖</b> <b>ផុតកំណត់ ${Math.abs(daysLeft)} ថ្ងៃមុន</b> (ថ្ងៃទី ${formattedExpiry})\n` 
-          : `⚠️ <b>រយៈពេលនៅសល់៖</b> <b>${daysLeft} ថ្ងៃ</b> (ផុតកំណត់ថ្ងៃទី ${formattedExpiry})\n`) +
+          ? `🔴 <b>ស្ថានភាព៖</b> <b>ផុតកំណត់ ${Math.abs(daysLeft)} ថ្ងៃមុន</b> (ថ្ងៃទី ${escapeHtml(formattedExpiry)})\n` 
+          : `⚠️ <b>រយៈពេលនៅសល់៖</b> <b>${daysLeft} ថ្ងៃ</b> (ផុតកំណត់ថ្ងៃទី ${escapeHtml(formattedExpiry)})\n`) +
         `━━━━━━━━━━━━━━━━━━━━\n` +
         `💡 <i>សូមបន្តសុពលភាព ឬដំឡើងគម្រោង ដើម្បីកុំឱ្យរអាក់រអួលដល់ការលក់ និងការគ្រប់គ្រងស្តុកទំនិញ។</i>`;
 
@@ -391,6 +391,12 @@ export async function POST(request) {
       const ownerLookupKey = (storeId && storeId !== 'store_default_sabayluk') ? storeId : (storeSlug || storeId);
       const ownerSecDual = ownerLookupKey ? await getStoreSecretsServer(ownerLookupKey) : {};
       const storeOwnBot = (ownerSecDual?.telegramBotToken || '').trim();
+      const resolvedBotUser = (
+        ownerSecDual?.telegramBotUsername ||
+        ownerSecDual?.storeRow?.settings?.telegramBotUsername ||
+        body.telegramBotUsername ||
+        ''
+      ).replace(/^@/, '').trim();
       let storeOwnChat = (
         ownerSecDual?.telegramChatId ||
         ownerSecDual?.storeRow?.settings?.telegramChatId ||
@@ -433,7 +439,7 @@ export async function POST(request) {
           resolvedStoreChat = foundNumeric;
         } else {
           resolvedStoreChat = '';
-          storeSendError = `ហាងមិនទាន់កំណត់លេខ Chat ID ក្នុង API & Bot ហើយ @${cleanHandle} មិនទាន់ចុច Start លើ Bot`;
+          storeSendError = `ហាងមិនទាន់កំណត់លេខ Chat ID ក្នុង API & Bot ហើយ @${cleanHandle} មិនទាន់ចុច /start លើ Bot @${resolvedBotUser || 'ហាង'}`;
         }
       }
 
@@ -465,10 +471,36 @@ export async function POST(request) {
               body: JSON.stringify(storePayload)
             });
             storeSendRes = await sRes.json();
+
+            // Retry without inline button if Telegram rejected button URL formatting
+            if (!storeSendRes?.ok && sanitizedKb.length > 0 && /url|button|reply_markup/i.test(storeSendRes?.description || '')) {
+              const retryRes = await fetch(`https://api.telegram.org/bot${botForStoreOwner}/sendMessage`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  chat_id: resolvedStoreChat,
+                  text: finalMessage,
+                  parse_mode: 'HTML'
+                })
+              });
+              storeSendRes = await retryRes.json();
+            }
+
             if (storeSendRes?.ok) {
               sentToStoreOwner = true;
             } else {
-              storeSendError = storeSendRes?.description || 'Telegram API rejected store message';
+              const rawDesc = storeSendRes?.description || 'Telegram API rejected store message';
+              const lowDesc = rawDesc.toLowerCase();
+              const botTag = resolvedBotUser ? `@${resolvedBotUser}` : 'Bot របស់ហាង';
+              if (lowDesc.includes("can't initiate conversation") || lowDesc.includes('bot was blocked')) {
+                storeSendError = `ម្ចាស់ហាង (Chat ID: ${resolvedStoreChat}) មិនទាន់ចូល ${botTag} ហើយចុច Start (/start) ឬបាន Block Bot! (${rawDesc})`;
+              } else if (lowDesc.includes('chat not found')) {
+                storeSendError = `រកមិនឃើញ Chat ID "${resolvedStoreChat}" លើ ${botTag} ទេ — សូមឱ្យម្ចាស់ហាងចុច Start លើ ${botTag} ហើយពិនិត្យ Chat ID ឡើងវិញ! (${rawDesc})`;
+              } else if (lowDesc.includes('unauthorized')) {
+                storeSendError = `Bot Token របស់ហាង (${botTag}) មិនត្រឹមត្រូវ ឬត្រូវបាន Revoke — សូម Save Token ថ្មីពី @BotFather!`;
+              } else {
+                storeSendError = rawDesc;
+              }
             }
           } catch (e) {
             storeSendError = e?.message || 'Telegram send to store owner failed';
@@ -512,10 +544,12 @@ export async function POST(request) {
         sentToStoreOwner,
         sentToMasterAdmin: Boolean(masterSendRes?.ok),
         usedStoreBot: Boolean(storeOwnBot && sentToStoreOwner),
-        storeBotUsername: ownerSecDual?.telegramBotUsername || null,
+        hasStoreOwnBot: Boolean(storeOwnBot),
+        sentToChatId: resolvedStoreChat || null,
+        storeBotUsername: resolvedBotUser || null,
         storeSendError: storeSendError || null,
         message: sentToStoreOwner
-          ? `✅ បានផ្ញើសារ Alert ទៅ Telegram ហាង "${stName}"${ownerSecDual?.telegramBotUsername ? ` (@${ownerSecDual.telegramBotUsername})` : ''} រួចរាល់!`
+          ? `✅ បានផ្ញើសារ Alert ទៅ Telegram ហាង "${stName}"${resolvedBotUser ? ` (@${resolvedBotUser})` : ''} រួចរាល់!`
           : `⚠️ ផ្ញើបានតែ Admin ទេ — ហាង "${stName}": ${storeSendError}`,
         storeSend: storeSendRes,
         masterSend: masterSendRes

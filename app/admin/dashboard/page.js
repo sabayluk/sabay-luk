@@ -23961,15 +23961,29 @@ export default function UnifiedAdminDashboard() {
                   setToastNotification('⏳ កំពុងផ្ញើ Telegram Alert ទៅគ្រប់ហាងជិតផុតកំណត់...');
                   const res = await sendAllExpiringStoresTelegramAlerts(registeredStores, { force: true });
                   setIsSendingAllExpiryAlerts(false);
-                  if (res.success && res.sentToStoreCount > 0) {
-                    setToastNotification(`✅ បានផ្ញើ Telegram Alert ទៅ Bot ម្ចាស់ហាងចំនួន ${res.sentToStoreCount}/${res.totalExpiring} ហាងជោគជ័យ!`);
-                  } else if (res.success && res.totalExpiring > 0) {
-                    const firstErr = res.results?.[0]?.storeSendError || 'ហាងមិនទាន់ភ្ជាប់ Bot Token & Chat ID ក្នុង API & Bot';
-                    setToastNotification(`⚠️ ផ្ញើបានតែ Admin ទេ (0/${res.totalExpiring} ដល់ហាង): ${firstErr}`);
+                  const detailsText = (res.results || [])
+                    .map(r => r.sentToStoreOwner
+                      ? `✅ ${r.storeName}: បានផ្ញើដល់ ${r.storeBotUsername ? `@${r.storeBotUsername}` : 'Bot ហាង'} (Chat ID: ${r.sentToChatId || '—'})`
+                      : `❌ ${r.storeName}: ${r.storeSendError || r.error || 'មិនទាន់ផ្ញើដល់ Bot ហាង'}`)
+                    .join('\n');
+
+                  if (res.success && res.sentToStoreCount > 0 && res.sentToStoreCount === res.totalExpiring) {
+                    showAlertModal({
+                      type: 'success',
+                      title: `បានផ្ញើ Telegram ដល់ ${res.sentToStoreCount}/${res.totalExpiring} ហាងជោគជ័យ!`,
+                      message: detailsText
+                    });
+                  } else if (res.totalExpiring > 0) {
+                    const fallbackErr = res.results?.[0]?.error || res.results?.[0]?.storeSendError || 'សូមពិនិត្យ Bot Token & Chat ID របស់ហាង';
+                    showAlertModal({
+                      type: 'warning',
+                      title: `ផ្ញើដល់ Bot ម្ចាស់ហាងបាន ${res.sentToStoreCount || 0}/${res.totalExpiring} ហាង`,
+                      message: detailsText || fallbackErr
+                    });
                   } else {
-                    setToastNotification('⚠️ បរាជ័យក្នុងការផ្ញើ Telegram Alert');
+                    setToastNotification('⚠️ មិនមានហាងជិតផុតកំណត់សម្រាប់ផ្ញើទេ');
+                    setTimeout(() => setToastNotification(null), 4000);
                   }
-                  setTimeout(() => setToastNotification(null), 6000);
                 }}
                 className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700 text-white text-xs font-black transition cursor-pointer shadow-xs active:scale-95 flex items-center gap-1.5"
               >
