@@ -1,4 +1,7 @@
 import { NextResponse } from 'next/server';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 import {
   supabaseServerAdmin,
   hasServiceRoleKey,
@@ -53,6 +56,10 @@ export async function GET(request) {
       abaKeyConfigured: Boolean(sec.abaApiKey),
       vaultActive: hasServiceRoleKey,
       source: sec.source
+    }, {
+      headers: {
+        'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0'
+      }
     });
   } catch (err) {
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });

@@ -5851,7 +5851,7 @@ export default function UnifiedAdminDashboard() {
     // 🔐 Fetch masked vault status from server /api/store-secrets (requires verified HttpOnly session cookie!)
     if (!isAuthenticated || isDemoMode) return;
     const sid = activeStore.id || 'store_default_sabayluk';
-    fetch(`/api/store-secrets?storeId=${encodeURIComponent(sid)}`)
+    fetch(`/api/store-secrets?storeId=${encodeURIComponent(sid)}`, { cache: 'no-store', credentials: 'same-origin' })
       .then(async r => ({ status: r.status, data: await r.json().catch(() => ({})) }))
       .then(({ status, data }) => {
         if (status === 401 || status === 403 || data?.authRequired) {
@@ -5859,8 +5859,12 @@ export default function UnifiedAdminDashboard() {
           return;
         }
         if (data?.success) {
+          const resolvedConfigured = Boolean(
+            data.configured ||
+            (!data.vaultActive && data.source !== 'store_secrets' && cleaned.telegramBotConfigured)
+          );
           setTelegramVaultMeta({
-            configured: Boolean(data.configured),
+            configured: resolvedConfigured,
             tokenMasked: data.tokenMasked || '',
             vaultActive: Boolean(data.vaultActive),
             abaKeyConfigured: Boolean(data.abaKeyConfigured),
@@ -5869,7 +5873,7 @@ export default function UnifiedAdminDashboard() {
           });
           setStoreSettings(prev => sanitizePublicStoreSettings({
             ...prev,
-            telegramBotConfigured: Boolean(data.configured),
+            telegramBotConfigured: resolvedConfigured,
             telegramChatId: data.chatId || prev.telegramChatId || '',
             telegramBotUsername: data.botUsername || prev.telegramBotUsername || '',
             abaKeyConfigured: Boolean(data.abaKeyConfigured)
@@ -6762,7 +6766,7 @@ export default function UnifiedAdminDashboard() {
     const storeId = activeStore?.id || 'store_default_sabayluk';
     if (!storeSettings.telegramBotUsername) {
       try {
-        const secRes = await fetch(`/api/store-secrets?storeId=${encodeURIComponent(storeId)}`);
+        const secRes = await fetch(`/api/store-secrets?storeId=${encodeURIComponent(storeId)}`, { cache: 'no-store', credentials: 'same-origin' });
         const secData = await secRes.json();
         if (secData?.success && secData?.botUsername) {
           setStoreSettings(prev => ({ ...prev, telegramBotUsername: secData.botUsername, telegramBotConfigured: secData.configured }));
