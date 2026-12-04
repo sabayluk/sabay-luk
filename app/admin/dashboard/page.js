@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { supabase, normalizeEnableTax } from '../../../supabase';
-import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, STORE_PLANS, checkStorePlanLimit, getStorePlanExpiryInfo, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, approveStoreDirectly, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
+import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, STORE_PLANS, checkStorePlanLimit, getStorePlanExpiryInfo, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, deleteSubscriptionPayment, approveStoreDirectly, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
 import { sendStorePlanExpiryTelegramAlert, sendAllExpiringStoresTelegramAlerts, filterExpiringStores } from '../../../lib/planExpiryAlertEngine';
 // ⭐️ Lazy-loaded XLSX for fast initial bundle & zero page freeze ⭐️
 let _cachedXlsx = null;
@@ -1736,6 +1736,7 @@ export default function UnifiedAdminDashboard() {
   const [upgradeSlipPreview, setUpgradeSlipPreview] = useState(null);
   const [upgradeTxRef, setUpgradeTxRef] = useState('');
   const [upgradeSubmitting, setUpgradeSubmitting] = useState(false);
+  const upgradeSubmitInFlightRef = useRef(false);
 
   // ⭐️ Auto-open Upgrade / Renewal Modal if navigated with ?upgrade=... or from Telegram/Plans Alert ⭐️
   useEffect(() => {
@@ -23266,7 +23267,7 @@ export default function UnifiedAdminDashboard() {
         planKey: manualPaymentPlanKey,
         planName: planInfo.name,
         billingCycle: manualPaymentCycle,
-        amount: parseFloat(manualPaymentAmount) || (manualPaymentCycle === 'yearly' ? planInfo.yearlyPrice : planInfo.price),
+        amount: parseFloat(manualPaymentAmount) || (manualPaymentCycle === 'yearly' ? (planInfo.priceYearly ?? planInfo.price) : (planInfo.priceMonthly ?? planInfo.price)),
         slipUrl: manualPaymentSlipPreview || '',
         notes: manualPaymentNotes || 'កត់ត្រាដោយផ្ទាល់ពី Platform Admin / Super Owner'
       });
@@ -24846,6 +24847,27 @@ export default function UnifiedAdminDashboard() {
                                           <span>បង្កាន់ដៃ</span>
                                         </button>
                                       )}
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          if (guardDemoAction("លុបប្រតិបត្តិការ")) return;
+                                          if (!window.confirm(`តើបងពិតជាចង់លុបប្រតិបត្តិការ "${item.plan_name || item.plan_key}" ($${parseFloat(item.amount || 0).toFixed(2)}) របស់ហាង "${item.store_name}" មែនទេ?`)) return;
+                                          const delRes = await deleteSubscriptionPayment(item.id, item.store_id);
+                                          if (delRes?.success) {
+                                            const freshStores = await fetchAllStores();
+                                            setRegisteredStores(freshStores);
+                                            setAllSubscriptionPayments(getSubscriptionPayments());
+                                            setToastNotification(`🗑️ បានលុបប្រតិបត្តិការ "${item.id}" ចេញពីប្រព័ន្ធរួចរាល់!`);
+                                            setTimeout(() => setToastNotification(null), 3500);
+                                          } else {
+                                            alert('មិនអាចលុបបានទេ: ' + (delRes?.error || 'សូមព្យាយាមម្តងទៀត'));
+                                          }
+                                        }}
+                                        className="px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 font-bold text-xs transition cursor-pointer flex items-center gap-1"
+                                        title="លុបប្រតិបត្តិការដែលស្ទួន ឬមិនត្រឹមត្រូវចេញ"
+                                      >
+                                        <span>🗑️</span>
+                                      </button>
                                     </>
                                   )}
                                 </div>
@@ -28120,6 +28142,7 @@ export default function UnifiedAdminDashboard() {
   // ⭐️ មុខងារ Upload Slip និងស្នើសុំដំឡើងគម្រោង (SUBMIT UPGRADE PAYMENT SLIP) ⭐️
   const handleUpgradeSlipSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
+    if (upgradeSubmitInFlightRef.current || upgradeSubmitting) return;
     if (!selectedUpgradePlan) return;
     const planInfo = STORE_PLANS[selectedUpgradePlan.key] || STORE_PLANS.PRO;
     const rawAmount = selectedUpgradePlan.key === 'FREE'
@@ -28138,29 +28161,45 @@ export default function UnifiedAdminDashboard() {
       alert('សូម Upload រូបភាពបង្កាន់ដៃផ្ទេរប្រាក់ (Slip) ជាមុនសិន!');
       return;
     }
+    upgradeSubmitInFlightRef.current = true;
     setUpgradeSubmitting(true);
     try {
       // 1. Handle direct Free ($0) plan switch without requiring slip approval
       if (selectedUpgradePlan.key === 'FREE') {
         const freePlan = STORE_PLANS.FREE;
         if (activeStore) {
+          const nowIso = new Date().toISOString();
+          const nextFreeSettings = {
+            ...(activeStore.settings || {}),
+            plan: 'FREE',
+            billing_cycle: 'monthly',
+            plan_expires_at: null,
+            pending_payment: null,
+            pending_plan: null,
+            pending_amount: null,
+            pending_cycle: null
+          };
           const updatedFreeStore = {
             ...activeStore,
             plan: 'FREE',
             billing_cycle: 'monthly',
             plan_expires_at: null,
             max_products: freePlan.maxProducts || 15,
-            max_staff: freePlan.maxStaff || 1
+            max_staff: freePlan.maxStaff || 1,
+            settings: nextFreeSettings
           };
           setActiveStore(updatedFreeStore);
           setActiveStoreState(updatedFreeStore);
           const stores = getLocalStores().map(s => s.id === updatedFreeStore.id ? updatedFreeStore : s);
           saveLocalStores(stores);
+          setRegisteredStores(stores);
           try {
             await supabase.from('stores').update({
               plan: 'FREE',
               max_products: updatedFreeStore.max_products,
-              max_staff: updatedFreeStore.max_staff
+              max_staff: updatedFreeStore.max_staff,
+              settings: nextFreeSettings,
+              updated_at: nowIso
             }).eq('id', updatedFreeStore.id);
           } catch (_) {}
         }
@@ -28187,8 +28226,8 @@ export default function UnifiedAdminDashboard() {
         } catch (_) {}
       }
 
-      // 3. Record payment in Supabase & local state (keeps store active without resetting status)
-      await submitSubscriptionPayment({
+      // 3. Record single payment in Supabase & local state (keeps store active without resetting status)
+      const submittedPay = await submitSubscriptionPayment({
         storeId: activeStore?.id || 'store_default_sabayluk',
         storeName: activeStore?.name || 'My Store',
         customerPhone: activeStore?.phone || '',
@@ -28200,24 +28239,33 @@ export default function UnifiedAdminDashboard() {
         notes: upgradeTxRef ? `Ref: ${upgradeTxRef} (តម្លៃដើម ${rawAmount} - កាត់កងសល់ ${creditDiscount.toFixed(2)} = ត្រូវបង់ ${totalAmount})` : `ស្នើសុំដំឡើងគម្រោង ${selectedUpgradePlan.name} (${upgradeBillingCycle === 'yearly' ? 'ប្រចាំឆ្នាំ' : 'ប្រចាំខែ'}) - កាត់កងសល់ ${creditDiscount.toFixed(2)} ត្រូវបង់ ${totalAmount}`
       });
 
-      // 4. Send instant Telegram notification to Master Admin
-      try {
-        fetch('/api/telegram', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'store_plan_upgrade_requested',
-            store: activeStore,
-            newPlan: planInfo.name,
-            cycle: upgradeBillingCycle === 'yearly' ? 'ប្រចាំឆ្នាំ (Yearly)' : 'ប្រចាំខែ (Monthly)',
-            amount: `${totalAmount}${creditDiscount > 0 ? ` (តម្លៃដើម ${rawAmount} - កាត់កងសល់ ${creditDiscount.toFixed(2)})` : ''}`,
-            slipUrl: finalSlipUrl,
-            ref: upgradeTxRef || ''
-          })
-        }).catch(() => {});
-      } catch (_) {}
+      // 4. Send instant Telegram notification to Master Admin (skip if deduplicated duplicate submit)
+      if (!submittedPay?.deduplicated) {
+        try {
+          fetch('/api/telegram', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'store_plan_upgrade_requested',
+              store: activeStore,
+              newPlan: planInfo.name,
+              cycle: upgradeBillingCycle === 'yearly' ? 'ប្រចាំឆ្នាំ (Yearly)' : 'ប្រចាំខែ (Monthly)',
+              amount: `${totalAmount}${creditDiscount > 0 ? ` (តម្លៃដើម ${rawAmount} - កាត់កងសល់ ${creditDiscount.toFixed(2)})` : ''}`,
+              slipUrl: finalSlipUrl,
+              ref: upgradeTxRef || ''
+            })
+          }).catch(() => {});
+        } catch (_) {}
+      }
 
-      // Refresh payments list
+      // Refresh stores + payments list cleanly so UI & activeStore reflect single authoritative state
+      const localStoresNow = getLocalStores();
+      setRegisteredStores(localStoresNow);
+      const updatedCurStore = localStoresNow.find(s => s.id === activeStore?.id || (activeStore?.slug && s.slug === activeStore.slug));
+      if (updatedCurStore) {
+        setActiveStore(updatedCurStore);
+        setActiveStoreState(updatedCurStore);
+      }
       if (typeof getSubscriptionPayments === 'function') {
         setAllSubscriptionPayments(getSubscriptionPayments());
       }
@@ -28231,6 +28279,7 @@ export default function UnifiedAdminDashboard() {
     } catch (err) {
       alert('មានបញ្ហាក្នុងការផ្ញើបង្កាន់ដៃ! សូមព្យាយាមម្តងទៀត: ' + err.message);
     } finally {
+      upgradeSubmitInFlightRef.current = false;
       setUpgradeSubmitting(false);
     }
   };
@@ -28242,11 +28291,23 @@ export default function UnifiedAdminDashboard() {
     const expiryInfo = computePlanExpiry(activeStore?.plan_expires_at, activeStore);
     const proration = getPlanProrationInfo(activeStore);
 
-    // Filter store's subscription payments
-    const storePayments = (allSubscriptionPayments || []).filter(p => 
-      p.store_id === activeStore?.id || 
-      (activeStore?.slug && p.store_name && p.store_name.toLowerCase() === activeStore.slug.toLowerCase())
-    );
+    // Filter, deduplicate & sort store's subscription payments newest-first
+    const storePayments = (() => {
+      const seenIds = new Set();
+      const filtered = (allSubscriptionPayments || []).filter(p => {
+        if (!p || !p.id) return false;
+        const belongs = p.store_id === activeStore?.id ||
+          (activeStore?.slug && (p.store_id === activeStore.slug || p.store_name?.toLowerCase() === activeStore.slug.toLowerCase())) ||
+          (activeStore?.name && p.store_name?.toLowerCase() === activeStore.name.toLowerCase());
+        if (!belongs || seenIds.has(p.id)) return false;
+        seenIds.add(p.id);
+        return true;
+      });
+      const hasReal = filtered.some(p => !/^(SUB_INIT_|SUB_REG_)/.test(String(p.id)));
+      return filtered
+        .filter(p => !(hasReal && /^(SUB_INIT_|SUB_REG_)/.test(String(p.id))))
+        .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+    })();
 
     const plansList = UPGRADE_PLANS_LIST;
 
@@ -28793,7 +28854,7 @@ export default function UnifiedAdminDashboard() {
             <button
               type="button"
               onClick={() => {
-                const defaultTarget = plansList.find(p => p.key === 'STARTER') || plansList[1];
+                const defaultTarget = plansList.find(p => p.key === (currentPlanKey === 'FREE' ? 'STARTER' : currentPlanKey)) || plansList[1];
                 setSelectedUpgradePlan(defaultTarget);
                 setUpgradeSlipFile(null);
                 setUpgradeSlipPreview(null);
@@ -28835,16 +28896,27 @@ export default function UnifiedAdminDashboard() {
                     return (
                       <tr key={pm.id || pIdx} className="hover:bg-slate-50/80 transition">
                         <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
-                          {pm.created_at ? new Date(pm.created_at).toLocaleDateString('km-KH') : 'N/A'}
+                          <span className="font-bold text-slate-800 block">
+                            {pm.created_at ? new Date(pm.created_at).toLocaleDateString('km-KH') : 'N/A'}
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-mono block">
+                            {pm.created_at ? new Date(pm.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}{pm.id ? ` • ${pm.id}` : ''}
+                          </span>
                         </td>
                         <td className="px-4 py-3 font-black text-slate-900 whitespace-nowrap">
                           {pm.plan_name || pm.plan_key || 'Plan'}
                         </td>
-                        <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
-                          {pm.billing_cycle === 'yearly' ? 'ប្រចាំឆ្នាំ' : 'ប្រចាំខែ'}
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <span className={`text-[10px] font-black px-2 py-0.5 rounded-lg border ${
+                            pm.billing_cycle === 'yearly'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-slate-100 text-slate-700 border-slate-200'
+                          }`}>
+                            {pm.billing_cycle === 'yearly' ? '📅 ប្រចាំឆ្នាំ' : '🗓️ ប្រចាំខែ'}
+                          </span>
                         </td>
                         <td className="px-4 py-3 font-mono font-black text-orange-600 whitespace-nowrap">
-                          ${pm.amount || '0'}.00
+                          ${Number(pm.amount || 0).toFixed(2)}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
                           {pm.slip_url ? (
