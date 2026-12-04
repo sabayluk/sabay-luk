@@ -5752,6 +5752,7 @@ export default function UnifiedAdminDashboard() {
   const [paywayStatusMsg, setPaywayStatusMsg] = useState('');
   const [newBotTokenInput, setNewBotTokenInput] = useState('');
   const [newAbaApiKeyInput, setNewAbaApiKeyInput] = useState('');
+  const [showBotTokenInput, setShowBotTokenInput] = useState(false);
   const [resettingMenuBtn, setResettingMenuBtn] = useState(false);
   const [telegramVaultMeta, setTelegramVaultMeta] = useState({
     configured: false,
@@ -5769,12 +5770,14 @@ export default function UnifiedAdminDashboard() {
     const cleanTg = (storeSettings.telegram || '').replace(/^@/, '').trim();
     let cleanBotUser = (storeSettings.telegramBotUsername || '').replace(/^@/, '').trim();
     const storeId = activeStore?.id || 'store_default_sabayluk';
-    let vaultSavedConfigured = Boolean(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured);
-    let vaultAbaConfigured = Boolean(storeSettings.abaKeyConfigured || telegramVaultMeta?.abaKeyConfigured);
+    const enteredBotToken = newBotTokenInput.trim();
+    const enteredAbaApiKey = newAbaApiKeyInput.trim();
+    let vaultSavedConfigured = Boolean(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured || enteredBotToken);
+    let vaultAbaConfigured = Boolean(storeSettings.abaKeyConfigured || telegramVaultMeta?.abaKeyConfigured || enteredAbaApiKey);
     let savedToVaultFlag = Boolean(telegramVaultMeta?.vaultActive);
 
     // 🔐 ប្រសិនបើរក្សាទុក Telegram ឬ Payway: បញ្ជូន Bot Token / API Key ទៅ Server /api/store-secrets ផ្ដាច់មុខ!
-    if (sectionType === 'telegram' || sectionType === 'payway' || newBotTokenInput.trim() || newAbaApiKeyInput.trim()) {
+    if (sectionType === 'telegram' || sectionType === 'payway' || enteredBotToken || enteredAbaApiKey) {
       try {
         const secRes = await fetch('/api/store-secrets', {
           method: 'POST',
@@ -5782,11 +5785,11 @@ export default function UnifiedAdminDashboard() {
           body: JSON.stringify({
             action: 'save',
             storeId,
-            telegramBotToken: newBotTokenInput.trim() || undefined,
+            telegramBotToken: enteredBotToken || undefined,
             telegramChatId: (storeSettings.telegramChatId || '').trim(),
             telegramBotUsername: cleanBotUser,
             abaMerchantId: (storeSettings.abaMerchantId || '').trim(),
-            abaApiKey: newAbaApiKeyInput.trim() || undefined
+            abaApiKey: enteredAbaApiKey || undefined
           })
         });
         const secData = await secRes.json().catch(() => ({}));
@@ -5799,13 +5802,16 @@ export default function UnifiedAdminDashboard() {
           alert('❌ ' + errMsg);
           return;
         }
-        vaultSavedConfigured = Boolean(secData.configured);
+        vaultSavedConfigured = Boolean(secData.configured || enteredBotToken);
         savedToVaultFlag = Boolean(secData.savedToVault);
         cleanBotUser = secData.botUsername || cleanBotUser;
-        if (newAbaApiKeyInput.trim()) vaultAbaConfigured = true;
+        if (enteredAbaApiKey) vaultAbaConfigured = true;
+        const resolvedMasked = secData.tokenMasked || (enteredBotToken.length >= 10
+          ? `${enteredBotToken.slice(0, 6)}••••••${enteredBotToken.slice(-4)}`
+          : (telegramVaultMeta?.tokenMasked || ''));
         setTelegramVaultMeta({
           configured: vaultSavedConfigured,
-          tokenMasked: secData.tokenMasked || '',
+          tokenMasked: resolvedMasked,
           vaultActive: savedToVaultFlag,
           abaKeyConfigured: vaultAbaConfigured,
           source: savedToVaultFlag ? 'store_secrets' : 'fallback',
@@ -5813,6 +5819,7 @@ export default function UnifiedAdminDashboard() {
         });
         setNewBotTokenInput('');
         setNewAbaApiKeyInput('');
+        setShowBotTokenInput(false);
       } catch (secErr) {
         console.warn('Vault save error:', secErr);
         const netMsg = '❌ មិនអាចតភ្ជាប់ទៅ Server ដើម្បីរក្សាទុក Bot Token បានទេ! សូមពិនិត្យអ៊ីនធឺណិត និងព្យាយាមម្ដងទៀត។';
@@ -5887,9 +5894,16 @@ export default function UnifiedAdminDashboard() {
     // ចំណាំ: រក្សាទុក token fallback ក្នុង curRow.settings ប្រសិនបើ Vault មិនទាន់បើក ហើយ sync ការកំណត់ផ្សេងៗ (lowStockThreshold...)
     try {
       const { data: curRow } = await supabase.from('stores').select('settings').eq('id', storeId).maybeSingle();
-      const preservedFallback = !savedToVaultFlag && curRow?.settings?.telegramBotToken
-        ? { telegramBotToken: curRow.settings.telegramBotToken }
-        : {};
+      const fallbackTokenToKeep = !savedToVaultFlag
+        ? (enteredBotToken || curRow?.settings?.telegramBotToken || '')
+        : '';
+      const fallbackAbaToKeep = !savedToVaultFlag
+        ? (enteredAbaApiKey || curRow?.settings?.abaApiKey || '')
+        : '';
+      const preservedFallback = {
+        ...(fallbackTokenToKeep ? { telegramBotToken: fallbackTokenToKeep } : {}),
+        ...(fallbackAbaToKeep ? { abaApiKey: fallbackAbaToKeep } : {})
+      };
       const { error: dbErr } = await supabase
         .from('stores')
         .update({
@@ -5925,7 +5939,7 @@ export default function UnifiedAdminDashboard() {
           ? `✅ បានរក្សាទុក Telegram Bot (${cleanBotUser ? `@${cleanBotUser}` : activeStore?.name}) ចូល Server ជោគជ័យ! ចុច "សាកល្បងផ្ញើសារ Test Telegram" ដើម្បីផ្ទៀងផ្ទាត់។`
           : `⚠️ បានរក្សាទុក Chat ID រួច តែមិនទាន់មាន Telegram Bot Token ទេ — សូមបញ្ចូល Bot Token ពី @BotFather ហើយចុចរក្សាទុក។`
       );
-      setTimeout(() => setTelegramStatusMsg(''), 4000);
+      setTimeout(() => setTelegramStatusMsg(''), 8000);
     } else if (sectionType === 'payway') {
       setPaywayStatusMsg(`✅ បានរក្សាទុក ABA Payway Merchant ID សម្រាប់ហាង "${activeStore?.name || 'SABAY LUK'}" ជោគជ័យ!`);
       setTimeout(() => setPaywayStatusMsg(''), 4000);
@@ -41977,25 +41991,35 @@ export default function UnifiedAdminDashboard() {
                     <span>Telegram Bot Token (Server Vault 🔐) <span className="text-red-500">*</span></span>
                     {(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) && (
                       <span className="text-[10px] font-black text-emerald-700 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full">
-                        ✓ បានរក្សាទុក
+                        ✅ រក្សាទុករួច {telegramVaultMeta?.tokenMasked ? `(${telegramVaultMeta.tokenMasked})` : ''}
                       </span>
                     )}
                   </label>
-                  <input 
-                    type="password" 
-                    value={newBotTokenInput} 
-                    onChange={(e) => setNewBotTokenInput(e.target.value.trim())}
-                    placeholder={(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) ? `🔐 រក្សាទុករួច ${telegramVaultMeta?.tokenMasked ? `(${telegramVaultMeta.tokenMasked})` : '••••'} — វាយថ្មីបើចង់ប្តូរ` : 'ឧ. 7123456789:AAHxxxxx_xxxxxxxxxxxxxxx'} 
-                    className={`w-full border-2 p-3 rounded-2xl text-xs font-mono focus:border-blue-500 outline-none transition ${
-                      (storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) && !newBotTokenInput
-                        ? 'border-emerald-400 bg-emerald-50/40 placeholder:text-emerald-700 placeholder:font-bold'
-                        : 'border-gray-200 bg-white'
-                    }`} 
-                  />
+                  <div className="relative">
+                    <input 
+                      type={showBotTokenInput ? 'text' : 'password'} 
+                      value={newBotTokenInput} 
+                      onChange={(e) => setNewBotTokenInput(e.target.value.trim())}
+                      placeholder={(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) ? `✅ រក្សាទុករួច ${telegramVaultMeta?.tokenMasked ? `(${telegramVaultMeta.tokenMasked})` : '••••'} — មិនបាច់វាយម្ដងទៀតទេ` : 'ឧ. 7123456789:AAHxxxxx_xxxxxxxxxxxxxxx'} 
+                      className={`w-full border-2 p-3 pr-10 rounded-2xl text-xs font-mono focus:border-blue-500 outline-none transition ${
+                        (storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) && !newBotTokenInput
+                          ? 'border-emerald-400 bg-emerald-50/40 placeholder:text-emerald-700 placeholder:font-bold'
+                          : 'border-gray-200 bg-white'
+                      }`} 
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowBotTokenInput(prev => !prev)}
+                      title={showBotTokenInput ? 'លាក់ Bot Token' : 'បង្ហាញ Bot Token'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 text-xs cursor-pointer"
+                    >
+                      {showBotTokenInput ? '🙈' : '👁️'}
+                    </button>
+                  </div>
                   {(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) ? (
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        🔐 Token ត្រូវបានការពារក្នុង Server {telegramVaultMeta?.tokenMasked ? `(${telegramVaultMeta.tokenMasked})` : ''}
+                        🔐 Token ត្រូវបានការពារក្នុង Server {telegramVaultMeta?.tokenMasked ? `(${telegramVaultMeta.tokenMasked})` : ''} (វាយថ្មីតែពេលចង់ប្តូរ Token)
                       </span>
                       {!telegramVaultMeta?.vaultActive && telegramVaultMeta?.source && telegramVaultMeta.source !== 'store_secrets' && (
                         <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
@@ -42083,7 +42107,15 @@ export default function UnifiedAdminDashboard() {
 
               {/* Status Banner */}
               {telegramStatusMsg && (
-                <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-xs font-bold text-blue-900 animate-in fade-in">
+                <div className={`p-3.5 rounded-xl border text-xs font-bold animate-in fade-in ${
+                  telegramStatusMsg.startsWith('❌')
+                    ? 'bg-red-50 border-red-200 text-red-900'
+                    : telegramStatusMsg.startsWith('⚠️')
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : telegramStatusMsg.startsWith('✅')
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-blue-50 border-blue-200 text-blue-900'
+                }`}>
                   {telegramStatusMsg}
                 </div>
               )}

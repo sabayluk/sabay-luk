@@ -153,6 +153,7 @@ export async function POST(request) {
 
     // 4. Write secrets to private `store_secrets` table (requires SUPABASE_SERVICE_ROLE_KEY)
     let savedToVault = false;
+    let vaultErrMsg = '';
     if (hasServiceRoleKey) {
       const { error: upsertErr } = await supabaseServerAdmin
         .from('store_secrets')
@@ -166,10 +167,17 @@ export async function POST(request) {
           updated_at: new Date().toISOString()
         }], { onConflict: 'store_id' });
 
-      if (!upsertErr) savedToVault = true;
+      if (!upsertErr) {
+        savedToVault = true;
+      } else {
+        vaultErrMsg = upsertErr.message || 'Vault upsert failed';
+        console.warn('store_secrets upsert notice:', vaultErrMsg);
+      }
     }
 
-    // 5. Scrub raw secrets from public `stores.settings` and store ONLY non-secret status metadata
+    // 5. Sync metadata (& token fallback ONLY when Vault is unavailable) to `stores.settings`
+    let savedPublicSettings = false;
+    let publicErrMsg = '';
     try {
       const { data: stRow } = await supabaseServerAdmin
         .from('stores')
@@ -185,7 +193,7 @@ export async function POST(request) {
         // Vault active: strip token completely from public stores table!
         delete existingPublicSettings.telegramBotToken;
       } else if (finalToken) {
-        // Fallback ONLY if user hasn't added SUPABASE_SERVICE_ROLE_KEY yet
+        // Fallback when Vault table / service key isn't active
         existingPublicSettings.telegramBotToken = finalToken;
       } else {
         delete existingPublicSettings.telegramBotToken;
@@ -196,12 +204,26 @@ export async function POST(request) {
       existingPublicSettings.telegramBotUsername = finalBotUser;
       if (finalAbaMerchant) existingPublicSettings.abaMerchantId = finalAbaMerchant;
 
-      await supabaseServerAdmin
+      const { error: stUpdateErr } = await supabaseServerAdmin
         .from('stores')
         .update({ settings: existingPublicSettings, updated_at: new Date().toISOString() })
         .eq('id', resolvedId);
+      if (!stUpdateErr) {
+        savedPublicSettings = true;
+      } else {
+        publicErrMsg = stUpdateErr.message || 'stores.settings update failed';
+        console.warn('Public settings update notice:', publicErrMsg);
+      }
     } catch (cleanErr) {
-      console.warn('Public settings scrub notice:', cleanErr);
+      publicErrMsg = cleanErr?.message || 'Public settings exception';
+      console.warn('Public settings scrub notice:', publicErrMsg);
+    }
+
+    if (finalToken && !savedToVault && !savedPublicSettings) {
+      return NextResponse.json({
+        success: false,
+        message: `មិនអាចរក្សាទុក Token ចូល Database បានទេ (${vaultErrMsg || publicErrMsg || 'DB Error'})`
+      }, { status: 500 });
     }
 
     return NextResponse.json({
@@ -212,9 +234,10 @@ export async function POST(request) {
       chatId: finalChatId,
       botUsername: finalBotUser,
       savedToVault,
+      savedPublicSettings,
       message: savedToVault
         ? '🔐 បានរក្សាទុក Token ចូលតារាងសម្ងាត់ store_secrets ដោយសុវត្ថិភាព ១០០%!'
-        : '✅ បានរក្សាទុកការកំណត់ Bot (សូមបន្ថែម SUPABASE_SERVICE_ROLE_KEY & Run SQL Migration ដើម្បីបិទការអានសាធារណៈ ១០០%)!'
+        : '✅ បានរក្សាទុក Bot Token ចូល Database ជោគជ័យ (Fallback Mode)!'
     });
   } catch (err) {
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });
