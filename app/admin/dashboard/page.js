@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { supabase, normalizeEnableTax } from '../../../supabase';
-import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, STORE_PLANS, checkStorePlanLimit, getEffectiveStorePlanLimits, getStorePlanExpiryInfo, isStoreOverdueSuspended, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, deleteSubscriptionPayment, approveStoreDirectly, acknowledgeStoreCelebration, resolvePlatformBankDetails, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
+import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, STORE_PLANS, checkStorePlanLimit, getEffectiveStorePlanLimits, getFrozenResourceIds, getStorePlanExpiryInfo, isStoreOverdueSuspended, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, deleteSubscriptionPayment, approveStoreDirectly, acknowledgeStoreCelebration, resolvePlatformBankDetails, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
 import { sendStorePlanExpiryTelegramAlert, sendAllExpiringStoresTelegramAlerts, filterExpiringStores, getPhnomPenhDateStr, isExpiryAlertSentToday } from '../../../lib/planExpiryAlertEngine';
 // ⭐️ Lazy-loaded XLSX for fast initial bundle & zero page freeze ⭐️
 let _cachedXlsx = null;
@@ -2664,8 +2664,23 @@ export default function UnifiedAdminDashboard() {
     return !!preset[permissionKey];
   };
 
+  // 🔒 ពេលហាងផុតកំណត់បង់ប្រាក់ (> ៧ ថ្ងៃ / SUSPENDED): ចូល Dashboard បាន តែប្រើបានតែ Tab គម្រោងបង់ប្រាក់ (upgrade_plan) មួយគត់!
+  const isStorePlanLockedToPaymentTab = Boolean(
+    !isDemoMode &&
+    activeStore &&
+    activeStore.id !== 'store_default_sabayluk' &&
+    !canManageStores &&
+    isStoreOverdueSuspended(activeStore)
+  );
+
   // Auto redirect if current staff lacks permission for active tab or non-master tries to open platform stores tab
   useEffect(() => {
+    if (isStorePlanLockedToPaymentTab) {
+      if (activeTab !== 'upgrade_plan') {
+        setActiveTab('upgrade_plan');
+      }
+      return;
+    }
     if (activeTab === 'stores' && !canManageStores) {
       setActiveTab('pos');
       return;
@@ -28510,12 +28525,15 @@ export default function UnifiedAdminDashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {staffList.map((staff) => {
+                {(() => {
+                  const { frozenStaffIds } = getFrozenResourceIds(activeStore, [], staffList);
+                  return staffList.map((staff) => {
                   const isCurrent = staff.id === currentStaff?.id;
+                  const isStaffFrozen = frozenStaffIds.has(staff.id);
                   const activePermCount = countStaffPerms(staff);
 
                   return (
-                    <tr key={staff.id} className={`hover:bg-gray-50/60 transition ${isCurrent ? 'bg-blue-50/30' : ''}`}>
+                    <tr key={staff.id} className={`hover:bg-gray-50/60 transition ${isStaffFrozen ? 'bg-sky-50/40 opacity-75' : isCurrent ? 'bg-blue-50/30' : ''}`}>
                       <td className="px-5 py-3.5 whitespace-nowrap">
                         <div className="flex items-center gap-3">
                           <span className={`w-9 h-9 rounded-2xl bg-gradient-to-br ${staff.color || 'from-gray-500 to-slate-600'} text-white flex items-center justify-center text-base shadow-xs shrink-0`}>
@@ -28527,6 +28545,11 @@ export default function UnifiedAdminDashboard() {
                               {isCurrent && (
                                 <span className="text-[9px] bg-blue-600 text-white px-2 py-0.2 rounded-full font-bold">
                                   កំពុងប្រើប្រាស់
+                                </span>
+                              )}
+                              {isStaffFrozen && (
+                                <span className="text-[9px] bg-sky-100 text-sky-800 border border-sky-300 px-2 py-0.2 rounded-full font-black">
+                                  ❄️ បង្កក (លើសកម្រិត Free)
                                 </span>
                               )}
                             </span>
@@ -28613,7 +28636,8 @@ export default function UnifiedAdminDashboard() {
                       </td>
                     </tr>
                   );
-                })}
+                });
+                })()}
               </tbody>
             </table>
           </div>
@@ -29855,6 +29879,8 @@ export default function UnifiedAdminDashboard() {
       return sum + (cost * qty);
     }, 0);
 
+    const { frozenProductIds } = getFrozenResourceIds(activeStore, storeProducts, staffList);
+
     // Filter Logic
     const filteredInventory = storeProducts.filter(p => {
       const pCat = (p.category || '').trim().toLowerCase();
@@ -30524,6 +30550,7 @@ export default function UnifiedAdminDashboard() {
                       ) : (
                         sortedInventory.map(product => {
                           const isSelected = selectedInvProductIds.includes(product.id);
+                          const isFrozenProduct = frozenProductIds.has(product.id);
                           const isLow = product.stock_qty > 0 && product.stock_qty <= (product.low_stock_alert || 5);
                           const isOut = product.stock_qty <= 0;
                           const isUpdating = quickStockUpdatingId === product.id;
@@ -30533,7 +30560,7 @@ export default function UnifiedAdminDashboard() {
                               key={product.id} 
                               id={`product-row-${product.id}`}
                               className={`transition-colors duration-150 ${
-                                isSelected ? 'bg-blue-50/50' : 'hover:bg-gray-50/80'
+                                isFrozenProduct ? 'bg-sky-50/50 opacity-75' : isSelected ? 'bg-blue-50/50' : 'hover:bg-gray-50/80'
                               }`}
                             >
                               {/* Checkbox */}
@@ -30590,8 +30617,13 @@ export default function UnifiedAdminDashboard() {
                                   )}
 
                                   <div className="min-w-0">
-                                    <p className="font-black text-gray-900 text-xs truncate max-w-xs" title={product.name}>
-                                      {product.name}
+                                    <p className="font-black text-gray-900 text-xs truncate max-w-xs flex items-center gap-1.5" title={product.name}>
+                                      <span className="truncate">{product.name}</span>
+                                      {isFrozenProduct && (
+                                        <span className="shrink-0 text-[9px] font-black px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 border border-sky-300">
+                                          ❄️ បង្កក
+                                        </span>
+                                      )}
                                     </p>
                                     <div className="flex items-center gap-2 mt-1">
                                       {isOut ? (
@@ -33116,7 +33148,9 @@ export default function UnifiedAdminDashboard() {
         .filter(c => c && !currentStoreCategories.some(cat => (cat.name || '').trim().toLowerCase() === c.toLowerCase()))
     ));
 
+    const { frozenProductIds: posFrozenIds } = getFrozenResourceIds(activeStore, currentStoreProducts, staffList);
     const filteredProducts = currentStoreProducts.filter(p => {
+      if (posFrozenIds.has(p.id)) return false;
       const matchCat = posCategory === 'all' || 
         p.category === posCategory || 
         ((p.category || '').trim().toLowerCase() === (posCategory || '').trim().toLowerCase());
@@ -42719,6 +42753,13 @@ export default function UnifiedAdminDashboard() {
       const localOk = localPin && localPin !== '__VAULT__' && localPin !== '__HASHED__' && !localPin.startsWith('scrypt$') && pinToTest === localPin;
 
       if (srvRes.ok || (srvRes.offlineFallback && localOk)) {
+        // Check if this staff account is frozen under FREE plan / Soft Lock limits
+        const { frozenStaffIds: loginFrozenStaff } = getFrozenResourceIds(activeStore, [], getStoreStaffList(activeStore));
+        if (loginFrozenStaff.has(targetStaff.id)) {
+          setLoginError(`❄️ គណនីបុគ្គលិក "${targetStaff.name}" ត្រូវបានបង្កកបណ្ដោះអាសន្ន ដោយសារហាងស្ថិតក្នុងគម្រោង Free (អនុញ្ញាតតែ ១ Admin)! សូមឱ្យម្ចាស់ហាងដំឡើងកញ្ចប់ដើម្បីបើកប្រើគណនីបុគ្គលិកឡើងវិញ។`);
+          return;
+        }
+
         clearClientBruteForce(guardKey);
         setIsLoggingIn(true);
         setLoginSuccessMsg(`🎉 ស្វាគមន៍ ${targetStaff.name}! កំពុងបើកផ្ទាំងគ្រប់គ្រង...`);
@@ -43073,6 +43114,13 @@ export default function UnifiedAdminDashboard() {
           return;
         }
 
+        // Check if this staff account is frozen under FREE plan / Soft Lock limits
+        const { frozenStaffIds: loginFrozenStaff } = getFrozenResourceIds(targetStore, [], getStoreStaffList(targetStore));
+        if (loginFrozenStaff.has(targetStaff.id)) {
+          setLoginError(`❄️ គណនីបុគ្គលិក "${targetStaff.name}" ត្រូវបានបង្កកបណ្ដោះអាសន្ន ដោយសារហាងស្ថិតក្នុងគម្រោង Free (អនុញ្ញាតតែ ១ Admin)! សូមឱ្យម្ចាស់ហាងដំឡើងកញ្ចប់ដើម្បីបើកប្រើគណនីបុគ្គលិកឡើងវិញ។`);
+          return;
+        }
+
         clearClientBruteForce(guardKey);
         setIsLoggingIn(true);
         setLoginSuccessMsg(`🎉 ស្វាគមន៍ ${targetStaff.name} (${targetStaff.roleLabel || 'បុគ្គលិក'})! កំពុងចូលហាង...`);
@@ -43183,6 +43231,13 @@ export default function UnifiedAdminDashboard() {
       const matched = candidateStaff || staffList.find(s => s.role === 'ADMIN');
 
       if ((srvCredRes.ok && matched) || (srvCredRes.offlineFallback && localMatched)) {
+        // Check if this staff account is frozen under FREE plan / Soft Lock limits
+        const { frozenStaffIds: loginFrozenStaff } = getFrozenResourceIds(activeStore, [], staffList);
+        if (loginFrozenStaff.has(matched.id)) {
+          setLoginError(`❄️ គណនីបុគ្គលិក "${matched.name}" ត្រូវបានបង្កកបណ្ដោះអាសន្ន ដោយសារហាងស្ថិតក្នុងគម្រោង Free (អនុញ្ញាតតែ ១ Admin)! សូមឱ្យម្ចាស់ហាងដំឡើងកញ្ចប់ដើម្បីបើកប្រើគណនីបុគ្គលិកឡើងវិញ។`);
+          return;
+        }
+
         clearClientBruteForce(guardKey);
         setIsLoggingIn(true);
         setLoginSuccessMsg(`🎉 ស្វាគមន៍ ${matched.name}! កំពុងបើកផ្ទាំងគ្រប់គ្រង...`);
@@ -44394,11 +44449,18 @@ export default function UnifiedAdminDashboard() {
                     <div className="pl-3 space-y-1 border-l-2 border-slate-700/60 ml-4 my-1.5 animate-in slide-in-from-top-2 duration-200">
                       {visibleTabs.map(tab => {
                         const isTabActive = activeTab === tab.id;
+                        const isTabLockedByExpiry = isStorePlanLockedToPaymentTab && tab.id !== 'upgrade_plan';
                         return (
                           <button
                             key={tab.id}
                             type="button"
                             onClick={() => {
+                              if (isTabLockedByExpiry) {
+                                setActiveTab('upgrade_plan');
+                                setToastNotification('🔒 កញ្ចប់សេវាហាងបានផុតកំណត់! អាចប្រើបានតែ Tab «គម្រោងបង់ប្រាក់» មួយគត់ រហូតដល់បង់ប្រាក់ ឬប្ដូរទៅ Free Plan។');
+                                setTimeout(() => setToastNotification(null), 5000);
+                                return;
+                              }
                               if (tab.linkUrl) {
                                 window.open(tab.linkUrl, '_blank');
                                 return;
@@ -44415,12 +44477,14 @@ export default function UnifiedAdminDashboard() {
                                 markFeedbacksAsRead();
                               }
                             }}
-                            className={`w-full group/tab relative flex items-center justify-between px-3 py-2 rounded-xl transition-all duration-200 cursor-pointer active:scale-[0.98] ${
-                              isTabActive
+                            className={`w-full group/tab relative flex items-center justify-between px-3 py-2 rounded-xl transition-all duration-200 ${
+                              isTabLockedByExpiry
+                                ? 'text-slate-500 bg-slate-900/40 opacity-50 cursor-not-allowed font-bold'
+                                : isTabActive
                                 ? tab.isSpecial
-                                  ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 text-white shadow-md shadow-orange-500/25 font-black'
-                                  : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-500 text-white shadow-md shadow-blue-500/25 font-black'
-                                : 'text-slate-400 hover:text-white hover:bg-slate-800/70 font-bold'
+                                  ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 text-white shadow-md shadow-orange-500/25 font-black cursor-pointer active:scale-[0.98]'
+                                  : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-500 text-white shadow-md shadow-blue-500/25 font-black cursor-pointer active:scale-[0.98]'
+                                : 'text-slate-400 hover:text-white hover:bg-slate-800/70 font-bold cursor-pointer active:scale-[0.98]'
                             }`}
                           >
                             {isTabActive && (
@@ -44434,6 +44498,11 @@ export default function UnifiedAdminDashboard() {
                             </div>
 
                             <div className="flex items-center gap-1 shrink-0">
+                              {isTabLockedByExpiry && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 font-black" title="ចាក់សោដោយសារផុតកំណត់">
+                                  🔒
+                                </span>
+                              )}
                               {tab.count > 0 && (
                                 <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black animate-pulse ${
                                   isTabActive ? 'bg-white text-slate-900' : 'bg-orange-500 text-white'
@@ -44910,113 +44979,32 @@ export default function UnifiedAdminDashboard() {
           </div>
         )}
 
-        {/* 🛑 FULL-SCREEN AUTO-SUSPENDED PAYWALL OVERLAY (OVERDUE > 7 DAYS — ZERO DATA DELETED) 🛑 */}
-        {activeStore && activeStore.id !== 'store_default_sabayluk' && isStoreOverdueSuspended(activeStore) && !canManageStores && (
-          <div className="fixed inset-0 z-[99950] bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-            <div className="max-w-lg w-full bg-white text-slate-900 rounded-3xl p-6 sm:p-8 shadow-2xl border-2 border-rose-300 text-center space-y-5 my-auto">
-              <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-100 text-rose-600 border border-rose-200 flex items-center justify-center text-3xl shadow-sm">
-                🛑
-              </div>
-              <div className="space-y-2">
-                <span className="inline-block px-3 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-black uppercase tracking-wider">
-                  Auto Suspended (&gt; 7 Days Overdue)
-                </span>
-                <h2 className="text-lg sm:text-xl font-black text-slate-900">
-                  {activeStore?.name}
-                </h2>
-                <p className="text-sm sm:text-base font-black text-rose-700 leading-relaxed">
-                  ហាងកំពុងផ្អាកដំណើរការបណ្ដោះអាសន្ន — សូមម្ចាស់ហាងធ្វើការ Top Up បន្តកញ្ចប់
-                </p>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs text-left space-y-1">
-                <p className="font-black text-emerald-800 flex items-center gap-1.5">
-                  <span>🛡️</span>
-                  <span>ទិន្នន័យហាងរបស់អ្នកត្រូវបានរក្សាទុកសុវត្ថិភាព ១០០%</span>
-                </p>
-                <p className="text-[11px] leading-relaxed text-emerald-900">
-                  ប្រព័ន្ធមិនបានលុប <b>ទំនិញ ({products.length} មុខ)</b>, <b>ប្រវត្តិលក់ &amp; វិក្កយបត្រ ({realOrders.length})</b> ឬ <b>ទិន្នន័យអតិថិជន</b> ឡើយ! ពេលបង់ប្រាក់ Top Up និង Admin អនុម័តភ្លាម អ្នកអាចបើកប្រើទិន្នន័យចាស់វិញបាន ១០០% ភ្លាមៗ។
-                </p>
-              </div>
-
-              {activeStore?.settings?.pending_payment ? (
-                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold">
-                  ⏳ អ្នកបានផ្ញើបង្កាន់ដៃ (Slip) រួចហើយ! សូមរង់ចាំ Admin ពិនិត្យ និងអនុម័ត ដើម្បីបើកហាងដំណើរការឡើងវិញភ្លាមៗ។
+        {/* 🔒 EXPIRED PAYMENT-ONLY LOCK BANNER (ALLOWS ONLY TAB គម្រោងបង់ប្រាក់ / UPGRADE_PLAN) 🔒 */}
+        {isStorePlanLockedToPaymentTab && (
+          <div className="mb-4 p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-rose-600 via-red-600 to-orange-600 text-white shadow-xl border-2 border-rose-300/60 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <span className="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center text-2xl shrink-0">
+                🔒
+              </span>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h4 className="font-black text-sm sm:text-base">
+                    ហាងកំពុងផ្អាកដំណើរការបណ្ដោះអាសន្ន — ចាក់សោគ្រប់ Tab លើកលែងតែ «គម្រោងបង់ប្រាក់»
+                  </h4>
+                  <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-black uppercase tracking-wider">
+                    Payment Tab Only
+                  </span>
                 </div>
-              ) : (
-                <div className="flex flex-col gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = UPGRADE_PLANS_LIST.find(p => p.key === activeStore?.plan) || UPGRADE_PLANS_LIST[1];
-                      setSelectedUpgradePlan(target);
-                      setUpgradeSlipFile(null);
-                      setUpgradeSlipPreview(null);
-                      setUpgradeTxRef('');
-                      setUpgradePlanModalOpen(true);
-                    }}
-                    className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-[#ff6a00] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white font-black text-xs sm:text-sm shadow-lg shadow-orange-500/25 transition cursor-pointer active:scale-95"
-                  >
-                    💳 Top Up បន្តកញ្ចប់ភ្លាម (KHQR &amp; Upload Slip)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const freePlan = STORE_PLANS.FREE;
-                      const nowIso = new Date().toISOString();
-                      const nextSettings = {
-                        ...(activeStore.settings || {}),
-                        plan: 'FREE',
-                        billing_cycle: 'monthly',
-                        plan_expires_at: null,
-                        pending_payment: null,
-                        suspend_reason: null
-                      };
-                      const updatedFree = {
-                        ...activeStore,
-                        status: 'ACTIVE',
-                        suspend_reason: null,
-                        suspended_at: null,
-                        plan: 'FREE',
-                        billing_cycle: 'monthly',
-                        plan_expires_at: null,
-                        max_products: freePlan.maxProducts || 15,
-                        max_staff: freePlan.maxStaff || 1,
-                        settings: nextSettings
-                      };
-                      setActiveStore(updatedFree);
-                      setActiveStoreState(updatedFree);
-                      const stores = getLocalStores().map(s => s.id === updatedFree.id ? updatedFree : s);
-                      saveLocalStores(stores);
-                      setRegisteredStores(stores);
-                      try {
-                        await supabase.from('stores').update({
-                          status: 'ACTIVE',
-                          plan: 'FREE',
-                          max_products: updatedFree.max_products,
-                          max_staff: updatedFree.max_staff,
-                          settings: nextSettings,
-                          updated_at: nowIso
-                        }).eq('id', updatedFree.id);
-                      } catch (_) {}
-                      setToastNotification('🎁 បានប្ដូរទៅគម្រោង Free ($0) និងបើកប្រើទិន្នន័យចាស់វិញ ១០០%!');
-                      setTimeout(() => setToastNotification(null), 5000);
-                    }}
-                    className="w-full py-3 px-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-black text-xs transition cursor-pointer"
-                  >
-                    🎁 ប្ដូរទៅគម្រោង Free ($0) ដើម្បីបើកប្រើទិន្នន័យចាស់វិញ
-                  </button>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="text-xs font-bold text-slate-400 hover:text-slate-700 underline cursor-pointer"
-              >
-                🚪 ចាកចេញពីគណនី (Logout)
-              </button>
+                <p className="text-xs text-rose-50 leading-relaxed">
+                  🛡️ ទិន្នន័យហាងទាំងអស់ (<b>ទំនិញ {products.length} មុខ • វិក្កយបត្រ {realOrders.length} • អតិថិជន</b>) ត្រូវបានរក្សាទុក ១០០%! សូមជ្រើសរើសកញ្ចប់ និងស្កេន KHQR Upload Slip ខាងក្រោមដើម្បីបើកប្រើវិញ ឬប្ដូរទៅ <b>Free ($0)</b> (ទំនិញ/បុគ្គលិកលើសពី ១៥ មុខ / ១ នាក់ នឹងត្រូវ <b>❄️ បង្កក</b> បណ្ដោះអាសន្នដោយមិនលុបចោលឡើយ)។
+                </p>
+              </div>
             </div>
+            {activeStore?.settings?.pending_payment && (
+              <div className="px-4 py-2.5 rounded-2xl bg-amber-400/20 border border-amber-200/50 text-amber-100 text-xs font-black shrink-0">
+                ⏳ កំពុងរង់ចាំ Admin ពិនិត្យ Slip
+              </div>
+            )}
           </div>
         )}
 
@@ -45071,8 +45059,8 @@ export default function UnifiedAdminDashboard() {
 
 
 
-        {activeTab === 'pos' && hasStaffPermission('pos') && PosView()}
-        {activeTab === 'finance' && hasStaffPermission('analytics') && (
+        {!isStorePlanLockedToPaymentTab && activeTab === 'pos' && hasStaffPermission('pos') && PosView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'finance' && hasStaffPermission('analytics') && (
           <WorldStandardFinanceView
             realOrders={currentStoreOrders}
             products={currentStoreProducts}
@@ -45091,27 +45079,27 @@ export default function UnifiedAdminDashboard() {
             onNavigateTab={(tabId) => setActiveTab(tabId)}
           />
         )}
-        {activeTab === 'analytics' && hasStaffPermission('analytics') && AnalyticsView()}
-        {activeTab === 'visitor_analytics' && hasStaffPermission('analytics') && (
+        {!isStorePlanLockedToPaymentTab && activeTab === 'analytics' && hasStaffPermission('analytics') && AnalyticsView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'visitor_analytics' && hasStaffPermission('analytics') && (
           <VisitorAnalyticsDashboard activeStore={activeStore} onRelogin={handleLogout} />
         )}
-        {activeTab === 'inventory' && hasStaffPermission('inventory') && InventoryView()}
-        {activeTab === 'upload' && hasStaffPermission('upload') && UploadView()}
-        {activeTab === 'categories' && hasStaffPermission('storefront') && CategoryView()}
-        {activeTab === 'cover' && hasStaffPermission('storefront') && CoverManagementView()}
-        {activeTab === 'orders' && hasStaffPermission('orders') && OrdersView()}
-        {activeTab === 'expenses' && hasStaffPermission('expenses') && ExpensesView()}
-        {activeTab === 'customers' && hasStaffPermission('customers') && CustomersView('all')}
-        {activeTab === 'debt_management' && hasStaffPermission('customers') && CustomersView('debt')}
-        {activeTab === 'loyalty_system' && hasStaffPermission('customers') && CustomersView('loyalty')}
-        {activeTab === 'feedbacks' && hasStaffPermission('feedbacks') && FeedbacksView()}
-        {activeTab === 'coupons' && hasStaffPermission('storefront') && CouponsManagementView()}
-        {activeTab === 'api' && hasStaffPermission('api') && ApiView()}
-        {activeTab === 'settings' && hasStaffPermission('settings') && StoreSettingsView()}
-        {activeTab === 'invoice' && hasStaffPermission('invoice') && InvoiceSettingsView()}
-        {activeTab === 'staff' && hasStaffPermission('staff') && StaffManagementView()}
-        {activeTab === 'upgrade_plan' && hasStaffPermission('staff') && UpgradePlanFullView()}
-        {activeTab === 'stores' && canManageStores && MasterStoresManagementView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'inventory' && hasStaffPermission('inventory') && InventoryView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'upload' && hasStaffPermission('upload') && UploadView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'categories' && hasStaffPermission('storefront') && CategoryView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'cover' && hasStaffPermission('storefront') && CoverManagementView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'orders' && hasStaffPermission('orders') && OrdersView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'expenses' && hasStaffPermission('expenses') && ExpensesView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'customers' && hasStaffPermission('customers') && CustomersView('all')}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'debt_management' && hasStaffPermission('customers') && CustomersView('debt')}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'loyalty_system' && hasStaffPermission('customers') && CustomersView('loyalty')}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'feedbacks' && hasStaffPermission('feedbacks') && FeedbacksView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'coupons' && hasStaffPermission('storefront') && CouponsManagementView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'api' && hasStaffPermission('api') && ApiView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'settings' && hasStaffPermission('settings') && StoreSettingsView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'invoice' && hasStaffPermission('invoice') && InvoiceSettingsView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'staff' && hasStaffPermission('staff') && StaffManagementView()}
+        {(activeTab === 'upgrade_plan' || isStorePlanLockedToPaymentTab) && (hasStaffPermission('staff') || isStorePlanLockedToPaymentTab) && UpgradePlanFullView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'stores' && canManageStores && MasterStoresManagementView()}
       </main>
 
       {/* ⭐️ GLOBAL CUSTOMER, DEBT & LOYALTY MODALS (ACCESSIBLE FROM POS & EVERYWHERE) ⭐️ */}

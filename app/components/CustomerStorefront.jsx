@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { supabase, normalizeEnableTax } from '../../supabase';
 import { renderCategorySvg, getDefaultCategoriesForStore } from '../../lib/categoryIcons';
-import { getActiveStore, isItemBelongsToStore, fetchStoreBySlug, DEFAULT_FLAGSHIP_STORE, isStoreOverdueSuspended } from '../../lib/stores';
+import { getActiveStore, isItemBelongsToStore, fetchStoreBySlug, DEFAULT_FLAGSHIP_STORE, isStoreOverdueSuspended, getEffectiveStorePlanLimits } from '../../lib/stores';
 import { getInvoiceUrl, openInvoiceInBrowser } from '../../lib/openInvoice';
 import LocationPickerModal from './LocationPickerModal';
 import { compressImage, compressImageToDataUrl, compressMediaFile } from '../../lib/imageOptimizer';
@@ -2450,8 +2450,15 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     setCart(prev => prev.filter(item => item.cartItemId !== cartItemId));
   };
 
-  // ត្រង និងតម្រៀបផលិតផល (Smart Filtering & Sorting)
-  const filteredProducts = products.filter((item) => {
+  // ត្រង និងតម្រៀបផលិតផល (Smart Filtering & Sorting — បង្កកទំនិញលើសកម្រិតពេលប្រើ Free ឬ Soft Lock)
+  const { maxProducts: storefrontAllowedProducts } = getEffectiveStorePlanLimits(currentStore);
+  const activeTierProducts = (currentStore && currentStore.id !== 'store_default_sabayluk' && products.length > storefrontAllowedProducts)
+    ? [...products]
+        .sort((a, b) => new Date(a?.created_at || 0).getTime() - new Date(b?.created_at || 0).getTime())
+        .slice(0, storefrontAllowedProducts)
+    : products;
+
+  const filteredProducts = activeTierProducts.filter((item) => {
     const q = searchQuery.toLowerCase().trim();
     const itemSku = (item.sku || item.barcode || '').toLowerCase();
     const itemName = (item.name || '').toLowerCase();
