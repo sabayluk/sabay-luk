@@ -29087,9 +29087,8 @@ export default function UnifiedAdminDashboard() {
                               )}
                             </div>
 
-                            {/* Plan Name & Short Desc */}
-                            <span className="font-black text-xs block text-white">{p.name}</span>
-                            <span className="text-[10px] font-medium text-slate-400 block line-clamp-1" title={p.desc}>
+                            {/* Short Desc */}
+                            <span className="text-[10px] font-medium text-slate-400 block line-clamp-1 pt-0.5" title={p.desc}>
                               {p.desc}
                             </span>
 
