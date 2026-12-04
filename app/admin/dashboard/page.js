@@ -44246,6 +44246,15 @@ export default function UnifiedAdminDashboard() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {/* ⭐️ ប៊ូតុងចាកចេញពីប្រព័ន្ធ (Logout Button) ⭐️ */}
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-8 h-8 rounded-xl bg-rose-500/20 hover:bg-rose-600 text-rose-300 hover:text-white flex items-center justify-center transition-all duration-200 shadow-xs cursor-pointer border border-rose-500/30 active:scale-90 shrink-0 text-xs font-black"
+              title="ចាកចេញពីប្រព័ន្ធ (Logout & Lock)"
+            >
+              🚪
+            </button>
             {/* ⭐️ ប៊ូតុងរុញបិទរបារម៉ឺនុយ (Collapse Button) ⭐️ */}
             <button 
               type="button" 
@@ -44492,47 +44501,7 @@ export default function UnifiedAdminDashboard() {
                   {/* Ambient prestige glow */}
                   <span className={`pointer-events-none absolute -top-7 -right-7 w-20 h-20 rounded-full ${tierTheme.ambientColor} opacity-15 blur-2xl`} />
 
-                  {/* Row 1: Active Staff Profile + Lock/Logout */}
-                  <div className="relative flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className={`w-8 h-8 rounded-xl bg-gradient-to-br ${currentStaff?.color || 'from-amber-500 to-orange-600'} text-white flex items-center justify-center text-sm shrink-0 shadow-xs ring-1 ring-white/15`}>
-                        {currentStaff?.avatar || '👑'}
-                      </span>
-                      <div className="min-w-0">
-                        <span className="font-black text-xs text-white block truncate leading-tight">
-                          {currentStaff?.name || 'Admin'}
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-semibold block truncate">
-                          {currentStaff?.roleLabel || 'Super Admin'}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedStaffToLogin(null);
-                          setEnteredPin('');
-                          setPinError('');
-                          setSwitchStaffModalOpen(true);
-                        }}
-                        className="bg-slate-800/90 hover:bg-blue-600 text-slate-300 hover:text-white w-7 h-7 rounded-xl text-[10px] font-black transition border border-slate-700/80 flex items-center justify-center cursor-pointer"
-                        title="ប្តូរបុគ្គលិក (Switch Staff)"
-                      >
-                        🔒
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleLogout}
-                        className="bg-rose-500/20 hover:bg-rose-600 text-rose-300 hover:text-white w-7 h-7 rounded-xl text-[10px] font-black transition border border-rose-500/30 flex items-center justify-center cursor-pointer"
-                        title="ចាកចេញពីប្រព័ន្ធ (Logout & Lock)"
-                      >
-                        🚪
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Row 2: Tiered Service Plan Showcase */}
+                  {/* Tiered Service Plan Showcase */}
                   <button
                     type="button"
                     disabled={!canOpenUpgrade}
@@ -44544,7 +44513,7 @@ export default function UnifiedAdminDashboard() {
                       }
                     }}
                     title={canOpenUpgrade ? 'ចុចដើម្បីពិនិត្យ ឬដំឡើងកញ្ចប់សេវាកម្ម (Upgrade Plan)' : `កញ្ចប់សេវាកម្មបច្ចុប្បន្ន: ${tierTheme.khTitle}`}
-                    className={`relative mt-2.5 w-full flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-950/75 border border-white/10 text-left transition-all ${
+                    className={`relative w-full flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-950/75 border border-white/10 text-left transition-all ${
                       canOpenUpgrade ? 'hover:bg-slate-900/95 hover:border-white/20 cursor-pointer active:scale-[0.98] group/plan' : 'cursor-default'
                     }`}
                   >
