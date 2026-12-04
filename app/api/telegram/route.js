@@ -209,12 +209,16 @@ export async function POST(request) {
       ];
     } else if (action === 'store_approved_by_admin') {
       const st = body.store || {};
+      const resolvedOwnerEmail = (st.owner_email || st.settings?.owner_email || '').trim().toLowerCase();
+      const resolvedPlan = st.plan || body.planName || 'FREE';
+      const approvedExpiryText = st.plan_expires_at ? new Date(st.plan_expires_at).toLocaleDateString('km-KH') : 'អចិន្ត្រៃយ៍';
+
       finalMessage = `✅ <b>ហាងត្រូវបានអនុម័តជោគជ័យ (STORE APPROVED)!</b>\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
-        `🏪 <b>ហាង:</b> <b>${st.name || 'ហាង'}</b> (<code>${st.slug || 'N/A'}</code>)\n` +
-        `📦 <b>កញ្ចប់សេវា:</b> <b>${st.plan || 'FREE'}</b>\n` +
-        `👤 <b>ម្ចាស់ហាង:</b> ${st.owner_name || 'N/A'} (📞 <code>${st.phone || 'N/A'}</code>)\n` +
-        `📧 <b>Gmail:</b> <code>${st.owner_email || 'N/A'}</code>\n` +
+        `🏪 <b>ហាង:</b> <b>${escapeHtml(st.name || 'ហាង')}</b> (<code>${escapeHtml(st.slug || 'N/A')}</code>)\n` +
+        `📦 <b>កញ្ចប់សេវា:</b> <b>${escapeHtml(String(resolvedPlan))}</b>\n` +
+        `👤 <b>ម្ចាស់ហាង:</b> ${escapeHtml(st.owner_name || 'N/A')} (📞 <code>${escapeHtml(st.phone || 'N/A')}</code>)\n` +
+        `📧 <b>Gmail:</b> <code>${escapeHtml(resolvedOwnerEmail || 'N/A')}</code>\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
         `🟢 <b>ស្ថានភាព:</b> សកម្ម (ACTIVE) — ម្ចាស់ហាងអាចចូលគ្រប់គ្រងបានហើយ\n` +
         `⏰ <b>កាលបរិច្ឆេទ:</b> ${new Date().toLocaleString('km-KH')}`;
@@ -224,6 +228,86 @@ export async function POST(request) {
           { text: '📊 ផ្ទាំងគ្រប់គ្រងហាង', url: `${origin}/admin/dashboard` }
         ]
       ];
+
+      // ⭐️ Send celebratory alert directly to the Store Owner (Telegram + Email via Resend if configured) ⭐️
+      const ownerNotifyTasks = [];
+      const storeLookupKey = st.slug || st.id;
+      if (storeLookupKey && storeLookupKey !== 'store_default_sabayluk') {
+        ownerNotifyTasks.push((async () => {
+          try {
+            const ownerSec = await getStoreSecretsServer(storeLookupKey);
+            const ownerBot = (ownerSec.telegramBotToken || token || '').trim();
+            const ownerChat = (ownerSec.telegramChatId || st.settings?.telegramChatId || '').trim();
+            if (ownerBot && ownerChat && ownerChat !== chat) {
+              const ownerMsg =
+                `🌸🎉 <b>សូមអបអរសាទរ! ហាង & គម្រោងរបស់អ្នកត្រូវបានអនុម័តហើយ!</b> 💐\n` +
+                `━━━━━━━━━━━━━━━━━━\n` +
+                `🏬 <b>ហាង:</b> <b>${escapeHtml(st.name || 'ហាង')}</b>\n` +
+                `💎 <b>កញ្ចប់សេវា:</b> <b>${escapeHtml(String(resolvedPlan))}</b>\n` +
+                `📅 <b>សុពលភាព:</b> <b>${escapeHtml(approvedExpiryText)}</b>\n` +
+                `━━━━━━━━━━━━━━━━━━\n` +
+                `🌺 <i>សូមជូនពរឱ្យហាងរកទទួលទានមានបាន លក់ដាច់កុះករ អតិថិជនហូរចូលឥតដាច់ និងរីកចម្រើនជារៀងរាល់ថ្ងៃ!</i> ✨`;
+              const ownerPayload = {
+                chat_id: ownerChat,
+                text: ownerMsg,
+                parse_mode: 'HTML'
+              };
+              const validKb = inlineKeyboard
+                .map(row => row.filter(btn => btn?.url && isValidTelegramUrl(btn.url)))
+                .filter(row => row.length > 0);
+              if (validKb.length > 0) ownerPayload.reply_markup = { inline_keyboard: validKb };
+              await fetch(`https://api.telegram.org/bot${ownerBot}/sendMessage`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(ownerPayload)
+              });
+            }
+          } catch (_) {}
+        })());
+      }
+
+      if (process.env.RESEND_API_KEY && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(resolvedOwnerEmail)) {
+        ownerNotifyTasks.push(
+          fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              from: 'Sabay Luk <onboarding@resend.dev>',
+              to: [resolvedOwnerEmail],
+              subject: `🎉 សូមអបអរសាទរ! ហាង "${st.name || 'Sabay Luk'}" ត្រូវបានអនុម័តជាផ្លូវការហើយ 🌸`,
+              html: `
+                <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 560px; margin: 28px auto; padding: 32px; background: #ffffff; border: 2px solid #fde68a; border-radius: 24px;">
+                  <div style="text-align: center; margin-bottom: 20px;">
+                    <div style="font-size: 36px; margin-bottom: 8px;">🌸🎉💐</div>
+                    <h1 style="color: #0f172a; font-size: 22px; font-weight: 900; margin: 0;">សូមអបអរសាទរ!</h1>
+                    <p style="color: #059669; font-size: 13px; font-weight: 800; margin: 6px 0 0 0;">ហាង "${escapeHtml(st.name || 'ហាង')}" ត្រូវបាន Admin អនុម័តជោគជ័យហើយ!</p>
+                  </div>
+                  <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 16px; padding: 18px; text-align: center; margin-bottom: 20px;">
+                    <p style="font-size: 13px; color: #78350f; font-weight: 700; margin: 0; line-height: 1.6;">
+                      🌺 សូមជូនពរឱ្យហាង "${escapeHtml(st.name || 'ហាង')}" រកទទួលទានមានបាន លក់ដាច់កុះករ អតិថិជនហូរចូលឥតដាច់ និងទទួលបានជោគជ័យជារៀងរាល់ថ្ងៃ! ✨
+                    </p>
+                  </div>
+                  <div style="background: #f8fafc; border-radius: 14px; padding: 14px 18px; font-size: 13px; color: #334155; margin-bottom: 20px;">
+                    <p style="margin: 4px 0;"><b>💎 កញ្ចប់សេវា:</b> ${escapeHtml(String(resolvedPlan))}</p>
+                    <p style="margin: 4px 0;"><b>📅 សុពលភាព:</b> ${escapeHtml(approvedExpiryText)}</p>
+                    <p style="margin: 4px 0;"><b>🟢 ស្ថានភាព:</b> សកម្ម (Active)</p>
+                  </div>
+                  <div style="text-align: center;">
+                    <a href="${origin}/admin/dashboard" style="display: inline-block; background: linear-gradient(135deg, #10b981, #0d9488); color: #ffffff; text-decoration: none; font-weight: 900; padding: 12px 24px; border-radius: 14px; font-size: 13px;">🚀 ចូលប្រើប្រាស់ផ្ទាំងគ្រប់គ្រងហាង</a>
+                  </div>
+                </div>
+              `
+            })
+          }).catch(() => {})
+        );
+      }
+
+      if (ownerNotifyTasks.length > 0) {
+        await Promise.allSettled(ownerNotifyTasks);
+      }
     } else if (action === 'plan_upgraded') {
       const st = body.store || {};
       const newPlan = body.newPlan || 'PRO';

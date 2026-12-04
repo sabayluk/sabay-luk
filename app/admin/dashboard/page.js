@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { supabase, normalizeEnableTax } from '../../../supabase';
-import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, STORE_PLANS, checkStorePlanLimit, getStorePlanExpiryInfo, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, deleteSubscriptionPayment, approveStoreDirectly, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
+import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, STORE_PLANS, checkStorePlanLimit, getStorePlanExpiryInfo, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, deleteSubscriptionPayment, approveStoreDirectly, acknowledgeStoreCelebration, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
 import { sendStorePlanExpiryTelegramAlert, sendAllExpiringStoresTelegramAlerts, filterExpiringStores } from '../../../lib/planExpiryAlertEngine';
 // ⭐️ Lazy-loaded XLSX for fast initial bundle & zero page freeze ⭐️
 let _cachedXlsx = null;
@@ -30,6 +30,7 @@ import BarcodeCameraModal from '../../components/BarcodeCameraModal';
 import BarcodeScannerSettingsModal from '../../components/BarcodeScannerSettingsModal';
 import AppInstallModal from '../../components/AppInstallModal';
 import PlanTierIcon, { getPlanTierTheme } from '../../components/PlanTierIcon';
+import ApprovalCelebrationModal from '../../components/ApprovalCelebrationModal';
 import { cacheProductsOffline, getCachedProductsOffline, queueOfflineOrder, syncOfflineOrdersToCloud, getOfflineOrdersQueue } from '../../../lib/offlinePos';
 import { getInvoiceUrl, openInvoiceInBrowser } from '../../../lib/openInvoice';
 import { 
@@ -1737,6 +1738,19 @@ export default function UnifiedAdminDashboard() {
   const [upgradeTxRef, setUpgradeTxRef] = useState('');
   const [upgradeSubmitting, setUpgradeSubmitting] = useState(false);
   const upgradeSubmitInFlightRef = useRef(false);
+  const [approvalCelebration, setApprovalCelebration] = useState(null);
+
+  const maybeShowApprovalCelebration = (storeObj) => {
+    if (!storeObj || storeObj.id === 'store_default_sabayluk') return;
+    const celeb = storeObj.settings?.approval_celebration;
+    if (!celeb || !celeb.id || celeb.ack_by_owner) return;
+    if (typeof window !== 'undefined') {
+      try {
+        if (localStorage.getItem(`sabay_seen_celeb_${celeb.id}`)) return;
+      } catch (_) {}
+    }
+    setApprovalCelebration(prev => (prev?.id === celeb.id ? prev : celeb));
+  };
 
   // ⭐️ Auto-open Upgrade / Renewal Modal if navigated with ?upgrade=... or from Telegram/Plans Alert ⭐️
   useEffect(() => {
@@ -3814,7 +3828,9 @@ export default function UnifiedAdminDashboard() {
             // ⭐️ Sync ហាងសកម្ម និង Staff List ចេញពី Cloud Database ⭐️
             const syncedActive = synced.find(s => s.id === currentActive.id || s.slug === currentActive.slug);
             if (syncedActive) {
+              setActiveStore(syncedActive);
               setActiveStoreState(syncedActive);
+              maybeShowApprovalCelebration(syncedActive);
               const freshStaff = getStoreStaffList(syncedActive);
               setStaffList(prev => {
                 if (!prev || prev.length === 0) return freshStaff;
@@ -4326,6 +4342,34 @@ export default function UnifiedAdminDashboard() {
       storesChannel = supabase
         .channel('admin_stores_realtime')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'stores' }, (payload) => {
+          // ⭐️ Realtime Approval Celebration Delivery directly to the waiting Store Owner ⭐️
+          if (payload?.eventType === 'UPDATE' && payload.new) {
+            const curActive = getActiveStore();
+            if (curActive && curActive.id !== 'store_default_sabayluk' && payload.new.id === curActive.id) {
+              const mergedUpdated = {
+                ...curActive,
+                ...payload.new,
+                plan: payload.new.plan || payload.new.settings?.plan || curActive.plan,
+                billing_cycle: payload.new.settings?.billing_cycle || curActive.billing_cycle || 'monthly',
+                plan_expires_at: payload.new.settings?.plan_expires_at || curActive.plan_expires_at || null,
+                settings: {
+                  ...(curActive.settings || {}),
+                  ...(payload.new.settings || {})
+                }
+              };
+              setActiveStore(mergedUpdated);
+              setActiveStoreState(mergedUpdated);
+              if (typeof getSubscriptionPayments === 'function') {
+                setAllSubscriptionPayments(getSubscriptionPayments(mergedUpdated.id));
+              }
+              const celeb = mergedUpdated.settings?.approval_celebration;
+              if (celeb && !celeb.ack_by_owner) {
+                playNewOrderSound();
+                maybeShowApprovalCelebration(mergedUpdated);
+              }
+            }
+          }
+
           // 🔒 Strict Admin-Only Guard: ហាមដាច់ខាតកុំឱ្យដំណឹងចុះឈ្មោះហាងថ្មីបែកធ្លាយទៅហាងដទៃ!
           if (!canManageStoresRef.current) return;
           if (payload?.eventType === 'INSERT') {
@@ -4376,6 +4420,19 @@ export default function UnifiedAdminDashboard() {
 
     // 2. Storage event listener (multi-tab sync)
     const handleStorageOrder = (e) => {
+      if (e && e.key === 'sabay_store_approved_alert' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          const curActive = getActiveStore();
+          if (curActive && curActive.id !== 'store_default_sabayluk' && parsed?.store_id === curActive.id && parsed.store) {
+            setActiveStore(parsed.store);
+            setActiveStoreState(parsed.store);
+            setAllSubscriptionPayments(getSubscriptionPayments(parsed.store.id));
+            playNewOrderSound();
+            maybeShowApprovalCelebration(parsed.store);
+          }
+        } catch (_) {}
+      }
       if (e && e.key === 'sabay_new_order_alert' && e.newValue) {
         try {
           const parsed = JSON.parse(e.newValue);
@@ -4408,6 +4465,7 @@ export default function UnifiedAdminDashboard() {
     let bc = null;
     let bcStores = null;
     let bcSubs = null;
+    let bcApproved = null;
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
       bc = new BroadcastChannel('sabay_orders_sync');
       bc.onmessage = (event) => {
@@ -4417,6 +4475,18 @@ export default function UnifiedAdminDashboard() {
           playNewOrderSound();
           fetchRealOrders();
           setNewOrderAlert(event.data);
+        }
+      };
+
+      bcApproved = new BroadcastChannel('sabay_store_approved_sync');
+      bcApproved.onmessage = (event) => {
+        const curActive = getActiveStore();
+        if (curActive && curActive.id !== 'store_default_sabayluk' && event.data?.store_id === curActive.id && event.data.store) {
+          setActiveStore(event.data.store);
+          setActiveStoreState(event.data.store);
+          setAllSubscriptionPayments(getSubscriptionPayments(event.data.store.id));
+          playNewOrderSound();
+          maybeShowApprovalCelebration(event.data.store);
         }
       };
 
@@ -4456,10 +4526,36 @@ export default function UnifiedAdminDashboard() {
       if (subChannel) supabase.removeChannel(subChannel);
       window.removeEventListener('storage', handleStorageOrder);
       if (bc) bc.close();
+      if (bcApproved) bcApproved.close();
       if (bcStores) bcStores.close();
       if (bcSubs) bcSubs.close();
     };
   }, []);
+
+  // ⭐️ Poll Cloud status every 20s only while current store is awaiting approval or upgrade verification ⭐️
+  useEffect(() => {
+    const sid = activeStore?.id;
+    if (!sid || sid === 'store_default_sabayluk') return;
+    const isAwaiting = activeStore?.status === 'PENDING_APPROVAL' || Boolean(activeStore?.settings?.pending_payment);
+    if (!isAwaiting) return;
+
+    const timer = setInterval(async () => {
+      try {
+        const synced = await fetchSingleStoreStrict(sid);
+        const fresh = Array.isArray(synced) ? synced.find(s => s.id === sid) : null;
+        if (fresh) {
+          setActiveStore(fresh);
+          setActiveStoreState(fresh);
+          setAllSubscriptionPayments(getSubscriptionPayments(sid));
+          if (fresh.settings?.approval_celebration && !fresh.settings.approval_celebration.ack_by_owner) {
+            playNewOrderSound();
+            maybeShowApprovalCelebration(fresh);
+          }
+        }
+      } catch (_) {}
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [activeStore?.id, activeStore?.status, activeStore?.settings?.pending_payment]);
 
   // Function ប្តូរ Status នៃការកុម្ម៉ង់ (Pending ➔ Preparing ➔ Shipped ➔ Completed)
   const handleUpdateOrderStatus = async (orderId, newStatus) => {
@@ -8446,16 +8542,17 @@ export default function UnifiedAdminDashboard() {
           setActiveStoreState(updatedActive);
         }
         setApprovalModalData(null);
-        setToastNotification(`🎉 បានអនុម័ត និងបើកដំណើរការហាង "${storeName}" ជោគជ័យ!`);
-        setTimeout(() => setToastNotification(null), 3500);
+        setToastNotification(`🎉 បានអនុម័ត និងផ្ញើសារអបអរសាទរជូនម្ចាស់ហាង "${storeName}" ជោគជ័យ!`);
+        setTimeout(() => setToastNotification(null), 4000);
 
+        const approvedStorePayload = res.store || freshStores.find(s => s.id === storeId || s.slug === storeId) || store || { id: storeId, name: storeName };
         try {
           fetch('/api/telegram', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               action: 'store_approved_by_admin',
-              store: res.store || store || { id: storeId, name: storeName }
+              store: approvedStorePayload
             })
           }).catch(() => {});
         } catch (_) {}
@@ -8492,16 +8589,18 @@ export default function UnifiedAdminDashboard() {
         }
         setApprovalModalData(null);
         setViewingPaymentSlipDetail(null);
-        setToastNotification(`🎉 បានអនុម័តការបង់ប្រាក់ និងបើកដំណើរការហាង "${storeName}" ជោគជ័យ!`);
-        setTimeout(() => setToastNotification(null), 3500);
+        setToastNotification(`🎉 បានអនុម័ត និងផ្ញើសារអបអរសាទរជូនម្ចាស់ហាង "${storeName}" ជោគជ័យ!`);
+        setTimeout(() => setToastNotification(null), 4000);
 
+        const approvedStorePayload = res.store || freshStores.find(s => s.id === storeId || s.slug === storeId) || store || { id: storeId, name: storeName, plan: planName };
         try {
           fetch('/api/telegram', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               action: 'store_approved_by_admin',
-              store: store || { id: storeId, name: storeName, plan: planName }
+              store: approvedStorePayload,
+              planName
             })
           }).catch(() => {});
         } catch (_) {}
@@ -49169,6 +49268,19 @@ export default function UnifiedAdminDashboard() {
           </div>
         </div>
       )}
+
+      {/* ⭐️ CENTER-SCREEN FLORAL CONGRATULATION POPUP FOR APPROVED STORE OWNERS ⭐️ */}
+      <ApprovalCelebrationModal
+        celebration={approvalCelebration}
+        onAcknowledge={() => {
+          const cur = approvalCelebration;
+          setApprovalCelebration(null);
+          if (cur?.id) {
+            const shouldMarkCloud = !(canManageStores && activeStore?.id !== 'store_default_sabayluk');
+            acknowledgeStoreCelebration(cur.store_id || activeStore?.id, cur.id, shouldMarkCloud);
+          }
+        }}
+      />
 
       {/* ⭐️ GLOBAL TOAST NOTIFICATION ⭐️ */}
       {toastNotification && (
