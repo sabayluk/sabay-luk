@@ -24054,8 +24054,9 @@ export default function UnifiedAdminDashboard() {
                       <td className="px-5 py-4 whitespace-nowrap">
                         {(() => {
                           const expiry = getStorePlanExpiryInfo(st);
+                          const inactivityDays = getStoreInactivityDays(st);
                           return (
-                            <div className="space-y-1.5 min-w-[155px]">
+                            <div className="space-y-1.5 min-w-[175px]">
                               {/* Status Badge */}
                               <div className="flex items-center gap-1.5">
                                 <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black border shadow-2xs ${expiry.badgeColor}`}>
@@ -24063,15 +24064,52 @@ export default function UnifiedAdminDashboard() {
                                 </span>
                               </div>
 
-                              {!expiry.isLifetime && (
+                              {expiry.isLifetime ? (
+                                <div className="space-y-1">
+                                  {/* Detailed Free/Lifetime Date & Usage Metrics */}
+                                  <div className="text-[10px] space-y-0.5">
+                                    <div className="flex items-center justify-between text-slate-600 font-bold gap-2">
+                                      <span>🚀 ចាប់ផ្ដើម៖</span>
+                                      <span className="font-mono text-slate-900 font-black">{expiry.formattedStartDate}</span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-slate-600 font-bold gap-2">
+                                      <span>⏳ ប្រើអស់៖</span>
+                                      <span className="font-mono text-emerald-700 font-black">{expiry.daysUsed} ថ្ងៃ</span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-slate-600 font-bold gap-2">
+                                      <span>📅 ផុតកំណត់៖</span>
+                                      <span className="font-mono text-emerald-600 font-black">{expiry.formattedExpiry}</span>
+                                    </div>
+                                  </div>
+
+                                  {/* Lifetime Visual Bar */}
+                                  <div className="w-full bg-emerald-50 rounded-full h-1.5 overflow-hidden border border-emerald-200/80">
+                                    <div
+                                      className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-500 w-full"
+                                      title={`ចាប់ផ្ដើមប្រើ ${expiry.formattedStartDate} • ប្រើអស់ ${expiry.daysUsed} ថ្ងៃ`}
+                                    />
+                                  </div>
+
+                                  <div className="flex items-center justify-between gap-2 text-[9px] font-mono text-slate-500">
+                                    <span>🕒 សកម្ម៖ {expiry.formattedLastActive}</span>
+                                    <span className={`font-sans font-bold ${inactivityDays >= 14 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                                      {inactivityDays === 0 ? 'ថ្ងៃនេះ' : `${inactivityDays} ថ្ងៃមុន`}
+                                    </span>
+                                  </div>
+                                </div>
+                              ) : (
                                 <>
                                   {/* ពេលវេលាប្រើអស់ & នៅសល់ */}
                                   <div className="text-[10px] space-y-0.5">
-                                    <div className="flex items-center justify-between text-slate-600 font-bold">
+                                    <div className="flex items-center justify-between text-slate-600 font-bold gap-2">
+                                      <span>🚀 ចាប់ផ្ដើម៖</span>
+                                      <span className="font-mono text-slate-900 font-black">{expiry.formattedStartDate}</span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-slate-600 font-bold gap-2">
                                       <span>⏳ ប្រើអស់៖</span>
                                       <span className="font-mono text-slate-900 font-black">{expiry.daysUsed} ថ្ងៃ ({expiry.usedPercent}%)</span>
                                     </div>
-                                    <div className="flex items-center justify-between text-slate-600 font-bold">
+                                    <div className="flex items-center justify-between text-slate-600 font-bold gap-2">
                                       <span>⚠️ នៅសល់៖</span>
                                       <span className={`font-mono font-black ${expiry.isExpiringSoon || expiry.isExpired ? 'text-amber-700 font-black' : 'text-blue-600'}`}>
                                         {Math.max(0, expiry.daysLeft)} ថ្ងៃ
@@ -24093,7 +24131,7 @@ export default function UnifiedAdminDashboard() {
                                   </div>
 
                                   <div className="flex items-center gap-1.5 text-[9px] font-mono">
-                                    <span className="text-slate-400">📅 ផុត៖ {expiry.formattedExpiry}</span>
+                                    <span className="text-slate-500 font-bold">📅 ផុត៖ {expiry.formattedExpiry}</span>
                                     <button
                                       type="button"
                                       onClick={() => {
