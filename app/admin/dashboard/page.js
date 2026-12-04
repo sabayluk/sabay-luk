@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { supabase, normalizeEnableTax } from '../../../supabase';
-import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, STORE_PLANS, checkStorePlanLimit, getStorePlanExpiryInfo, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, deleteSubscriptionPayment, approveStoreDirectly, acknowledgeStoreCelebration, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
+import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, STORE_PLANS, checkStorePlanLimit, getStorePlanExpiryInfo, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, deleteSubscriptionPayment, approveStoreDirectly, acknowledgeStoreCelebration, resolvePlatformBankDetails, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
 import { sendStorePlanExpiryTelegramAlert, sendAllExpiringStoresTelegramAlerts, filterExpiringStores } from '../../../lib/planExpiryAlertEngine';
 // ⭐️ Lazy-loaded XLSX for fast initial bundle & zero page freeze ⭐️
 let _cachedXlsx = null;
@@ -1739,6 +1739,35 @@ export default function UnifiedAdminDashboard() {
   const [upgradeSubmitting, setUpgradeSubmitting] = useState(false);
   const upgradeSubmitInFlightRef = useRef(false);
   const [approvalCelebration, setApprovalCelebration] = useState(null);
+  const [platformBillingInfo, setPlatformBillingInfo] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const flagshipLocal = JSON.parse(localStorage.getItem('sabay_store_settings_store_default_sabayluk') || 'null');
+        if (flagshipLocal && (flagshipLocal.bankAccountUsd || flagshipLocal.bankAccountKhr || flagshipLocal.bankAccountName)) {
+          return flagshipLocal;
+        }
+      } catch (_) {}
+    }
+    return null;
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    const syncPlatformBilling = async () => {
+      try {
+        const { data } = await supabase
+          .from('stores')
+          .select('phone, settings')
+          .eq('id', 'store_default_sabayluk')
+          .maybeSingle();
+        if (!cancelled && data?.settings) {
+          setPlatformBillingInfo(data.settings);
+        }
+      } catch (_) {}
+    };
+    syncPlatformBilling();
+    return () => { cancelled = true; };
+  }, [upgradePlanModalOpen]);
 
   const maybeShowApprovalCelebration = (storeObj) => {
     if (!storeObj || storeObj.id === 'store_default_sabayluk') return;
@@ -46444,66 +46473,83 @@ export default function UnifiedAdminDashboard() {
                         </span>
                       </div>
 
-                      {/* KHQR Card Box */}
-                      <div className="w-full bg-white p-3 rounded-2xl shadow-xl border-2 border-red-500 text-center">
-                        <div className="bg-[#e11938] text-white py-1 px-3 text-center font-black text-xs tracking-wider rounded-lg mb-2 uppercase flex items-center justify-center gap-1.5 shadow-xs">
-                          <span>🇰🇭 BAKONG KHQR</span>
-                        </div>
+                      {/* KHQR Card Box (Synced dynamically from Master Store "ការកំណត់ហាង & Logo") */}
+                      {(() => {
+                        const flagshipStoreObj = registeredStores.find(s => s.id === 'store_default_sabayluk');
+                        const masterBankSettings = activeStore?.id === 'store_default_sabayluk'
+                          ? storeSettings
+                          : (platformBillingInfo || flagshipStoreObj?.settings || {});
+                        const {
+                          accountName: resolvedAccName,
+                          usdAccount: sanitizedUsd,
+                          khrAccount: resolvedKhr,
+                          khqrImageUrl: resolvedQrUrl
+                        } = resolvePlatformBankDetails(masterBankSettings);
 
-                        {/* QR Image Container */}
-                        <div className="overflow-hidden rounded-xl bg-white flex items-center justify-center">
-                          <img
-                            src="/khqr-aba.jpg"
-                            alt="Owner ABA Bakong KHQR"
-                            className="w-full max-h-[250px] sm:max-h-[280px] object-contain rounded-lg"
-                          />
-                        </div>
+                        return (
+                          <>
+                            <div className="w-full bg-white p-3 rounded-2xl shadow-xl border-2 border-red-500 text-center">
+                              <div className="bg-[#e11938] text-white py-1 px-3 text-center font-black text-xs tracking-wider rounded-lg mb-2 uppercase flex items-center justify-center gap-1.5 shadow-xs">
+                                <span>🇰🇭 BAKONG KHQR</span>
+                              </div>
 
-                        {/* Amount Tag */}
-                        <div className="mt-2 text-center bg-orange-50 text-orange-700 font-black text-xs sm:text-sm py-2 px-3 rounded-xl border border-orange-200 font-mono space-y-0.5">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <span>ចំនួនទឹកប្រាក់ត្រូវបង់:</span>
-                            <span className="text-base sm:text-lg text-[#ff6a00] font-black">${totalAmount}</span>
-                            <span className="text-xs text-slate-500">(≈ {khrAmount} ៛)</span>
-                          </div>
-                          {creditDiscount > 0 && (
-                            <p className="text-[10px] text-emerald-700 font-sans font-bold">
-                              ✓ បានកាត់កងទឹកប្រាក់នៅសល់ -${creditDiscount.toFixed(2)} ពី {proration.currentPlanKey} រួចជាស្រេច
-                            </p>
-                          )}
-                        </div>
-                      </div>
+                              {/* QR Image Container */}
+                              <div className="overflow-hidden rounded-xl bg-white flex items-center justify-center">
+                                <img
+                                  src={resolvedQrUrl}
+                                  alt="Owner ABA Bakong KHQR"
+                                  className="w-full max-h-[250px] sm:max-h-[280px] object-contain rounded-lg"
+                                />
+                              </div>
 
-                      {/* Download Link & Tip */}
-                      <div className="flex items-center justify-between text-xs pt-1 px-1">
-                        <a
-                          href="/khqr-aba.jpg"
-                          download="ABA-KHQR-OFFICIAL.jpg"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-400 hover:text-sky-300 underline cursor-pointer"
-                        >
-                          <span>📥</span>
-                          <span>ទាញយករូប QR ទុកស្កេន</span>
-                        </a>
-                        <span className="text-[11px] text-slate-400 font-medium">ស្កេនបានគ្រប់ App ធនាគារ</span>
-                      </div>
+                              {/* Amount Tag */}
+                              <div className="mt-2 text-center bg-orange-50 text-orange-700 font-black text-xs sm:text-sm py-2 px-3 rounded-xl border border-orange-200 font-mono space-y-0.5">
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <span>ចំនួនទឹកប្រាក់ត្រូវបង់:</span>
+                                  <span className="text-base sm:text-lg text-[#ff6a00] font-black">${totalAmount}</span>
+                                  <span className="text-xs text-slate-500">(≈ {khrAmount} ៛)</span>
+                                </div>
+                                {creditDiscount > 0 && (
+                                  <p className="text-[10px] text-emerald-700 font-sans font-bold">
+                                    ✓ បានកាត់កងទឹកប្រាក់នៅសល់ -${creditDiscount.toFixed(2)} ពី {proration.currentPlanKey} រួចជាស្រេច
+                                  </p>
+                                )}
+                              </div>
+                            </div>
 
-                      {/* Bank Account Numbers info */}
-                      <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800 text-[11px] space-y-1 font-mono text-slate-300">
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">ឈ្មោះគណនី:</span>
-                          <span className="font-bold text-white">SENG SOVEASNA</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">ABA USD / Tel:</span>
-                          <span className="font-bold text-amber-300">096 720 5522</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">ABA KHR:</span>
-                          <span className="font-bold text-white">004 500 394</span>
-                        </div>
-                      </div>
+                            {/* Download Link & Tip */}
+                            <div className="flex items-center justify-between text-xs pt-1 px-1">
+                              <a
+                                href={resolvedQrUrl}
+                                download="ABA-KHQR-OFFICIAL.jpg"
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-400 hover:text-sky-300 underline cursor-pointer"
+                              >
+                                <span>📥</span>
+                                <span>ទាញយករូប QR ទុកស្កេន</span>
+                              </a>
+                              <span className="text-[11px] text-slate-400 font-medium">ស្កេនបានគ្រប់ App ធនាគារ</span>
+                            </div>
+
+                            {/* Bank Account Numbers info */}
+                            <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800 text-[11px] space-y-1 font-mono text-slate-300">
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">ឈ្មោះគណនី:</span>
+                                <span className="font-bold text-white">{resolvedAccName}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">ABA USD:</span>
+                                <span className="font-bold text-amber-300">{sanitizedUsd}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">ABA KHR:</span>
+                                <span className="font-bold text-white">{resolvedKhr}</span>
+                              </div>
+                            </div>
+                          </>
+                        );
+                      })()}
 
                     </div>
 

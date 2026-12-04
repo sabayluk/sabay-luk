@@ -9,7 +9,8 @@ import {
   STORE_PLANS, 
   isStoreNameOrSlugTaken, 
   fetchPublicStoreUniquenessList, 
-  submitSubscriptionPayment 
+  submitSubscriptionPayment,
+  resolvePlatformBankDetails
 } from '../../lib/stores';
 import { supabase } from '../../supabase';
 import { compressImage, compressImageToDataUrl } from '../../lib/imageOptimizer';
@@ -63,6 +64,30 @@ function RegisterStoreForm() {
 
   // Pending store data waiting for verification or slip upload
   const [pendingStoreData, setPendingStoreData] = useState(null);
+  const [platformBankSettings, setPlatformBankSettings] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        return JSON.parse(localStorage.getItem('sabay_store_settings_store_default_sabayluk') || 'null');
+      } catch (_) {}
+    }
+    return null;
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    supabase
+      .from('stores')
+      .select('settings')
+      .eq('id', 'store_default_sabayluk')
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled && data?.settings) {
+          setPlatformBankSettings(data.settings);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   const [isSyncingStores, setIsSyncingStores] = useState(false);
   const [storesSyncedAt, setStoresSyncedAt] = useState(0);
@@ -1295,57 +1320,70 @@ function RegisterStoreForm() {
                         </span>
                       </div>
 
-                      {/* KHQR Card Box */}
-                      <div className="w-full bg-white p-3 rounded-2xl shadow-xl border-2 border-red-500 text-center">
-                        <div className="bg-[#e11938] text-white py-1 px-3 text-center font-black text-xs tracking-wider rounded-lg mb-2 uppercase flex items-center justify-center gap-1.5 shadow-xs">
-                          <span>🇰🇭 BAKONG KHQR</span>
-                        </div>
+                      {/* KHQR Card Box (Synced from Store Settings & Branding) */}
+                      {(() => {
+                        const {
+                          accountName: resolvedName,
+                          usdAccount: resolvedUsd,
+                          khrAccount: resolvedKhr,
+                          khqrImageUrl: resolvedQr
+                        } = resolvePlatformBankDetails(platformBankSettings);
 
-                        {/* QR Image Container (Clean & Standard Max Height) */}
-                        <div className="overflow-hidden rounded-xl bg-white flex items-center justify-center">
-                          <img
-                            src="/khqr-aba.jpg"
-                            alt="Owner ABA Bakong KHQR"
-                            className="w-full max-h-[250px] sm:max-h-[280px] object-contain rounded-lg"
-                          />
-                        </div>
+                        return (
+                          <>
+                            <div className="w-full bg-white p-3 rounded-2xl shadow-xl border-2 border-red-500 text-center">
+                              <div className="bg-[#e11938] text-white py-1 px-3 text-center font-black text-xs tracking-wider rounded-lg mb-2 uppercase flex items-center justify-center gap-1.5 shadow-xs">
+                                <span>🇰🇭 BAKONG KHQR</span>
+                              </div>
 
-                        {/* Amount Tag */}
-                        <div className="mt-2 text-center bg-orange-50 text-orange-700 font-black text-xs sm:text-sm py-1.5 rounded-xl border border-orange-200 font-mono">
-                          ចំនួនទឹកប្រាក់ត្រូវបង់: ${totalAmount}.00 (≈ {khrAmount} ៛)
-                        </div>
-                      </div>
+                              {/* QR Image Container */}
+                              <div className="overflow-hidden rounded-xl bg-white flex items-center justify-center">
+                                <img
+                                  src={resolvedQr}
+                                  alt="Owner ABA Bakong KHQR"
+                                  className="w-full max-h-[250px] sm:max-h-[280px] object-contain rounded-lg"
+                                />
+                              </div>
 
-                      {/* Download Link & Tip */}
-                      <div className="flex items-center justify-between text-xs pt-1 px-1">
-                        <a
-                          href="/khqr-aba.jpg"
-                          download="ABA-KHQR-OFFICIAL.jpg"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-400 hover:text-sky-300 underline cursor-pointer"
-                        >
-                          <span>📥</span>
-                          <span>ទាញយករូប QR ទុកស្កេន</span>
-                        </a>
-                        <span className="text-[11px] text-slate-400 font-medium">ស្កេនបានគ្រប់ App ធនាគារ</span>
-                      </div>
+                              {/* Amount Tag */}
+                              <div className="mt-2 text-center bg-orange-50 text-orange-700 font-black text-xs sm:text-sm py-1.5 rounded-xl border border-orange-200 font-mono">
+                                ចំនួនទឹកប្រាក់ត្រូវបង់: ${totalAmount}.00 (≈ {khrAmount} ៛)
+                              </div>
+                            </div>
 
-                      {/* Bank Account Numbers info */}
-                      <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800 text-[11px] space-y-1 font-mono text-slate-300">
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">ឈ្មោះគណនី:</span>
-                          <span className="font-bold text-white">SENG SOVEASNA</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">ABA USD:</span>
-                          <span className="font-bold text-white">010 723 080</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">ABA KHR:</span>
-                          <span className="font-bold text-white">004 500 394</span>
-                        </div>
-                      </div>
+                            {/* Download Link & Tip */}
+                            <div className="flex items-center justify-between text-xs pt-1 px-1">
+                              <a
+                                href={resolvedQr}
+                                download="ABA-KHQR-OFFICIAL.jpg"
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-400 hover:text-sky-300 underline cursor-pointer"
+                              >
+                                <span>📥</span>
+                                <span>ទាញយករូប QR ទុកស្កេន</span>
+                              </a>
+                              <span className="text-[11px] text-slate-400 font-medium">ស្កេនបានគ្រប់ App ធនាគារ</span>
+                            </div>
+
+                            {/* Bank Account Numbers info */}
+                            <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800 text-[11px] space-y-1 font-mono text-slate-300">
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">ឈ្មោះគណនី:</span>
+                                <span className="font-bold text-white">{resolvedName}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">ABA USD:</span>
+                                <span className="font-bold text-amber-300">{resolvedUsd}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">ABA KHR:</span>
+                                <span className="font-bold text-white">{resolvedKhr}</span>
+                              </div>
+                            </div>
+                          </>
+                        );
+                      })()}
 
                     </div>
 
