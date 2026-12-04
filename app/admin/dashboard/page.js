@@ -4590,6 +4590,9 @@ export default function UnifiedAdminDashboard() {
   const autoTopUpPromptedRef = useRef({});
   const autoStoreExpiryTgRef = useRef({});
   const autoAdminExpiryRanRef = useRef({});
+  const [adminExpiryAutoReport, setAdminExpiryAutoReport] = useState(null);
+  const [adminExpiryBannerDismissed, setAdminExpiryBannerDismissed] = useState(false);
+  const [sendingSingleExpiryStoreId, setSendingSingleExpiryStoreId] = useState(null);
 
   useEffect(() => {
     if (!isAuthenticated || isDemoMode || typeof window === 'undefined') return;
@@ -4679,7 +4682,36 @@ export default function UnifiedAdminDashboard() {
       autoAdminExpiryRanRef.current[`${item.store.id}_${todayStr}`] = true;
     });
 
-    sendAllExpiringStoresTelegramAlerts(pendingStores.map(i => i.store), { force: false }).catch(() => {});
+    sendAllExpiringStoresTelegramAlerts(pendingStores.map(i => i.store), { force: false })
+      .then((res) => {
+        if (!res) return;
+        const succeededNames = new Set(
+          (res.results || []).filter(r => r.success).map(r => r.storeName)
+        );
+        if (succeededNames.size > 0) {
+          setRegisteredStores(prev =>
+            (prev || []).map(st =>
+              succeededNames.has(st.name)
+                ? { ...st, settings: { ...(st.settings || {}), lastExpiryAlertDate: todayStr } }
+                : st
+            )
+          );
+        }
+        setAdminExpiryAutoReport({
+          date: todayStr,
+          total: res.totalExpiring || pendingStores.length,
+          sentToStoreCount: res.sentToStoreCount || 0,
+          results: res.results || []
+        });
+        if (res.sentToStoreCount > 0) {
+          setToastNotification(`📲 ប្រព័ន្ធបានផ្ញើ Telegram ហាងជិតផុតកំណត់ស្វ័យប្រវត្តិ (${res.sentToStoreCount}/${res.totalExpiring} ដល់ Bot ហាង)`);
+          setTimeout(() => setToastNotification(null), 6000);
+        } else if (res.sentCount > 0) {
+          setToastNotification(`📲 បានផ្ញើ Telegram ហាងជិតផុតកំណត់ជូន Admin ស្វ័យប្រវត្តិ (${res.sentCount} ហាង)`);
+          setTimeout(() => setToastNotification(null), 6000);
+        }
+      })
+      .catch(() => {});
   }, [isAuthenticated, isDemoMode, canManageStores, activeStore?.id, registeredStores]);
 
   // Function ប្តូរ Status នៃការកុម្ម៉ង់ (Pending ➔ Preparing ➔ Shipped ➔ Completed)
@@ -23924,82 +23956,250 @@ export default function UnifiedAdminDashboard() {
 
         </div>
 
-        {/* 🚨 EXPIRING STORES ALERT & ACTION BAR (<= 7 DAYS) 🚨 */}
-        {expiringCount > 0 && (
-          <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-amber-500/15 via-orange-500/15 to-amber-500/15 border-2 border-amber-400 shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4 animate-in fade-in">
-            <div className="flex items-center gap-3">
-              <span className="w-11 h-11 rounded-2xl bg-amber-500 text-white flex items-center justify-center text-2xl font-bold shadow-xs shrink-0 animate-bounce">
-                ⏳
-              </span>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h4 className="font-black text-amber-950 text-sm sm:text-base">
-                    មានចំនួន {expiringCount} ហាងជិតដល់ថ្ងៃផុតកំណត់ (នៅសល់ &le; ៧ ថ្ងៃ)
-                  </h4>
-                  <span className="bg-amber-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider animate-pulse">
-                    ត្រូវបន្តសុពលភាព
+        {/* 🚨 EXPIRING STORES DETAILED ALERT & ACTION PANEL (<= 7 DAYS) 🚨 */}
+        {expiringCount > 0 && (() => {
+          const todayStr = getPhnomPenhDateStr();
+          const sortedExpiring = [...expiringStores].sort((a, b) => a.expiry.daysLeft - b.expiry.daysLeft);
+          const expiredOnlyCount = sortedExpiring.filter(i => i.expiry.isExpired).length;
+          const soonOnlyCount = sortedExpiring.length - expiredOnlyCount;
+          const sentTodayCount = sortedExpiring.filter(i => isExpiryAlertSentToday(i.store)).length;
+
+          return (
+            <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-amber-500/12 via-orange-500/10 to-rose-500/10 border-2 border-amber-400 shadow-md space-y-4 animate-in fade-in">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <span className="w-11 h-11 rounded-2xl bg-amber-500 text-white flex items-center justify-center text-2xl font-bold shadow-xs shrink-0 animate-bounce">
+                    ⏳
                   </span>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="font-black text-amber-950 text-sm sm:text-base">
+                        មានចំនួន {expiringCount} ហាងជិតដល់ថ្ងៃ ឬផុតកំណត់ (&le; ៧ ថ្ងៃ)
+                      </h4>
+                      {expiredOnlyCount > 0 && (
+                        <span className="bg-rose-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full">
+                          🔴 ផុតកំណត់ {expiredOnlyCount}
+                        </span>
+                      )}
+                      {soonOnlyCount > 0 && (
+                        <span className="bg-amber-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full">
+                          ⏳ ជិតផុត {soonOnlyCount}
+                        </span>
+                      )}
+                      <span className="bg-emerald-600/15 text-emerald-800 border border-emerald-300 text-[10px] font-black px-2 py-0.5 rounded-full">
+                        📲 Telegram ថ្ងៃនេះ: {sentTodayCount}/{expiringCount} ហាង
+                      </span>
+                    </div>
+                    <p className="text-xs text-amber-900 mt-1 font-medium leading-relaxed">
+                      រាល់ពេល Admin បើក Dashboard ប្រព័ន្ធនឹងត្រួតពិនិត្យ និងផ្ញើ Telegram ស្វ័យប្រវត្តិ (១ ដង/ថ្ងៃ/ហាង) ជូនទាំង Admin និង Bot ម្ចាស់ហាង។
+                    </p>
+                  </div>
                 </div>
-                <p className="text-xs text-amber-900 mt-1 font-medium leading-relaxed">
-                  ហាងទាំងនេះរួមមាន៖ {expiringStores.map(item => `${item.store.name} (សល់ ${item.expiry.daysLeft} ថ្ងៃ, ប្រើអស់ ${item.expiry.daysUsed} ថ្ងៃ)`).slice(0, 3).join(', ')}{expiringStores.length > 3 ? '...' : ''}។ បងអាចផ្ញើការរំលឹកតាម Telegram ទៅកាន់ម្ចាស់ហាង និង Telegram Owner ភ្លាមៗ។
-                </p>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setStoreFilterStatus(storeFilterStatus === 'EXPIRING' ? 'ALL' : 'EXPIRING')}
+                    className="px-3.5 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-black transition cursor-pointer shadow-xs active:scale-95"
+                  >
+                    🔍 ច្រោះមើលហាងជិតផុត ({expiringCount})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSendingAllExpiryAlerts}
+                    onClick={async () => {
+                      setIsSendingAllExpiryAlerts(true);
+                      setToastNotification('⏳ កំពុងផ្ញើ Telegram Alert ទៅគ្រប់ហាងជិតផុតកំណត់...');
+                      const res = await sendAllExpiringStoresTelegramAlerts(registeredStores, { force: true });
+                      setIsSendingAllExpiryAlerts(false);
+
+                      if (res.results && res.results.length > 0) {
+                        const okNames = new Set(res.results.filter(r => r.success).map(r => r.storeName));
+                        if (okNames.size > 0) {
+                          setRegisteredStores(prev =>
+                            (prev || []).map(st =>
+                              okNames.has(st.name)
+                                ? { ...st, settings: { ...(st.settings || {}), lastExpiryAlertDate: todayStr } }
+                                : st
+                            )
+                          );
+                        }
+                        setAdminExpiryAutoReport({
+                          date: todayStr,
+                          total: res.totalExpiring,
+                          sentToStoreCount: res.sentToStoreCount,
+                          results: res.results
+                        });
+                      }
+
+                      const detailsText = (res.results || [])
+                        .map(r => r.sentToStoreOwner
+                          ? `✅ ${r.storeName}: បានផ្ញើដល់ ${r.storeBotUsername ? `@${r.storeBotUsername}` : 'Bot ហាង'} (Chat ID: ${r.sentToChatId || '—'})`
+                          : `❌ ${r.storeName}: ${r.storeSendError || r.error || 'មិនទាន់ផ្ញើដល់ Bot ហាង'}`)
+                        .join('\n');
+
+                      if (res.success && res.sentToStoreCount > 0 && res.sentToStoreCount === res.totalExpiring) {
+                        showAlertModal({
+                          type: 'success',
+                          title: `បានផ្ញើ Telegram ដល់ ${res.sentToStoreCount}/${res.totalExpiring} ហាងជោគជ័យ!`,
+                          message: detailsText
+                        });
+                      } else if (res.totalExpiring > 0) {
+                        const fallbackErr = res.results?.[0]?.error || res.results?.[0]?.storeSendError || 'សូមពិនិត្យ Bot Token & Chat ID របស់ហាង';
+                        showAlertModal({
+                          type: 'warning',
+                          title: `ផ្ញើដល់ Bot ម្ចាស់ហាងបាន ${res.sentToStoreCount || 0}/${res.totalExpiring} ហាង`,
+                          message: detailsText || fallbackErr
+                        });
+                      } else {
+                        setToastNotification('⚠️ មិនមានហាងជិតផុតកំណត់សម្រាប់ផ្ញើទេ');
+                        setTimeout(() => setToastNotification(null), 4000);
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700 text-white text-xs font-black transition cursor-pointer shadow-xs active:scale-95 flex items-center gap-1.5"
+                  >
+                    <span>📲</span>
+                    <span>{isSendingAllExpiryAlerts ? 'កំពុងផ្ញើ...' : `ផ្ញើ Telegram Alert គ្រប់ហាង (${expiringCount})`}</span>
+                  </button>
+                  <Link
+                    href="/plans"
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-black transition cursor-pointer shadow-xs active:scale-95 flex items-center gap-1.5"
+                  >
+                    <span>💳</span>
+                    <span>គម្រោងបង់ប្រាក់ ↗</span>
+                  </Link>
+                </div>
+              </div>
+
+              {/* Detailed Per-Store Expiry Breakdown */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+                {sortedExpiring.map(({ store: st, expiry }) => {
+                  const sentToday = isExpiryAlertSentToday(st);
+                  const reportRow = (adminExpiryAutoReport?.results || []).find(r => r.storeName === st.name);
+                  const hasBot = Boolean(st.settings?.telegramBotConfigured || st.settings?.telegramChatId);
+                  const botUser = (st.settings?.telegramBotUsername || reportRow?.storeBotUsername || '').replace(/^@/, '');
+                  const chatIdDisplay = st.settings?.telegramChatId || reportRow?.sentToChatId || st.telegram || '';
+                  const isSendingOne = sendingSingleExpiryStoreId === st.id;
+
+                  return (
+                    <div
+                      key={st.id}
+                      className={`p-3 rounded-2xl border bg-white/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs ${
+                        expiry.isExpired ? 'border-rose-300' : 'border-amber-300'
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-black text-xs text-slate-900 truncate">{st.name}</span>
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                            {st.plan}
+                          </span>
+                          <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                            expiry.isExpired
+                              ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                              : expiry.daysLeft <= 3
+                              ? 'bg-orange-100 text-orange-800 border border-orange-200'
+                              : 'bg-amber-100 text-amber-800 border border-amber-200'
+                          }`}>
+                            {expiry.isExpired ? `🔴 ផុត ${Math.abs(expiry.daysLeft)} ថ្ងៃ` : `⏳ សល់ ${expiry.daysLeft} ថ្ងៃ`}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
+                          <span>📅 ផុត៖ <b>{expiry.formattedExpiry}</b></span>
+                          <span>•</span>
+                          <span>📞 {st.phone || '—'}</span>
+                          <span>•</span>
+                          {hasBot ? (
+                            <span className="text-emerald-700 font-bold">
+                              🤖 {botUser ? `@${botUser}` : 'Bot'} {chatIdDisplay ? `(${chatIdDisplay})` : ''}
+                            </span>
+                          ) : (
+                            <span className="text-rose-600 font-bold">⚠️ មិនទាន់ភ្ជាប់ Bot ហាង</span>
+                          )}
+                        </div>
+
+                        <div className="text-[10px] font-bold">
+                          {reportRow ? (
+                            reportRow.sentToStoreOwner ? (
+                              <span className="text-emerald-700">✅ បានផ្ញើ Telegram ដល់ Bot ម្ចាស់ហាង & Admin ថ្ងៃនេះ ({todayStr})</span>
+                            ) : (
+                              <span className="text-amber-700">⚠️ ផ្ញើបានតែ Admin៖ {reportRow.storeSendError || reportRow.error}</span>
+                            )
+                          ) : sentToday ? (
+                            <span className="text-emerald-700">✅ បានផ្ញើ Alert ថ្ងៃនេះរួចហើយ ({todayStr})</span>
+                          ) : (
+                            <span className="text-slate-500">⏳ មិនទាន់ផ្ញើ Telegram Alert ថ្ងៃនេះទេ</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isSendingOne}
+                          onClick={async () => {
+                            setSendingSingleExpiryStoreId(st.id);
+                            const r = await sendStorePlanExpiryTelegramAlert(st, { force: true });
+                            setSendingSingleExpiryStoreId(null);
+                            if (r?.success) {
+                              setRegisteredStores(prev =>
+                                (prev || []).map(item =>
+                                  item.id === st.id
+                                    ? { ...item, settings: { ...(item.settings || {}), lastExpiryAlertDate: todayStr } }
+                                    : item
+                                )
+                              );
+                            }
+                            setAdminExpiryAutoReport(prev => {
+                              const prevRows = (prev?.results || []).filter(x => x.storeName !== st.name);
+                              return {
+                                date: todayStr,
+                                total: prev?.total || expiringCount,
+                                sentToStoreCount: prevRows.filter(x => x.sentToStoreOwner).length + (r?.sentToStoreOwner ? 1 : 0),
+                                results: [...prevRows, { storeName: st.name, ...r }]
+                              };
+                            });
+                            showAlertModal({
+                              type: r?.sentToStoreOwner ? 'success' : 'warning',
+                              title: r?.sentToStoreOwner ? `បានផ្ញើ Telegram ទៅហាង "${st.name}" ជោគជ័យ!` : `ស្ថានភាពផ្ញើ Telegram ហាង "${st.name}"`,
+                              message: r?.sentToStoreOwner
+                                ? `✅ បានផ្ញើដល់ ${r.storeBotUsername ? `@${r.storeBotUsername}` : 'Bot ហាង'} (Chat ID: ${r.sentToChatId || '—'}) និងច្បាប់ចម្លងជូន Admin រួចរាល់!`
+                                : (r?.storeSendError || r?.error || r?.message || 'មិនអាចផ្ញើដល់ Bot ម្ចាស់ហាងបានទេ')
+                            });
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-[11px] font-black transition cursor-pointer active:scale-95 disabled:opacity-60"
+                        >
+                          {isSendingOne ? '...' : '📲 ផ្ញើ'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditExpiryStore(st);
+                            let init = '';
+                            if (st.plan_expires_at) {
+                              try {
+                                init = new Date(st.plan_expires_at).toISOString().slice(0, 10);
+                              } catch (_) {}
+                            }
+                            if (!init) {
+                              init = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+                            }
+                            setEditExpiryDateInput(init);
+                            setEditExpiryError('');
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-black transition cursor-pointer"
+                          title="កែថ្ងៃផុតកំណត់"
+                        >
+                          🗓️ កែថ្ងៃ
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setStoreFilterStatus(storeFilterStatus === 'EXPIRING' ? 'ALL' : 'EXPIRING')}
-                className="px-3.5 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-black transition cursor-pointer shadow-xs active:scale-95"
-              >
-                🔍 ច្រោះមើលហាងជិតផុត ({expiringCount})
-              </button>
-              <button
-                type="button"
-                disabled={isSendingAllExpiryAlerts}
-                onClick={async () => {
-                  setIsSendingAllExpiryAlerts(true);
-                  setToastNotification('⏳ កំពុងផ្ញើ Telegram Alert ទៅគ្រប់ហាងជិតផុតកំណត់...');
-                  const res = await sendAllExpiringStoresTelegramAlerts(registeredStores, { force: true });
-                  setIsSendingAllExpiryAlerts(false);
-                  const detailsText = (res.results || [])
-                    .map(r => r.sentToStoreOwner
-                      ? `✅ ${r.storeName}: បានផ្ញើដល់ ${r.storeBotUsername ? `@${r.storeBotUsername}` : 'Bot ហាង'} (Chat ID: ${r.sentToChatId || '—'})`
-                      : `❌ ${r.storeName}: ${r.storeSendError || r.error || 'មិនទាន់ផ្ញើដល់ Bot ហាង'}`)
-                    .join('\n');
-
-                  if (res.success && res.sentToStoreCount > 0 && res.sentToStoreCount === res.totalExpiring) {
-                    showAlertModal({
-                      type: 'success',
-                      title: `បានផ្ញើ Telegram ដល់ ${res.sentToStoreCount}/${res.totalExpiring} ហាងជោគជ័យ!`,
-                      message: detailsText
-                    });
-                  } else if (res.totalExpiring > 0) {
-                    const fallbackErr = res.results?.[0]?.error || res.results?.[0]?.storeSendError || 'សូមពិនិត្យ Bot Token & Chat ID របស់ហាង';
-                    showAlertModal({
-                      type: 'warning',
-                      title: `ផ្ញើដល់ Bot ម្ចាស់ហាងបាន ${res.sentToStoreCount || 0}/${res.totalExpiring} ហាង`,
-                      message: detailsText || fallbackErr
-                    });
-                  } else {
-                    setToastNotification('⚠️ មិនមានហាងជិតផុតកំណត់សម្រាប់ផ្ញើទេ');
-                    setTimeout(() => setToastNotification(null), 4000);
-                  }
-                }}
-                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700 text-white text-xs font-black transition cursor-pointer shadow-xs active:scale-95 flex items-center gap-1.5"
-              >
-                <span>📲</span>
-                <span>{isSendingAllExpiryAlerts ? 'កំពុងផ្ញើ...' : `ផ្ញើ Telegram Alert គ្រប់ហាង (${expiringCount})`}</span>
-              </button>
-              <Link
-                href="/plans"
-                className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-black transition cursor-pointer shadow-xs active:scale-95 flex items-center gap-1.5"
-              >
-                <span>💳</span>
-                <span>គម្រោងបង់ប្រាក់ ↗</span>
-              </Link>
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* 🚨 INACTIVE STORES WARNING & ACTION BAR 🚨 */}
         {inactiveCount > 0 && (
@@ -44484,6 +44684,62 @@ export default function UnifiedAdminDashboard() {
             </div>
           </div>
         </div>
+        {/* ⭐️ GLOBAL MASTER ADMIN EXPIRING STORES ALERT STRIP (<= 7 DAYS) ⭐️ */}
+        {(() => {
+          if (!canManageStores || (activeStore?.id && activeStore.id !== 'store_default_sabayluk')) return null;
+          if (activeTab === 'stores' || adminExpiryBannerDismissed) return null;
+          const adminExpiringList = filterExpiringStores(registeredStores);
+          if (adminExpiringList.length === 0) return null;
+
+          const todayStr = getPhnomPenhDateStr();
+          const sentCount = adminExpiringList.filter(i => isExpiryAlertSentToday(i.store)).length;
+          const previewNames = adminExpiringList
+            .slice(0, 3)
+            .map(i => `${i.store.name} (${i.expiry.isExpired ? `ផុត ${Math.abs(i.expiry.daysLeft)} ថ្ងៃ` : `សល់ ${i.expiry.daysLeft} ថ្ងៃ`})`)
+            .join(', ');
+
+          return (
+            <div className="mb-4 p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 border-2 border-amber-300 text-amber-950 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-sm animate-in slide-in-from-top-2">
+              <div className="flex items-start gap-3 min-w-0">
+                <span className="text-2xl shrink-0 animate-bounce">⏳</span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-xs sm:text-sm font-black">
+                      ជូនដំណឹង Admin៖ មាន {adminExpiringList.length} ហាងជិតផុត ឬផុតកំណត់ (&le; ៧ ថ្ងៃ)
+                    </p>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200">
+                      📲 Telegram ថ្ងៃនេះ ({todayStr}): {sentCount}/{adminExpiringList.length}
+                    </span>
+                  </div>
+                  <p className="text-[11px] font-semibold text-amber-900/90 mt-0.5 truncate">
+                    រួមមាន៖ {previewNames}{adminExpiringList.length > 3 ? '...' : ''}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('stores');
+                    setStoreFilterStatus('EXPIRING');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black shadow-xs transition active:scale-95 cursor-pointer"
+                >
+                  📋 មើលលម្អិត & ផ្ញើ Telegram
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdminExpiryBannerDismissed(true)}
+                  className="w-8 h-8 rounded-xl bg-white/80 hover:bg-white text-amber-800 border border-amber-200 font-black text-xs flex items-center justify-center cursor-pointer"
+                  title="បិទបណ្ដោះអាសន្ន"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* ⭐️ PLAN EXPIRATION & RENEWAL REMINDER BANNER ⭐️ */}
         {(() => {
           if (!activeStore || activeStore.id === 'store_default_sabayluk') return null;
