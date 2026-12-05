@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
+import ChristmasThemeOverlay, { isChristmasTheme } from '../../components/ChristmasThemeOverlay';
 import { supabase, normalizeEnableTax } from '../../../supabase';
 import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, getDeletedStoresLog, STORE_PLANS, checkStorePlanLimit, getEffectiveStorePlanLimits, getFrozenResourceIds, getStorePlanExpiryInfo, isStoreOverdueSuspended, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, deleteSubscriptionPayment, approveStoreDirectly, acknowledgeStoreCelebration, resolvePlatformBankDetails, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
 import { sendStorePlanExpiryTelegramAlert, sendAllExpiringStoresTelegramAlerts, filterExpiringStores, getPhnomPenhDateStr, isExpiryAlertSentToday } from '../../../lib/planExpiryAlertEngine';
@@ -6392,7 +6393,8 @@ export default function UnifiedAdminDashboard() {
     { id: 'purple', name: 'Luxury Purple (ស្វាយ)', hex: '#7c3aed', desc: 'Boutique, សំលៀកបំពាក់, អលង្ការ' },
     { id: 'emerald', name: 'Fresh Emerald (បៃតង)', hex: '#059669', desc: 'ធម្មជាតិ, គ្រឿងសម្អាង, Skincare' },
     { id: 'rose', name: 'Crimson Rose (ផ្កាឈូក/ក្រហម)', hex: '#e11d48', desc: 'យុវវ័យ, នារី, Trend ថ្មីៗ' },
-    { id: 'dark', name: 'Dark Luxury (ខ្មៅ)', hex: '#0f172a', desc: 'Minimalist, ថ្លៃថ្នូរ, Luxury' }
+    { id: 'dark', name: 'Dark Luxury (ខ្មៅ)', hex: '#0f172a', desc: 'Minimalist, ថ្លៃថ្នូរ, Luxury' },
+    { id: 'christmas', name: 'Christmas Noel (បុណ្យណូអែល 🎄)', hex: '#dc2626', desc: 'តុក្កតា Santa, កាដូ & ព្រិលហោះកាត់អេក្រង់', isFestive: true }
   ];
 
   // ⭐️ មុខងារប្តូរពណ៌ Brand Theme ផ្ទាល់ភ្លាមៗ (Instant Auto-Save & Broadcast Scoped per Store) ⭐️
@@ -41099,27 +41101,42 @@ export default function UnifiedAdminDashboard() {
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                   {THEME_PRESETS.map(preset => {
-                    const isSelected = (storeSettings.themeColor || '#ff6a00').toLowerCase() === preset.hex.toLowerCase();
+                    const isSelected = storeSettings.themePreset
+                      ? storeSettings.themePreset === preset.id
+                      : (storeSettings.themeColor || '#ff6a00').toLowerCase() === preset.hex.toLowerCase();
                     return (
                       <button
                         key={preset.id}
                         type="button"
                         onClick={() => handleApplyThemeColor(preset.hex, preset.id)}
-                        className={`p-3.5 rounded-2xl border-2 text-left transition flex items-center gap-3 cursor-pointer ${
-                          isSelected
-                            ? 'border-gray-900 bg-gray-50/80 shadow-md ring-2 ring-gray-900/10'
-                            : 'border-gray-200 hover:border-gray-300 bg-white'
+                        className={`p-3.5 rounded-2xl border-2 text-left transition flex items-center gap-3 cursor-pointer relative overflow-hidden ${
+                          preset.isFestive
+                            ? isSelected
+                              ? 'border-red-600 bg-gradient-to-br from-red-50 via-white to-emerald-50 shadow-md ring-2 ring-red-500/20'
+                              : 'border-red-200 hover:border-red-400 bg-gradient-to-br from-red-50/70 via-white to-emerald-50/70'
+                            : isSelected
+                              ? 'border-gray-900 bg-gray-50/80 shadow-md ring-2 ring-gray-900/10'
+                              : 'border-gray-200 hover:border-gray-300 bg-white'
                         }`}
                       >
                         <div 
-                          className="w-10 h-10 rounded-xl shadow-xs shrink-0 flex items-center justify-center text-white font-black text-sm"
-                          style={{ backgroundColor: preset.hex }}
+                          className={`w-10 h-10 rounded-xl shadow-xs shrink-0 flex items-center justify-center text-white font-black text-sm ${
+                            preset.isFestive ? 'bg-gradient-to-br from-red-600 via-rose-600 to-emerald-600' : ''
+                          }`}
+                          style={preset.isFestive ? undefined : { backgroundColor: preset.hex }}
                         >
-                          {isSelected ? '✓' : ''}
+                          {isSelected ? '✓' : (preset.isFestive ? '🎄' : '')}
                         </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-black text-gray-900 truncate">{preset.name}</p>
-                          <p className="text-[10px] text-gray-400 font-bold truncate">{preset.desc}</p>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-xs font-black text-gray-900 truncate">{preset.name}</p>
+                            {preset.isFestive && (
+                              <span className="shrink-0 text-[9px] font-black px-1.5 py-0.2 rounded-full bg-gradient-to-r from-red-600 to-emerald-600 text-white">
+                                🎅 🎁
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] text-gray-500 font-bold truncate">{preset.desc}</p>
                         </div>
                       </button>
                     );
@@ -41162,7 +41179,12 @@ export default function UnifiedAdminDashboard() {
               </div>
 
               {/* Live UI Preview Card */}
-              <div className="p-5 rounded-3xl border-2 border-gray-200 bg-white space-y-3">
+              <div className={`relative overflow-hidden p-5 rounded-3xl border-2 space-y-3 ${
+                isChristmasTheme(storeSettings)
+                  ? 'border-red-200 bg-gradient-to-br from-red-50/60 via-white to-emerald-50/60'
+                  : 'border-gray-200 bg-white'
+              }`}>
+                {isChristmasTheme(storeSettings) && <ChristmasThemeOverlay contained />}
                 <div className="flex items-center justify-between border-b pb-2">
                   <span className="text-xs font-black text-gray-500 uppercase flex items-center gap-1.5">
                     <span>👁️</span> ឧទាហរណ៍បង្ហាញផ្ទាល់ (Live UI Preview)
@@ -44486,6 +44508,8 @@ export default function UnifiedAdminDashboard() {
           </button>
         </div>
       )}
+
+      {isChristmasTheme(storeSettings) && <ChristmasThemeOverlay />}
 
       {/* ⭐️ Mobile Backdrop for Sidebar Drawer ⭐️ */}
       {isSidebarOpen && (

@@ -149,3 +149,56 @@ button, a, input, select, textarea {
 .bottom-safe {
   bottom: env(safe-area-inset-bottom, 0px);
 }
+
+/* 🎄 MODERN CHRISTMAS / NOEL FLOATING ANIMATIONS 🎄 */
+@keyframes christmasFall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.9;
+  }
+  50% {
+    transform: translate3d(26px, 50vh, 0) rotate(12deg);
+  }
+  90% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(-18px, 110vh, 0) rotate(-10deg);
+    opacity: 0;
+  }
+}
+
+@keyframes christmasGlide {
+  0% {
+    transform: translate3d(-15vw, 0, 0) rotate(-2deg);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.95;
+  }
+  50% {
+    transform: translate3d(52vw, 18px, 0) rotate(2deg);
+  }
+  92% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(115vw, -8px, 0) rotate(-1deg);
+    opacity: 0;
+  }
+}
+
+.christmas-fall-item {
+  animation-name: christmasFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.christmas-glide-item {
+  animation: christmasGlide 22s linear infinite;
+  will-change: transform, opacity;
+}
