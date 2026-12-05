@@ -113,7 +113,59 @@ export async function GET(request) {
         plan_expires_at: raw.settings?.plan_expires_at || null,
         billing_cycle: raw.settings?.billing_cycle || 'monthly'
       };
-      if (store.id === 'store_default_sabayluk' || store.plan === 'FREE') continue;
+      if (store.id === 'store_default_sabayluk') continue;
+
+      // 0. FREE Plan Excess-Data 90-Day (3-Month) Cleanup (keeps 15 Free products + 1 Admin, deletes ONLY excess!)
+      if (store.plan === 'FREE') {
+        const downgradedAtRaw = store.settings?.downgradedToFreeAt;
+        if (downgradedAtRaw && !store.settings?.freeExcessPurgedAt) {
+          const daysFrozen = Math.max(0, Math.floor((Date.now() - new Date(downgradedAtRaw).getTime()) / (1000 * 60 * 60 * 24)));
+          const { data: prodRows } = await supabaseServerAdmin
+            .from('products')
+            .select('id, created_at')
+            .or(`store_id.eq.${store.id},store_id.eq.${store.slug || store.id}`)
+            .order('created_at', { ascending: true });
+          const excessProdIds = Array.isArray(prodRows) && prodRows.length > 15
+            ? prodRows.slice(15).map(r => r.id)
+            : [];
+
+          if (daysFrozen >= 90 && excessProdIds.length > 0) {
+            await supabaseServerAdmin.from('products').delete().in('id', excessProdIds);
+            const curStaff = Array.isArray(store.settings?.staff_list) ? store.settings.staff_list : null;
+            const trimmedStaff = curStaff && curStaff.length > 1 ? [curStaff[0]] : curStaff;
+            await supabaseServerAdmin
+              .from('stores')
+              .update({
+                settings: {
+                  ...(store.settings || {}),
+                  ...(trimmedStaff ? { staff_list: trimmedStaff } : {}),
+                  freeExcessPurgedAt: todayStr
+                },
+                updated_at: new Date().toISOString()
+              })
+              .eq('id', store.id);
+            results.push({ store: store.name, action: 'purged_free_excess_only', deletedProducts: excessProdIds.length });
+          } else if (daysFrozen >= 83 && daysFrozen < 90 && excessProdIds.length > 0 && store.settings?.lastExpiryAlertDate !== todayStr) {
+            const expiryMock = { daysUsed: daysFrozen, daysLeft: -(daysFrozen), isExpired: true, formattedExpiry: addDaysToYmd(downgradedAtRaw.slice(0, 10), 90) };
+            await dispatchTelegramCronAction({
+              origin,
+              action: 'store_purge_warning',
+              store,
+              expiry: expiryMock,
+              autoPurgeScheduledDate: addDaysToYmd(downgradedAtRaw.slice(0, 10), 90)
+            });
+            await supabaseServerAdmin
+              .from('stores')
+              .update({
+                settings: { ...(store.settings || {}), lastExpiryAlertDate: todayStr },
+                updated_at: new Date().toISOString()
+              })
+              .eq('id', store.id);
+            results.push({ store: store.name, action: 'free_excess_purge_warning_sent', daysLeft: 90 - daysFrozen });
+          }
+        }
+        continue;
+      }
 
       const expiry = getStorePlanExpiryInfo(store);
       const overdueDays = expiry?.isExpired ? Math.max(0, Math.abs(expiry.daysLeft || 0)) : 0;

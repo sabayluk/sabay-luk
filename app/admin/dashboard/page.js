@@ -23458,13 +23458,31 @@ export default function UnifiedAdminDashboard() {
       if (guardDemoAction("ប្តូរកញ្ចប់គម្រោង")) return;
       const planInfo = STORE_PLANS[newPlanKey] || STORE_PLANS.FREE;
       const nowIso = new Date().toISOString();
+      const isSwitchingToFree = newPlanKey === 'FREE';
+      const wasPaidPlan = (targetStore.plan || 'FREE') !== 'FREE';
       const updatedSettings = {
         ...(targetStore.settings || {}),
         plan: newPlanKey,
-        updated_at: nowIso
+        updated_at: nowIso,
+        ...(isSwitchingToFree
+          ? {
+              plan_expires_at: null,
+              pending_payment: null,
+              suspend_reason: null,
+              downgradedToFreeAt: wasPaidPlan
+                ? nowIso
+                : (targetStore.settings?.downgradedToFreeAt || nowIso)
+            }
+          : {
+              downgradedToFreeAt: null,
+              freeExcessPurgedAt: null
+            })
       };
+      const nextStatus = isSwitchingToFree ? 'ACTIVE' : targetStore.status;
       const updated = registeredStores.map(s => s.id === targetStore.id ? { 
         ...s, 
+        status: nextStatus,
+        ...(isSwitchingToFree ? { plan_expires_at: null, suspend_reason: null } : {}),
         plan: newPlanKey, 
         max_products: planInfo.maxProducts,
         max_staff: planInfo.maxStaff,
@@ -23475,6 +23493,8 @@ export default function UnifiedAdminDashboard() {
       if (activeStore?.id === targetStore.id) {
         const nextActive = {
           ...activeStore,
+          status: nextStatus,
+          ...(isSwitchingToFree ? { plan_expires_at: null, suspend_reason: null } : {}),
           plan: newPlanKey,
           max_products: planInfo.maxProducts,
           max_staff: planInfo.maxStaff,
@@ -23489,6 +23509,7 @@ export default function UnifiedAdminDashboard() {
           const { error: dbErr } = await supabase
             .from('stores')
             .update({
+              ...(isSwitchingToFree ? { status: 'ACTIVE' } : {}),
               plan: newPlanKey,
               max_products: planInfo.maxProducts,
               max_staff: planInfo.maxStaff,
@@ -44965,6 +44986,60 @@ export default function UnifiedAdminDashboard() {
             </div>
           </div>
         )}
+
+        {/* ❄️ FREE PLAN FROZEN EXCESS & 3-MONTH PURGE WARNING BANNER ❄️ */}
+        {(() => {
+          if (!activeStore || activeStore.id === 'store_default_sabayluk' || activeStore.plan !== 'FREE') return null;
+          const storeProds = products.filter(p => !p.store_id || p.store_id === activeStore.id);
+          const { frozenProductIds, frozenStaffIds } = getFrozenResourceIds(activeStore, storeProds, staffList);
+          const hasFrozen = frozenProductIds.size > 0 || frozenStaffIds.size > 0;
+          const hasDowngradeTs = Boolean(activeStore.settings?.downgradedToFreeAt);
+          if (!hasFrozen && !hasDowngradeTs) return null;
+
+          const downgradedAt = activeStore.settings?.downgradedToFreeAt ? new Date(activeStore.settings.downgradedToFreeAt) : new Date();
+          const daysOnFree = Math.max(0, Math.floor((Date.now() - downgradedAt.getTime()) / (1000 * 60 * 60 * 24)));
+          const daysRemaining = Math.max(0, 90 - daysOnFree);
+
+          return (
+            <div className="mb-4 p-4 rounded-2xl bg-gradient-to-r from-sky-50 via-blue-50 to-indigo-50 border-2 border-sky-300 text-sky-950 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-sm">
+              <div className="flex items-start gap-3">
+                <span className="text-2xl shrink-0">❄️</span>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-xs sm:text-sm font-black text-sky-900">
+                      គម្រោង Free (ប្រើបាន ១៥ មុខទំនិញ • ១ គណនី Admin)
+                    </p>
+                    {hasFrozen && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-sky-600 text-white">
+                        ❄️ បង្កកលើសកម្រិត៖ {frozenProductIds.size} ទំនិញ • {frozenStaffIds.size} បុគ្គលិក
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] font-semibold text-sky-900/90 leading-relaxed">
+                    ទិន្នន័យលើសកម្រិត Free ត្រូវបាន <b>❄️ បង្កកទុកបណ្ដោះអាសន្ន</b> (អាចប្រើបានតែទំនិញ ១៥ មុខដំបូងប៉ុណ្ណោះ)។{' '}
+                    <b className="text-rose-700">
+                      សូមបង់ប្រាក់ដំឡើងកញ្ចប់ឱ្យបានមុន ៣ ខែ (នៅសល់ {daysRemaining} ថ្ងៃទៀត) — បើលើសពី ៣ ខែ ទិន្នន័យដែលលើសនឹងត្រូវលុបចោលដោយស្វ័យប្រវត្តិ រក្សាទុកតែទិន្នន័យ Free (១៥ មុខ) ប៉ុណ្ណោះ!
+                    </b>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = UPGRADE_PLANS_LIST.find(p => p.key === 'STARTER') || UPGRADE_PLANS_LIST[1];
+                  setSelectedUpgradePlan(target);
+                  setUpgradeSlipFile(null);
+                  setUpgradeSlipPreview(null);
+                  setUpgradeTxRef('');
+                  setUpgradePlanModalOpen(true);
+                }}
+                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#ff6a00] to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white text-xs font-black shadow-md shrink-0 cursor-pointer active:scale-95"
+              >
+                ⚡ ដំឡើងកញ្ចប់ដើម្បីបើកទិន្នន័យវិញ
+              </button>
+            </div>
+          );
+        })()}
 
         {/* 🔒 EXPIRED PAYMENT-ONLY LOCK BANNER (ALLOWS ONLY TAB គម្រោងបង់ប្រាក់ / UPGRADE_PLAN) 🔒 */}
         {isStorePlanLockedToPaymentTab && (
