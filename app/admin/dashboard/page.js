@@ -44658,6 +44658,14 @@ export default function UnifiedAdminDashboard() {
                 ? `$${planObj.priceYearly}/ឆ្នាំ`
                 : `$${planObj.priceMonthly ?? planObj.price}/ខែ`;
             const maxProductsDisplay = activeStore?.max_products || planObj.maxProducts || 15;
+            const curStoreProdsCount = (products || []).filter(
+              p => !activeStore?.id || p.store_id === activeStore.id || (!p.store_id && activeStore?.id === 'store_default_sabayluk')
+            ).length;
+            const { maxProducts: effectiveMaxProd } = getEffectiveStorePlanLimits(activeStore);
+            const safeMaxProd = Math.max(1, effectiveMaxProd || maxProductsDisplay || 15);
+            const prodUsagePct = Math.min(100, Math.round((curStoreProdsCount / safeMaxProd) * 100));
+            const isProdFull = curStoreProdsCount >= safeMaxProd;
+            const isProdNear = !isProdFull && prodUsagePct >= 80;
             const expiryInfo = getStorePlanExpiryInfo(activeStore);
             const pendingPay = activeStore?.settings?.pending_payment;
             const hasPendingUpgrade = Boolean(pendingPay && pendingPay.status !== 'APPROVED' && pendingPay.status !== 'REJECTED');
@@ -44730,6 +44738,35 @@ export default function UnifiedAdminDashboard() {
                       </span>
                     )}
                   </button>
+
+                  {/* ⭐️ MODERN GLOWING PRODUCT QUOTA PROGRESS BAR ⭐️ */}
+                  <div className="mt-2 px-1 space-y-1">
+                    <div className="flex items-center justify-between text-[9.5px] font-bold">
+                      <span className="text-slate-300 flex items-center gap-1">
+                        <span>📦</span>
+                        <span>ប្រើប្រាស់ទំនិញ៖</span>
+                        <b className="font-mono text-white">{curStoreProdsCount}/{safeMaxProd}</b>
+                      </span>
+                      <span className={`font-black font-mono ${
+                        isProdFull ? 'text-rose-400 animate-pulse' : isProdNear ? 'text-amber-300' : 'text-emerald-400'
+                      }`}>
+                        {isProdFull ? 'ពេញកំណត់!' : isProdNear ? `ជិតអស់ (${prodUsagePct}%)` : `${prodUsagePct}%`}
+                      </span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-slate-950/90 border border-white/10 overflow-hidden p-[1px]">
+                      <div
+                        style={{ width: `${Math.max(4, prodUsagePct)}%` }}
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          isProdFull
+                            ? 'bg-gradient-to-r from-rose-500 to-red-500 shadow-[0_0_8px_rgba(244,63,94,0.75)] animate-pulse'
+                            : isProdNear
+                              ? 'bg-gradient-to-r from-amber-400 to-orange-500 shadow-[0_0_8px_rgba(251,191,36,0.65)] animate-pulse'
+                              : 'bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 shadow-[0_0_8px_rgba(52,211,153,0.6)]'
+                        }`}
+                        title={`ប្រើប្រាស់ ${curStoreProdsCount} នៃ ${safeMaxProd} មុខ (${prodUsagePct}%)`}
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
             );
