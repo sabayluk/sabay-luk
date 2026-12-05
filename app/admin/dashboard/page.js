@@ -27711,31 +27711,38 @@ export default function UnifiedAdminDashboard() {
                   {/* Right: Slip Metadata & Store Details */}
                   <div className="md:col-span-4 bg-slate-900 border-t md:border-t-0 md:border-l border-slate-800 p-5 overflow-y-auto space-y-4 text-xs text-slate-300">
                     <div>
-                      <span className="text-[10px] font-black uppercase text-slate-500 tracking-wider block mb-1">
+                      <span className="text-[11px] font-black uppercase text-slate-400 tracking-wider block mb-2">
                         ព័ត៌មានប្រតិបត្តិការ (Payment Information)
                       </span>
-                      <div className="bg-slate-950 p-3.5 rounded-2xl border border-slate-800 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-400">ចំនួនទឹកប្រាក់:</span>
-                          <span className="text-base font-black text-emerald-400">
-                            ${parseFloat(item.amount || 0).toFixed(2)} (≈ {(parseFloat(item.amount || 0) * 4100).toLocaleString()} ៛)
+                      <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-3">
+                        <div className="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-500/15 via-emerald-500/5 to-teal-500/10 border border-emerald-500/35 flex flex-col gap-1">
+                          <span className="text-xs font-black text-emerald-300/90 uppercase tracking-wider">
+                            💵 ចំនួនទឹកប្រាក់ (Amount)
                           </span>
+                          <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                            <span className="text-3xl sm:text-4xl font-black text-emerald-400 tracking-tight leading-none">
+                              ${parseFloat(item.amount || 0).toFixed(2)}
+                            </span>
+                            <span className="text-sm sm:text-base font-extrabold text-emerald-200/90">
+                              ≈ {(parseFloat(item.amount || 0) * 4100).toLocaleString()} ៛
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-400">កញ្ចប់សេវា:</span>
-                          <span className="font-black text-white">{item.plan_name || item.plan_key}</span>
+                        <div className="flex items-center justify-between gap-2 text-sm">
+                          <span className="text-slate-400 font-semibold">កញ្ចប់សេវា:</span>
+                          <span className="font-black text-white text-right">{item.plan_name || item.plan_key}</span>
                         </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-400">រយៈពេល:</span>
-                          <span className="text-slate-200">{item.billing_cycle === 'yearly' ? '🗓️ ប្រចាំឆ្នាំ (៣៦៥ ថ្ងៃ)' : '🗓️ ប្រចាំខែ (៣០ ថ្ងៃ)'}</span>
+                        <div className="flex items-center justify-between gap-2 text-sm">
+                          <span className="text-slate-400 font-semibold">រយៈពេល:</span>
+                          <span className="font-bold text-slate-100 text-right">{item.billing_cycle === 'yearly' ? '🗓️ ប្រចាំឆ្នាំ (៣៦៥ ថ្ងៃ)' : '🗓️ ប្រចាំខែ (៣០ ថ្ងៃ)'}</span>
                         </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-400">វិធីសាស្ត្រ:</span>
-                          <span className="text-blue-400 font-bold">{item.payment_method || 'Bakong KHQR'}</span>
+                        <div className="flex items-center justify-between gap-2 text-sm">
+                          <span className="text-slate-400 font-semibold">វិធីសាស្ត្រ:</span>
+                          <span className="text-blue-400 font-black text-right">{item.payment_method || 'Bakong KHQR'}</span>
                         </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-400">ស្ថានភាព:</span>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                        <div className="flex items-center justify-between gap-2 text-sm pt-1 border-t border-slate-800/80">
+                          <span className="text-slate-400 font-semibold">ស្ថានភាព:</span>
+                          <span className={`px-3 py-1 rounded-full text-xs font-black ${
                             isPending ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' :
                             isApproved ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' :
                             'bg-rose-500/20 text-rose-300 border border-rose-500/30'
