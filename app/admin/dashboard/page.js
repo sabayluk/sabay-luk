@@ -33397,10 +33397,10 @@ export default function UnifiedAdminDashboard() {
     });
 
     return (
-      <div className="flex flex-col lg:flex-row h-full min-h-[calc(100vh-140px)] animate-in fade-in bg-gray-100 -m-3 sm:-m-6 md:-m-10 pb-20 lg:pb-0 relative">
+      <div className="flex flex-col lg:flex-row h-full animate-in fade-in bg-gray-100 -m-3 sm:-m-6 md:m-0 pb-20 lg:pb-0 relative overflow-hidden">
         
         {/* ផ្នែកខាងឆ្វេង: បញ្ជីទំនិញ និង Categories */}
-        <div className="flex-1 flex flex-col h-full p-2.5 sm:p-4 lg:p-6">
+        <div className="flex-1 flex flex-col h-full p-2.5 sm:p-4 lg:px-5 lg:pt-4 lg:pb-2 min-h-0">
           
           {/* ⭐️ MOBILE POS COMPACT HEADER (lg:hidden) ⭐️ */}
           <div className="lg:hidden mb-3 space-y-2.5">
@@ -33836,7 +33836,7 @@ export default function UnifiedAdminDashboard() {
 
 
           {/* Product Grid */}
-          <div className="flex-1 overflow-y-auto pr-1 sm:pr-2 pb-28 sm:pb-32 lg:pb-10">
+          <div className="flex-1 overflow-y-auto pr-1 sm:pr-2 pb-24 sm:pb-28 lg:pb-3">
             {filteredProducts.length === 0 ? (
               <div className="h-full min-h-[350px] flex flex-col items-center justify-center text-center p-8 bg-white/70 rounded-3xl border-2 border-dashed border-gray-200">
                 <div className="w-16 h-16 rounded-3xl bg-blue-50 text-blue-600 flex items-center justify-center text-3xl mb-3 shadow-inner">
@@ -44972,7 +44972,9 @@ export default function UnifiedAdminDashboard() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 overflow-y-auto p-3 sm:p-6 md:p-10 pb-28 md:pb-10 bg-gray-50 h-full relative">
+      <main className={`flex-1 overflow-y-auto bg-gray-50 h-full relative ${
+        activeTab === 'pos' ? 'p-3 sm:p-6 md:p-0 pb-28 md:pb-0' : 'p-3 sm:p-6 md:p-10 pb-28 md:pb-10'
+      }`}>
         {/* ⭐️ MOBILE APP HEADER BAR (Sticky Top Bar on Mobile) ⭐️ */}
         <div className="md:hidden sticky top-0 -mt-3 -mx-3 mb-3 z-30 bg-slate-950/95 backdrop-blur-md border-b border-slate-800/80 px-3.5 py-2.5 flex items-center justify-between text-white shadow-md">
           <div className="flex items-center gap-2.5 min-w-0">
