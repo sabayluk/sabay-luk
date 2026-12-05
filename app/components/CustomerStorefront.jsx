@@ -10,7 +10,7 @@ import { compressImage, compressImageToDataUrl, compressMediaFile } from '../../
 import { generateKhqrString, getKhqrQrImageUrl, getBakongDeepLink, getAbaDeepLink } from '../../lib/khqr';
 import { PHNOM_PENH_KHANS, DEFAULT_PHNOM_PENH_RATES, getKhanDeliveryFee } from '../../lib/phnomPenhLocations';
 import { trackStorefrontEvent } from '../../lib/visitorAnalytics';
-import ChristmasThemeOverlay, { isChristmasTheme } from './ChristmasThemeOverlay';
+import ChristmasThemeOverlay, { shouldShowChristmasOverlay } from './ChristmasThemeOverlay';
 
 // ⭐️ Helper: បំប្លែងទិន្នន័យរូបភាពច្រើនសន្លឹក បញ្ចុះតម្លៃ & វីដេអូ YouTube ធានាមិនបាត់ ១០០%
 const parseProductMeta = (p) => {
@@ -1817,6 +1817,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
         address: scopedSettings.address || active.address || prev.address,
         themeColor: scopedSettings.themeColor || active.settings?.themeColor || prev.themeColor,
         themePreset: scopedSettings.themePreset || active.settings?.themePreset || prev.themePreset,
+        themeEffectScope: scopedSettings.themeEffectScope || active.settings?.themeEffectScope || prev.themeEffectScope || 'both',
         logoUrl: scopedSettings.logoUrl || dbSettings.logoUrl || active.settings?.logoUrl || prev.logoUrl || '',
         bankAccountName: scopedSettings.bankAccountName || (active.id === 'store_default_sabayluk' ? 'SENG SOVEASNA' : (active.owner_name || active.name || '')),
         bankAccountKhr: (active.id === 'store_default_sabayluk' ? (scopedSettings.bankAccountKhr || '004 500 394') : (scopedSettings.bankAccountKhr || '')),
@@ -3052,7 +3053,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
 
   return (
     <div className={`min-h-screen font-sans transition-colors duration-300 ${themeMode === 'dark' ? 'bg-[#0b0f19] text-gray-100 dark' : 'bg-[#fafafa] text-gray-900'} selection:bg-orange-500 selection:text-white pb-16 md:pb-0`}>
-      {isChristmasTheme(storeSettings) && <ChristmasThemeOverlay />}
+      {shouldShowChristmasOverlay(storeSettings, 'storefront') && <ChristmasThemeOverlay />}
       
       {/* 🛑 STOREFRONT PAUSED / AUTO-SUSPENDED OVERLAY (OVERDUE > 7 DAYS OR SUSPENDED — ZERO DATA DELETED) 🛑 */}
       {currentStore && currentStore.id !== 'store_default_sabayluk' && isStoreOverdueSuspended(currentStore) && (

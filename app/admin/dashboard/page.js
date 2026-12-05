@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
-import ChristmasThemeOverlay, { isChristmasTheme } from '../../components/ChristmasThemeOverlay';
+import ChristmasThemeOverlay, { isChristmasTheme, shouldShowChristmasOverlay } from '../../components/ChristmasThemeOverlay';
 import { supabase, normalizeEnableTax } from '../../../supabase';
 import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, getDeletedStoresLog, STORE_PLANS, checkStorePlanLimit, getEffectiveStorePlanLimits, getFrozenResourceIds, getStorePlanExpiryInfo, isStoreOverdueSuspended, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, deleteSubscriptionPayment, approveStoreDirectly, acknowledgeStoreCelebration, resolvePlatformBankDetails, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
 import { sendStorePlanExpiryTelegramAlert, sendAllExpiringStoresTelegramAlerts, filterExpiringStores, getPhnomPenhDateStr, isExpiryAlertSentToday } from '../../../lib/planExpiryAlertEngine';
@@ -41156,6 +41156,44 @@ export default function UnifiedAdminDashboard() {
                 </div>
               </div>
 
+              {/* 🎄 Theme Effect Display Scope (Storefront / Admin / Both) */}
+              {isChristmasTheme(storeSettings) && (
+                <div className="p-4 rounded-2xl bg-gradient-to-r from-red-50 via-white to-emerald-50 border-2 border-red-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-black text-gray-900 flex items-center gap-1.5">
+                      <span>🎄</span> កន្លែងបង្ហាញចលនាតុក្កតា & កាដូហោះ
+                    </p>
+                    <p className="text-[11px] text-gray-500 font-semibold mt-0.5">
+                      ជ្រើសរើសបើកលើមុខហាង Website ខាងមុខ, ផ្ទាំង Admin ខាងក្រោយ ឬបើកទាំង ២
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 bg-white p-1 rounded-xl border border-red-200/80 shadow-xs shrink-0">
+                    {[
+                      { id: 'storefront', label: '🛍️ Website ខាងមុខ' },
+                      { id: 'admin', label: '⚙️ Admin ខាងក្រោយ' },
+                      { id: 'both', label: '✨ បើកទាំង ២' }
+                    ].map(opt => {
+                      const currentScope = storeSettings.themeEffectScope || 'both';
+                      const active = currentScope === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => updateStoreSettingsImmediate({ themeEffectScope: opt.id })}
+                          className={`px-3 py-1.5 rounded-lg text-[11px] font-black transition cursor-pointer active:scale-95 ${
+                            active
+                              ? 'bg-gradient-to-r from-red-600 to-emerald-600 text-white shadow-sm'
+                              : 'text-gray-600 hover:bg-red-50 hover:text-red-700'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Custom Color Picker */}
               <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div>
@@ -44537,7 +44575,7 @@ export default function UnifiedAdminDashboard() {
         </div>
       )}
 
-      {isChristmasTheme(storeSettings) && <ChristmasThemeOverlay />}
+      {shouldShowChristmasOverlay(storeSettings, 'admin') && <ChristmasThemeOverlay />}
 
       {/* ⭐️ Mobile Backdrop for Sidebar Drawer ⭐️ */}
       {isSidebarOpen && (

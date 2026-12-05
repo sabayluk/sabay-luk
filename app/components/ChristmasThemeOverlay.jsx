@@ -7,6 +7,13 @@ export function isChristmasTheme(settings) {
   return settings.themePreset === 'christmas';
 }
 
+export function shouldShowChristmasOverlay(settings, target = 'storefront') {
+  if (!isChristmasTheme(settings)) return false;
+  const scope = settings?.themeEffectScope || 'both';
+  if (scope === 'both') return true;
+  return scope === target;
+}
+
 const FLOATING_ITEMS = [
   { id: 1, icon: '🎅', left: '4%', size: 'text-xl sm:text-2xl', duration: '15s', delay: '0s', type: 'fall', opacity: 'opacity-85' },
   { id: 2, icon: '🎁', left: '11%', size: 'text-lg sm:text-xl', duration: '13s', delay: '2.2s', type: 'fall', opacity: 'opacity-80' },
