@@ -101,7 +101,7 @@ export async function GET(request) {
 
     const { data: rawStores, error: storesErr } = await supabaseServerAdmin
       .from('stores')
-      .select('id, name, slug, telegram, phone, owner_name, plan, created_at, settings, status');
+      .select('id, name, slug, telegram, phone, owner_name, plan, created_at, updated_at, settings, status');
 
     if (storesErr) throw storesErr;
 
@@ -115,8 +115,72 @@ export async function GET(request) {
       };
       if (store.id === 'store_default_sabayluk') continue;
 
-      // 0. FREE Plan Excess-Data 90-Day (3-Month) Cleanup (keeps 15 Free products + 1 Admin, deletes ONLY excess!)
+      // 0. FREE Plan Rules:
+      //    (a) 90-Day Inactivity (មិនអនឡាញ ៣ ខែ): Warn & auto-delete entire store + all data!
+      //    (b) 90-Day Excess-Data Cleanup: Keep 15 Free products + 1 Admin, delete ONLY excess!
       if (store.plan === 'FREE') {
+        const lastActiveStr = store.settings?.last_activity_at || store.updated_at || store.created_at;
+        const inactivityDays = lastActiveStr
+          ? Math.max(0, Math.floor((Date.now() - new Date(lastActiveStr).getTime()) / (1000 * 60 * 60 * 24)))
+          : 0;
+
+        if (inactivityDays >= 83) {
+          const inactivePurgeDate = store.settings?.freeInactivePurgeDate || '';
+          const lastActFormatted = lastActiveStr ? new Date(lastActiveStr).toISOString().slice(0, 10) : '—';
+          const expiryMock = { daysUsed: inactivityDays, daysLeft: -(inactivityDays), isExpired: true, formattedExpiry: lastActFormatted };
+
+          if (!inactivePurgeDate) {
+            const nextPurgeDate = inactivityDays >= 90
+              ? addDaysToYmd(todayStr, 1)
+              : addDaysToYmd(todayStr, Math.max(1, 90 - inactivityDays));
+
+            await dispatchTelegramCronAction({
+              origin,
+              action: 'store_purge_warning',
+              store,
+              expiry: expiryMock,
+              autoPurgeScheduledDate: nextPurgeDate
+            });
+
+            await supabaseServerAdmin
+              .from('stores')
+              .update({
+                settings: {
+                  ...(store.settings || {}),
+                  freeInactivePurgeDate: nextPurgeDate,
+                  lastExpiryAlertDate: todayStr
+                },
+                updated_at: new Date().toISOString()
+              })
+              .eq('id', store.id);
+
+            results.push({
+              store: store.name,
+              action: 'free_inactive_purge_warning_sent',
+              inactivityDays,
+              autoPurgeScheduledDate: nextPurgeDate
+            });
+            continue;
+          }
+
+          if (inactivityDays >= 90 && todayStr >= inactivePurgeDate) {
+            const delNotice = await dispatchTelegramCronAction({
+              origin,
+              action: 'store_auto_deleted_unpaid',
+              store,
+              expiry: expiryMock
+            });
+            await purgeStoreFromDatabaseServer(store);
+            results.push({
+              store: store.name,
+              action: 'auto_purged_free_inactive_3_months',
+              inactivityDays,
+              notifiedStoreOwner: Boolean(delNotice?.sentToStoreOwner)
+            });
+            continue;
+          }
+        }
+
         const downgradedAtRaw = store.settings?.downgradedToFreeAt;
         if (downgradedAtRaw && !store.settings?.freeExcessPurgedAt) {
           const daysFrozen = Math.max(0, Math.floor((Date.now() - new Date(downgradedAtRaw).getTime()) / (1000 * 60 * 60 * 24)));
