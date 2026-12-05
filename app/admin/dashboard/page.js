@@ -4609,6 +4609,19 @@ export default function UnifiedAdminDashboard() {
   const [adminExpiryBannerDismissed, setAdminExpiryBannerDismissed] = useState(false);
   const [sendingSingleExpiryStoreId, setSendingSingleExpiryStoreId] = useState(null);
 
+  // ⭐️ Daily Store Activity Heartbeat: រាល់ពេលម្ចាស់ហាងចូលប្រើ Dashboard (១ ដង/ថ្ងៃ) Reset រាប់ ៣ ខែសាឡើងវិញ ⭐️
+  useEffect(() => {
+    if (!isAuthenticated || isDemoMode || typeof window === 'undefined') return;
+    if (!activeStore?.id || activeStore.id === 'store_default_sabayluk') return;
+    const todayStr = getPhnomPenhDateStr();
+    const pingKey = `sabay_activity_ping_${activeStore.id}_${todayStr}`;
+    try {
+      if (localStorage.getItem(pingKey)) return;
+      localStorage.setItem(pingKey, '1');
+    } catch (_) {}
+    updateStoreActivity(activeStore.id);
+  }, [isAuthenticated, isDemoMode, activeStore?.id]);
+
   useEffect(() => {
     if (!isAuthenticated || isDemoMode || typeof window === 'undefined') return;
     if (!activeStore || !activeStore.id || activeStore.id === 'store_default_sabayluk') return;
