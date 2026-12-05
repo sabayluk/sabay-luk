@@ -24131,22 +24131,23 @@ export default function UnifiedAdminDashboard() {
             className="group relative bg-gradient-to-br from-slate-900 to-slate-800 text-white p-4 rounded-2xl border border-slate-700 hover:border-orange-500/60 shadow-sm space-y-1 cursor-pointer transition-all hover:scale-[1.02] active:scale-95"
             title="ចុចដើម្បីកំណត់/កែប្រែចំណូលប្រចាំខែពីកញ្ចប់តាមចិត្ត ឬត្រឡប់ទៅគិតស្វ័យប្រវត្តិ"
           >
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black text-orange-400 uppercase tracking-wider block">💰 ចំណូល SaaS MRR</span>
-              <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-white/10 group-hover:bg-orange-500/20 text-orange-300 font-bold border border-white/10 group-hover:border-orange-500/40 transition">
-                {customMrrOverride !== null ? '✏️ កំណត់ផ្ទាល់' : '✏️ កែប្រែ'}
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[10px] font-black text-emerald-400 uppercase tracking-wider block truncate">💵 ចំណូលអនុម័តពិត</span>
+              <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-white/10 group-hover:bg-orange-500/20 text-orange-300 font-bold border border-white/10 group-hover:border-orange-500/40 transition shrink-0">
+                {customMrrOverride !== null ? '✏️ ផ្ទាល់' : '✏️ កែ'}
               </span>
             </div>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-2xl font-black text-white">${estimatedMRR.toFixed(2)}</span>
-              <span className="text-[10px] text-slate-400 font-semibold">/ខែ</span>
-              {customMrrOverride !== null && (
-                <span className="text-[9px] text-orange-300 font-semibold font-mono">(Custom)</span>
-              )}
+            <div className="flex items-baseline justify-between gap-1">
+              <span className="text-2xl font-black text-emerald-400">${totalApprovedCashRevenue.toFixed(2)}</span>
+              <span className="text-[10px] text-slate-300 font-bold shrink-0">{approvedPaymentsCount} Slip</span>
             </div>
             <div className="pt-1 border-t border-white/10 flex items-center justify-between gap-1 text-[10px]">
-              <span className="text-emerald-300 font-bold truncate">💵 អនុម័តពិត: ${totalApprovedCashRevenue.toFixed(2)}</span>
-              <span className="text-slate-400 shrink-0 font-semibold">{approvedPaymentsCount} Slip</span>
+              <span className="text-orange-300 font-bold truncate">
+                📊 MRR: ${estimatedMRR.toFixed(2)}/ខែ
+              </span>
+              {customMrrOverride !== null && (
+                <span className="text-[9px] text-slate-400 font-mono shrink-0">(Custom)</span>
+              )}
             </div>
           </div>
 
