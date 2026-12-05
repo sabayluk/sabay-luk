@@ -23327,15 +23327,19 @@ export default function UnifiedAdminDashboard() {
     const activeCount = registeredStores.filter(s => s.status !== 'SUSPENDED' && !isStoreInactive(s, 30)).length;
     const inactiveCount = inactiveStores.length;
     const suspendedCount = registeredStores.filter(s => s.status === 'SUSPENDED').length;
-    const paidCount = registeredStores.filter(s => s.plan && s.plan !== 'FREE').length;
-    const freeCount = totalStores - paidCount;
+    const paidCount = registeredStores.filter(s => s.id !== 'store_default_sabayluk' && s.plan && s.plan !== 'FREE').length;
+    const freeCount = registeredStores.filter(s => s.id !== 'store_default_sabayluk' && (!s.plan || s.plan === 'FREE')).length;
     const expiringStores = filterExpiringStores(registeredStores);
     const expiringCount = expiringStores.length;
 
-    // Monthly Recurring Revenue (MRR) & Approved Cash Revenue - Auto calculated & customizable
+    // Monthly Recurring Revenue (MRR) & Approved Cash Revenue - Auto calculated from paying tenant stores ONLY (excludes Flagship store_default_sabayluk & suspended/expired stores)
     const autoCalculatedMRR = registeredStores.reduce((sum, s) => {
+      if (s.id === 'store_default_sabayluk') return sum;
       if (s.status === 'SUSPENDED' || s.status === 'PENDING_APPROVAL') return sum;
       const planKey = (s.plan || s.settings?.plan || 'FREE').toUpperCase();
+      if (planKey === 'FREE') return sum;
+      const exp = getStorePlanExpiryInfo(s);
+      if (exp?.isExpired) return sum;
       const planInfo = STORE_PLANS[planKey] || STORE_PLANS.FREE;
       const billingCycle = (s.billing_cycle || s.settings?.billing_cycle || 'monthly').toLowerCase();
       const monthlyEquiv = (billingCycle === 'yearly' && planInfo.priceYearly)
@@ -23344,7 +23348,13 @@ export default function UnifiedAdminDashboard() {
       return sum + monthlyEquiv;
     }, 0);
     const estimatedMRR = customMrrOverride !== null ? customMrrOverride : autoCalculatedMRR;
-    const approvedPaymentsList = (allSubscriptionPayments || []).filter(p => p && p.status === 'APPROVED');
+    const seenApprovedIds = new Set();
+    const approvedPaymentsList = (allSubscriptionPayments || []).filter(p => {
+      if (!p || p.status !== 'APPROVED') return false;
+      if (p.id && seenApprovedIds.has(p.id)) return false;
+      if (p.id) seenApprovedIds.add(p.id);
+      return true;
+    });
     const totalApprovedCashRevenue = approvedPaymentsList.reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
     const approvedPaymentsCount = approvedPaymentsList.length;
 
