@@ -4616,11 +4616,49 @@ export default function UnifiedAdminDashboard() {
     const todayStr = getPhnomPenhDateStr();
     const pingKey = `sabay_activity_ping_${activeStore.id}_${todayStr}`;
     try {
-      if (localStorage.getItem(pingKey)) return;
-      localStorage.setItem(pingKey, '1');
+      if (!localStorage.getItem(pingKey)) {
+        localStorage.setItem(pingKey, '1');
+        updateStoreActivity(activeStore.id);
+      }
     } catch (_) {}
-    updateStoreActivity(activeStore.id);
-  }, [isAuthenticated, isDemoMode, activeStore?.id]);
+
+    // Signal Admin & Store Owner via Telegram (once/day) if a FREE store currently exceeds FREE limits (frozen items > 0)
+    if (activeStore.plan === 'FREE') {
+      const stProds = (products || []).filter(p => !p.store_id || p.store_id === activeStore.id);
+      const { frozenProductIds, frozenStaffIds } = getFrozenResourceIds(activeStore, stProds, staffList);
+      if ((frozenProductIds.size > 0 || frozenStaffIds.size > 0) && !isExpiryAlertSentToday(activeStore)) {
+        const freeWarnKey = `sabay_free_excess_tg_${activeStore.id}_${todayStr}`;
+        if (!autoStoreExpiryTgRef.current[freeWarnKey]) {
+          autoStoreExpiryTgRef.current[freeWarnKey] = true;
+          const downgradedAt = activeStore.settings?.downgradedToFreeAt ? new Date(activeStore.settings.downgradedToFreeAt) : new Date();
+          const daysFrozen = Math.max(0, Math.floor((Date.now() - downgradedAt.getTime()) / (1000 * 60 * 60 * 24)));
+          const purgeDateStr = new Date(downgradedAt.getTime() + 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+          fetch('/api/telegram', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'store_purge_warning',
+              storeId: activeStore.id,
+              storeSlug: activeStore.slug,
+              storeName: activeStore.name,
+              ownerName: activeStore.owner_name || 'ម្ចាស់ហាង',
+              phone: activeStore.phone || '',
+              telegram: activeStore.telegram || '',
+              telegramChatId: activeStore.settings?.telegramChatId || '',
+              telegramBotUsername: activeStore.settings?.telegramBotUsername || '',
+              planKey: 'FREE',
+              planName: `FREE (លើសកម្រិត៖ ${frozenProductIds.size} ទំនិញ • ${frozenStaffIds.size} បុគ្គលិក)`,
+              daysUsed: daysFrozen,
+              daysLeft: -(daysFrozen),
+              isExpired: true,
+              formattedExpiry: purgeDateStr,
+              autoPurgeScheduledDate: purgeDateStr
+            })
+          }).catch(() => {});
+        }
+      }
+    }
+  }, [isAuthenticated, isDemoMode, activeStore?.id, activeStore?.plan]);
 
   useEffect(() => {
     if (!isAuthenticated || isDemoMode || typeof window === 'undefined') return;
@@ -24550,10 +24588,24 @@ export default function UnifiedAdminDashboard() {
                           return (
                             <div className="space-y-2 min-w-[195px]">
                               {/* Status Badge */}
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-black border shadow-2xs ${expiry.badgeColor}`}>
                                   {expiry.badgeText}
                                 </span>
+                                {(() => {
+                                  if (st.id === 'store_default_sabayluk' || st.plan !== 'FREE') return null;
+                                  const stProds = (products || []).filter(p => p.store_id === st.id || (st.slug && p.store_id === st.slug)).length;
+                                  const stStaff = Array.isArray(st.settings?.staff_list) ? st.settings.staff_list.length : 1;
+                                  if (stProds <= 15 && stStaff <= 1) return null;
+                                  return (
+                                    <span
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-sky-100 text-sky-800 border border-sky-300 animate-pulse"
+                                      title={`ហាងនេះមានទិន្នន័យលើសកម្រិត Free (${stProds}/15 ទំនិញ • ${stStaff}/1 បុគ្គលិក) ដែលកំពុងបង្កក`}
+                                    >
+                                      ❄️ បង្កកលើស ({Math.max(0, stProds - 15)} ទំនិញ)
+                                    </span>
+                                  );
+                                })()}
                               </div>
 
                               {expiry.isLifetime ? (
@@ -45000,14 +45052,13 @@ export default function UnifiedAdminDashboard() {
           </div>
         )}
 
-        {/* ❄️ FREE PLAN FROZEN EXCESS & 3-MONTH PURGE WARNING BANNER ❄️ */}
+        {/* ❄️ FREE PLAN FROZEN EXCESS & 3-MONTH PURGE WARNING BANNER (ONLY WHEN ACTUALLY EXCEEDING FREE LIMITS) ❄️ */}
         {(() => {
           if (!activeStore || activeStore.id === 'store_default_sabayluk' || activeStore.plan !== 'FREE') return null;
           const storeProds = products.filter(p => !p.store_id || p.store_id === activeStore.id);
           const { frozenProductIds, frozenStaffIds } = getFrozenResourceIds(activeStore, storeProds, staffList);
           const hasFrozen = frozenProductIds.size > 0 || frozenStaffIds.size > 0;
-          const hasDowngradeTs = Boolean(activeStore.settings?.downgradedToFreeAt);
-          if (!hasFrozen && !hasDowngradeTs) return null;
+          if (!hasFrozen) return null;
 
           const downgradedAt = activeStore.settings?.downgradedToFreeAt ? new Date(activeStore.settings.downgradedToFreeAt) : new Date();
           const daysOnFree = Math.max(0, Math.floor((Date.now() - downgradedAt.getTime()) / (1000 * 60 * 60 * 24)));
