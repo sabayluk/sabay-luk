@@ -44586,15 +44586,6 @@ export default function UnifiedAdminDashboard() {
                 icon: '👥',
                 tabs: [
                   { id: 'staff', name: 'គ្រប់គ្រងបុគ្គលិក', icon: '👥', perm: 'staff', countText: `${staffList.length} នាក់`, iconColor: 'text-indigo-400' },
-                  { 
-                    id: 'upgrade_plan', 
-                    name: 'ដំឡើងគម្រោង (Upgrade Plan)', 
-                    icon: '⚡', 
-                    perm: 'staff', 
-                    tag: activeStore?.plan ? `${activeStore.plan}` : 'FREE', 
-                    iconColor: 'text-amber-400',
-                    isSpecial: true
-                  },
                   ...(canManageStores ? [{ id: 'stores', name: 'គ្រប់គ្រងហាងទាំងអស់', icon: '🌐', perm: 'stores', countText: inactiveStores.length > 0 ? `⚠️ ${inactiveStores.length} អសកម្ម` : `${registeredStores.length} ហាង`, iconColor: inactiveStores.length > 0 ? 'text-rose-400' : 'text-amber-400', isSpecial: true }] : []),
                   { id: 'download_app', name: 'ដោនឡូត App', icon: '📲', perm: 'pos', tag: 'Offline', iconColor: 'text-indigo-400' }
                 ]
