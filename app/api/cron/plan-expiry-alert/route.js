@@ -1,13 +1,91 @@
-import { supabase } from '../../../../supabase';
-import { getPhnomPenhDateStr, sendStorePlanExpiryTelegramAlert } from '../../../../lib/planExpiryAlertEngine';
-import { getStorePlanExpiryInfo } from '../../../../lib/stores';
+import { supabaseServerAdmin } from '../../../../lib/supabaseServer';
+import { getPhnomPenhDateStr } from '../../../../lib/planExpiryAlertEngine';
+import { getStorePlanExpiryInfo, STORE_PLANS } from '../../../../lib/stores';
 
-// ⭐️ Daily Cron Job for Store Plan Expiry Telegram Alerts (សល់ <= ៧ ថ្ងៃ) ⭐️
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+function addDaysToYmd(ymd, deltaDays) {
+  const [y, m, d] = String(ymd).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
+}
+
+async function dispatchTelegramCronAction({ origin, action, store, expiry, autoPurgeScheduledDate = '' }) {
+  const planInfo = STORE_PLANS[store.plan] || { name: store.plan || 'PAID' };
+  const renewalUrl = `${origin}/plans?store=${store.slug || store.id}`;
+  const cronSecret = (process.env.CRON_SECRET || process.env.ADMIN_SECRET || '').trim();
+
+  const res = await fetch(`${origin}/api/telegram`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(cronSecret ? { 'x-cron-secret': cronSecret } : {})
+    },
+    body: JSON.stringify({
+      action,
+      storeId: store.id,
+      storeSlug: store.slug,
+      storeName: store.name,
+      ownerName: store.owner_name || 'ម្ចាស់ហាង',
+      phone: store.phone || '',
+      telegram: store.telegram || '',
+      telegramChatId: store.settings?.telegramChatId || '',
+      telegramBotUsername: store.settings?.telegramBotUsername || '',
+      planKey: store.plan,
+      planName: planInfo.name,
+      daysUsed: expiry.daysUsed,
+      daysLeft: expiry.daysLeft,
+      isExpired: expiry.isExpired,
+      formattedExpiry: expiry.formattedExpiry,
+      autoPurgeScheduledDate,
+      renewalUrl
+    })
+  });
+  return res.json().catch(() => ({ success: false }));
+}
+
+async function purgeStoreFromDatabaseServer(store) {
+  const targetId = store.id;
+  const targetSlug = store.slug || store.id;
+  const tables = [
+    'products',
+    'orders',
+    'customers',
+    'categories',
+    'expenses',
+    'feedbacks',
+    'subscription_payments'
+  ];
+
+  for (const tbl of tables) {
+    try {
+      await supabaseServerAdmin
+        .from(tbl)
+        .delete()
+        .or(`store_id.eq.${targetId},store_id.eq.${targetSlug}`);
+    } catch (e) {
+      console.warn(`Auto-purge cleanup notice (${tbl}):`, e?.message || e);
+    }
+  }
+
+  try {
+    await supabaseServerAdmin.from('store_secrets').delete().eq('store_id', targetId);
+  } catch (_) {}
+
+  await supabaseServerAdmin
+    .from('stores')
+    .delete()
+    .or(`id.eq.${targetId},slug.eq.${targetSlug}`);
+}
+
+// ⭐️ Daily Cron Job: 7-Day Expiry Alerts + 90-Day (3-Month) Unpaid Auto-Purge with Warning ⭐️
 export async function GET(request) {
   try {
     const url = new URL(request.url);
 
-    // 🛡️ SECURITY GUARD: Protect Cron Trigger against unauthorized external spam & info leakage 🛡️
+    // 🛡️ SECURITY GUARD: Protect Cron Trigger against unauthorized external spam 🛡️
     const cronSecret = process.env.CRON_SECRET;
     const authHeader = request.headers.get('authorization');
     const secretQuery = url.searchParams.get('secret');
@@ -18,33 +96,111 @@ export async function GET(request) {
     }
 
     const force = url.searchParams.get('force') === 'true';
-    const origin = url.origin || process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+    const origin = url.origin || process.env.NEXT_PUBLIC_SITE_URL || 'https://www.sabayluk.com';
     const todayStr = getPhnomPenhDateStr();
 
-    // Fetch all active paid stores
-    const { data: stores, error: storesErr } = await supabase
+    const { data: rawStores, error: storesErr } = await supabaseServerAdmin
       .from('stores')
-      .select('id, name, slug, telegram, phone, owner_name, plan, plan_expires_at, billing_cycle, created_at, settings, status')
-      .neq('status', 'SUSPENDED');
+      .select('id, name, slug, telegram, phone, owner_name, plan, created_at, settings, status');
 
     if (storesErr) throw storesErr;
 
     const results = [];
 
-    for (const store of (stores || [])) {
+    for (const raw of (rawStores || [])) {
+      const store = {
+        ...raw,
+        plan_expires_at: raw.settings?.plan_expires_at || null,
+        billing_cycle: raw.settings?.billing_cycle || 'monthly'
+      };
       if (store.id === 'store_default_sabayluk' || store.plan === 'FREE') continue;
 
       const expiry = getStorePlanExpiryInfo(store);
+      const overdueDays = expiry?.isExpired ? Math.max(0, Math.abs(expiry.daysLeft || 0)) : 0;
+      const hasPendingPayment = Boolean(store.settings?.pending_payment);
 
-      // Check if store is expiring soon (<= 7 days) or expired
-      if (expiry.daysLeft <= 7) {
+      // 1. 90-Day (3-Month) Auto-Purge Check (with mandatory pre-deletion warning first)
+      if (overdueDays >= 83 && !hasPendingPayment) {
+        const scheduledDate = store.settings?.autoPurgeScheduledDate || '';
+
+        if (!scheduledDate) {
+          const nextPurgeDate = overdueDays >= 90
+            ? addDaysToYmd(todayStr, 1)
+            : addDaysToYmd(todayStr, Math.max(1, 90 - overdueDays));
+
+          const warnRes = await dispatchTelegramCronAction({
+            origin,
+            action: 'store_purge_warning',
+            store,
+            expiry,
+            autoPurgeScheduledDate: nextPurgeDate
+          });
+
+          await supabaseServerAdmin
+            .from('stores')
+            .update({
+              settings: {
+                ...(store.settings || {}),
+                autoPurgeScheduledDate: nextPurgeDate,
+                lastPurgeWarningDate: todayStr,
+                lastExpiryAlertDate: todayStr
+              },
+              updated_at: new Date().toISOString()
+            })
+            .eq('id', store.id);
+
+          results.push({
+            store: store.name,
+            action: 'purge_warning_sent',
+            autoPurgeScheduledDate: nextPurgeDate,
+            sentToStoreOwner: Boolean(warnRes?.sentToStoreOwner)
+          });
+          continue;
+        }
+
+        if (overdueDays >= 90 && todayStr >= scheduledDate) {
+          const delNotice = await dispatchTelegramCronAction({
+            origin,
+            action: 'store_auto_deleted_unpaid',
+            store,
+            expiry
+          });
+          await purgeStoreFromDatabaseServer(store);
+          results.push({
+            store: store.name,
+            action: 'auto_purged_unpaid_3_months',
+            overdueDays,
+            notifiedStoreOwner: Boolean(delNotice?.sentToStoreOwner)
+          });
+          continue;
+        }
+      }
+
+      // 2. Normal <= 7 Days Expiring / Overdue Daily Alert
+      if (expiry.daysLeft <= 7 && store.status !== 'SUSPENDED') {
         const lastSent = store.settings?.lastExpiryAlertDate;
         if (!force && lastSent === todayStr) {
           results.push({ store: store.name, status: 'skipped_already_sent_today' });
           continue;
         }
 
-        const res = await sendStorePlanExpiryTelegramAlert(store, { origin, force });
+        const res = await dispatchTelegramCronAction({
+          origin,
+          action: 'store_plan_expiring_alert',
+          store,
+          expiry
+        });
+
+        if (res?.success) {
+          await supabaseServerAdmin
+            .from('stores')
+            .update({
+              settings: { ...(store.settings || {}), lastExpiryAlertDate: todayStr },
+              updated_at: new Date().toISOString()
+            })
+            .eq('id', store.id);
+        }
+
         results.push({ store: store.name, daysLeft: expiry.daysLeft, ...res });
       }
     }
@@ -52,8 +208,8 @@ export async function GET(request) {
     return Response.json({
       success: true,
       today: todayStr,
-      totalChecked: (stores || []).length,
-      alertsProcessed: results.length,
+      totalChecked: (rawStores || []).length,
+      actionsProcessed: results.length,
       results
     });
   } catch (err) {

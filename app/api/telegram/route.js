@@ -352,7 +352,7 @@ export async function POST(request) {
         `━━━━━━━━━━━━━━━━━━\n` +
         `⏰ <b>កាលបរិច្ឆេទបន្ត:</b> ${new Date().toLocaleString('km-KH')}\n` +
         `⚡ <i>គណនីហាងត្រូវបានបើក និងដំណើរការបន្តដោយរលូន!</i>`;
-    } else if (action === 'store_plan_expiring_alert') {
+    } else if (action === 'store_plan_expiring_alert' || action === 'store_purge_warning' || action === 'store_auto_deleted_unpaid') {
       const stName = body.storeName || 'ហាង';
       const stSlug = body.storeSlug || '';
       const ownerName = body.ownerName || 'ម្ចាស់ហាង';
@@ -363,20 +363,43 @@ export async function POST(request) {
       const isExpired = body.isExpired || daysLeft <= 0;
       const formattedExpiry = body.formattedExpiry || '—';
       const renewalUrl = body.renewalUrl || `${origin}/plans?store=${stSlug}`;
+      const purgeDate = body.autoPurgeScheduledDate || '';
 
-      finalMessage = `⚠️ <b>ការជូនដំណឹង៖ គម្រោងសេវាកម្មហាងជិតផុតកំណត់! (Plan Expiring Alert)</b>\n` +
-        `━━━━━━━━━━━━━━━━━━━━\n` +
-        `🏬 <b>ហាង៖</b> <b>${escapeHtml(stName)}</b> (<code>${escapeHtml(stSlug)}</code>)\n` +
-        `👤 <b>ម្ចាស់ហាង៖</b> <b>${escapeHtml(ownerName)}</b>\n` +
-        `📞 <b>លេខទូរស័ព្ទ៖</b> <code>${escapeHtml(phone)}</code>\n` +
-        `💎 <b>គម្រោងបច្ចុប្បន្ន៖</b> <b>${escapeHtml(planName)}</b>\n` +
-        `━━━━━━━━━━━━━━━━━━━━\n` +
-        `⏳ <b>រយៈពេលប្រើអស់៖</b> <b>${daysUsed} ថ្ងៃ</b>\n` +
-        (isExpired 
-          ? `🔴 <b>ស្ថានភាព៖</b> <b>ផុតកំណត់ ${Math.abs(daysLeft)} ថ្ងៃមុន</b> (ថ្ងៃទី ${escapeHtml(formattedExpiry)})\n` 
-          : `⚠️ <b>រយៈពេលនៅសល់៖</b> <b>${daysLeft} ថ្ងៃ</b> (ផុតកំណត់ថ្ងៃទី ${escapeHtml(formattedExpiry)})\n`) +
-        `━━━━━━━━━━━━━━━━━━━━\n` +
-        `💡 <i>សូមបន្តសុពលភាព ឬដំឡើងគម្រោង ដើម្បីកុំឱ្យរអាក់រអួលដល់ការលក់ និងការគ្រប់គ្រងស្តុកទំនិញ។</i>`;
+      if (action === 'store_auto_deleted_unpaid') {
+        finalMessage = `🗑️ <b>ជូនដំណឹង៖ ហាង និងទិន្នន័យត្រូវបានលុបដោយស្វ័យប្រវត្តិ (អត់បង់ប្រាក់លើស ៣ ខែ)</b>\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `🏬 <b>ហាង៖</b> <b>${escapeHtml(stName)}</b> (<code>${escapeHtml(stSlug)}</code>)\n` +
+          `👤 <b>ម្ចាស់ហាង៖</b> <b>${escapeHtml(ownerName)}</b>\n` +
+          `📞 <b>លេខទូរស័ព្ទ៖</b> <code>${escapeHtml(phone)}</code>\n` +
+          `📅 <b>ថ្ងៃផុតកំណត់ដើម៖</b> ${escapeHtml(formattedExpiry)} (ហួស ${Math.abs(daysLeft)} ថ្ងៃ)\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `⚠️ <i>ដោយសារមិនមានការបន្តបង់ប្រាក់រយៈពេលលើស ៩០ ថ្ងៃ (៣ ខែ) ប្រព័ន្ធបានលុបគណនីហាង ទំនិញ និងទិន្នន័យទាំងអស់ចេញពីប្រព័ន្ធដោយស្វ័យប្រវត្តិរួចរាល់។</i>`;
+      } else if (action === 'store_purge_warning') {
+        finalMessage = `🚨 <b>ការព្រមានចុងក្រោយ៖ ហាងនឹងត្រូវលុបទិន្នន័យទាំងអស់ដោយស្វ័យប្រវត្តិ!</b>\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `🏬 <b>ហាង៖</b> <b>${escapeHtml(stName)}</b> (<code>${escapeHtml(stSlug)}</code>)\n` +
+          `👤 <b>ម្ចាស់ហាង៖</b> <b>${escapeHtml(ownerName)}</b>\n` +
+          `📞 <b>លេខទូរស័ព្ទ៖</b> <code>${escapeHtml(phone)}</code>\n` +
+          `💎 <b>គម្រោងចាស់៖</b> <b>${escapeHtml(planName)}</b>\n` +
+          `🔴 <b>ផុតកំណត់៖</b> ${Math.abs(daysLeft)} ថ្ងៃមុន (ថ្ងៃទី ${escapeHtml(formattedExpiry)})\n` +
+          (purgeDate ? `🗑️ <b>កាលបរិច្ឆេទលុបស្វ័យប្រវត្តិ៖</b> <b>${escapeHtml(purgeDate)}</b>\n` : '') +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `⏳ <i>សូមធ្វើការ Top Up បន្តកញ្ចប់ជាបន្ទាន់មុនថ្ងៃកំណត់! បើអត់បង់ប្រាក់លើស ៣ ខែ (៩០ ថ្ងៃ) ទិន្នន័យទំនិញ វិក្កយបត្រ និងហាងទាំងមូលនឹងត្រូវលុបជាអចិន្ត្រៃយ៍ដោយស្វ័យប្រវត្តិ។</i>`;
+      } else {
+        finalMessage = `⚠️ <b>ការជូនដំណឹង៖ គម្រោងសេវាកម្មហាងជិតផុតកំណត់! (Plan Expiring Alert)</b>\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `🏬 <b>ហាង៖</b> <b>${escapeHtml(stName)}</b> (<code>${escapeHtml(stSlug)}</code>)\n` +
+          `👤 <b>ម្ចាស់ហាង៖</b> <b>${escapeHtml(ownerName)}</b>\n` +
+          `📞 <b>លេខទូរស័ព្ទ៖</b> <code>${escapeHtml(phone)}</code>\n` +
+          `💎 <b>គម្រោងបច្ចុប្បន្ន៖</b> <b>${escapeHtml(planName)}</b>\n` +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `⏳ <b>រយៈពេលប្រើអស់៖</b> <b>${daysUsed} ថ្ងៃ</b>\n` +
+          (isExpired 
+            ? `🔴 <b>ស្ថានភាព៖</b> <b>ផុតកំណត់ ${Math.abs(daysLeft)} ថ្ងៃមុន</b> (ថ្ងៃទី ${escapeHtml(formattedExpiry)})\n` 
+            : `⚠️ <b>រយៈពេលនៅសល់៖</b> <b>${daysLeft} ថ្ងៃ</b> (ផុតកំណត់ថ្ងៃទី ${escapeHtml(formattedExpiry)})\n`) +
+          `━━━━━━━━━━━━━━━━━━━━\n` +
+          `💡 <i>សូមបន្តសុពលភាព ឬដំឡើងគម្រោង ដើម្បីកុំឱ្យរអាក់រអួលដល់ការលក់ និងការគ្រប់គ្រងស្តុកទំនិញ។</i>`;
+      }
 
       if (isValidTelegramUrl(renewalUrl)) {
         inlineKeyboard = [
