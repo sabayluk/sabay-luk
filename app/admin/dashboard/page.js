@@ -5946,6 +5946,7 @@ export default function UnifiedAdminDashboard() {
           setStoreSettings(prev => sanitizePublicStoreSettings({
             ...prev,
             telegramBotConfigured: resolvedConfigured,
+            telegramTokenMasked: data.tokenMasked || prev.telegramTokenMasked || '',
             telegramChatId: data.chatId || prev.telegramChatId || '',
             telegramBotUsername: data.botUsername || prev.telegramBotUsername || '',
             abaKeyConfigured: Boolean(data.abaKeyConfigured)
@@ -6030,6 +6031,7 @@ export default function UnifiedAdminDashboard() {
     let vaultSavedConfigured = Boolean(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured || enteredBotToken);
     let vaultAbaConfigured = Boolean(storeSettings.abaKeyConfigured || telegramVaultMeta?.abaKeyConfigured || enteredAbaApiKey);
     let savedToVaultFlag = Boolean(telegramVaultMeta?.vaultActive);
+    let resolvedTokenMasked = telegramVaultMeta?.tokenMasked || storeSettings.telegramTokenMasked || '';
 
     // 🔐 ប្រសិនបើរក្សាទុក Telegram ឬ Payway: បញ្ជូន Bot Token / API Key ទៅ Server /api/store-secrets ផ្ដាច់មុខ!
     if (sectionType === 'telegram' || sectionType === 'payway' || enteredBotToken || enteredAbaApiKey) {
@@ -6064,7 +6066,8 @@ export default function UnifiedAdminDashboard() {
         if (enteredAbaApiKey) vaultAbaConfigured = true;
         const resolvedMasked = secData.tokenMasked || (enteredBotToken.length >= 10
           ? `${enteredBotToken.slice(0, 6)}••••••${enteredBotToken.slice(-4)}`
-          : (telegramVaultMeta?.tokenMasked || ''));
+          : (telegramVaultMeta?.tokenMasked || storeSettings.telegramTokenMasked || ''));
+        resolvedTokenMasked = resolvedMasked;
         setTelegramVaultMeta({
           configured: vaultSavedConfigured,
           tokenMasked: resolvedMasked,
@@ -6091,6 +6094,7 @@ export default function UnifiedAdminDashboard() {
       telegram: cleanTg,
       telegramBotUsername: cleanBotUser,
       telegramBotConfigured: vaultSavedConfigured,
+      telegramTokenMasked: resolvedTokenMasked,
       abaKeyConfigured: vaultAbaConfigured
     });
     setStoreSettings(updatedSettings);
@@ -42630,33 +42634,49 @@ export default function UnifiedAdminDashboard() {
                   <label className="block text-xs font-black text-gray-700 uppercase tracking-wider mb-2">
                     Telegram Bot Token <span className="text-red-500">*</span>
                   </label>
-                  <div className="relative">
-                    <input 
-                      type={showBotTokenInput ? 'text' : 'password'} 
-                      value={newBotTokenInput} 
-                      onChange={(e) => setNewBotTokenInput(e.target.value.trim())}
-                      placeholder={(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) ? '•••••••••••• (វាយថ្មីបើចង់ប្ដូរ Token)' : 'ឧ. 7123456789:AAHxxxxx_xxxxxxxxxxxxxxx'} 
-                      className={`w-full border-2 p-3 pr-10 rounded-2xl text-xs font-mono focus:border-blue-500 outline-none transition ${
-                        (storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) && !newBotTokenInput
-                          ? 'border-emerald-400 bg-emerald-50/30 placeholder:text-emerald-700'
-                          : 'border-gray-200 bg-white'
-                      }`} 
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowBotTokenInput(prev => !prev)}
-                      title={showBotTokenInput ? 'លាក់ Bot Token' : 'បង្ហាញ Bot Token'}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 text-xs cursor-pointer"
-                    >
-                      {showBotTokenInput ? '🙈' : '👁️'}
-                    </button>
-                  </div>
-                  {(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) ? (
-                    <p className="text-[11px] font-bold text-emerald-700 mt-1.5 truncate">
-                      ✅ បានរក្សាទុកក្នុង Server {telegramVaultMeta?.tokenMasked ? `(${telegramVaultMeta.tokenMasked})` : ''}
-                    </p>
+                  {(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) && !showBotTokenInput ? (
+                    <div className="w-full border-2 border-emerald-400 bg-emerald-50/70 px-3 py-2.5 rounded-2xl flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-mono font-black text-emerald-950 truncate">
+                          🔐 {telegramVaultMeta?.tokenMasked || storeSettings.telegramTokenMasked || '••••••••••••:••••••••••••'}
+                        </p>
+                        <p className="text-[10.5px] font-bold text-emerald-700 mt-0.5 truncate">
+                          ✅ បានរក្សាទុកក្នុង Server ជាប់លាប់ (មិនបាត់ពេល Refresh)
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowBotTokenInput(true)}
+                        className="shrink-0 px-2.5 py-1.5 rounded-xl bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-[10.5px] font-black transition cursor-pointer active:scale-95"
+                      >
+                        ✏️ ប្ដូរ Token
+                      </button>
+                    </div>
                   ) : (
-                    <p className="text-[11px] text-gray-400 mt-1">ទទួលបានពី @BotFather (មិនបង្ហាញជាសាធារណៈឡើយ)</p>
+                    <>
+                      <div className="relative">
+                        <input 
+                          type="text" 
+                          value={newBotTokenInput} 
+                          onChange={(e) => setNewBotTokenInput(e.target.value.trim())}
+                          placeholder={(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) ? 'Paste Token ថ្មីនៅទីនេះ (បើចង់ប្ដូរ)...' : 'ឧ. 7123456789:AAHxxxxx_xxxxxxxxxxxxxxx'} 
+                          className="w-full border-2 border-gray-200 bg-white p-3 pr-20 rounded-2xl text-xs font-mono focus:border-blue-500 outline-none transition"
+                        />
+                        {(storeSettings.telegramBotConfigured || telegramVaultMeta?.configured) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewBotTokenInput('');
+                              setShowBotTokenInput(false);
+                            }}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 text-[10px] font-black cursor-pointer"
+                          >
+                            បោះបង់
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-gray-400 mt-1">ទទួលបានពី @BotFather (Server លាក់សុវត្ថិភាព ១០០%)</p>
+                    </>
                   )}
                 </div>
 
