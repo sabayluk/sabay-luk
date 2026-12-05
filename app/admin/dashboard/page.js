@@ -33577,27 +33577,25 @@ export default function UnifiedAdminDashboard() {
           </div>
 
           {/* ⭐️ DESKTOP POS HEADER (hidden lg:flex) ⭐️ */}
-          <div className="hidden lg:flex flex-wrap justify-between items-center mb-6 gap-4">
-            <div className="flex items-center gap-4">
+          <div className="hidden lg:flex flex-wrap justify-between items-center mb-2.5 gap-2">
+            <div className="flex items-center gap-3 shrink-0">
               <div>
-                <h2 className="text-3xl font-black text-gray-900">ប្រព័ន្ធលក់ (POS)</h2>
-                <p className="text-xs text-gray-500 font-bold mt-0.5">អត្រាប្តូរប្រាក់: $1 = {exchangeRate.toLocaleString()} ៛</p>
+                <h2 className="text-xl font-black text-gray-900 leading-tight">ប្រព័ន្ធលក់ (POS)</h2>
+                <p className="text-[11px] text-gray-500 font-bold">អត្រាប្តូរប្រាក់: $1 = {exchangeRate.toLocaleString()} ៛</p>
               </div>
-              
-
             </div>
 
             {/* ⭐️ SHIFT CLOCK-IN / STATUS & Z-REPORT BUTTONS ⭐️ */}
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               {(() => {
                 const curOpenShift = (staffShifts || []).find(sh => sh.status === 'OPEN' && (!currentStaff || sh.staff_id === currentStaff.id));
                 return curOpenShift ? (
                   <span
                     onClick={() => setZReportModalOpen(true)}
                     title={`ចាប់ផ្ដើមវេនម៉ោង ${new Date(curOpenShift.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • ដើមថត $${Number(curOpenShift.opening_cash || 0).toFixed(2)}`}
-                    className="px-3.5 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-black flex items-center gap-1.5 cursor-pointer hover:bg-emerald-100 transition"
+                    className="px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-800 text-[11px] font-black flex items-center gap-1.5 cursor-pointer hover:bg-emerald-100 transition"
                   >
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                     <span>វេនកំពុងបើក ({curOpenShift.staff_name})</span>
                   </span>
                 ) : (
@@ -33608,7 +33606,7 @@ export default function UnifiedAdminDashboard() {
                       setPosShiftNoteInput('');
                       setPosShiftModalOpen(true);
                     }}
-                    className="bg-amber-500 hover:bg-amber-600 text-white px-4 py-2.5 rounded-2xl text-xs font-black shadow-md shadow-amber-500/20 flex items-center gap-1.5 cursor-pointer transition active:scale-95"
+                    className="bg-amber-500 hover:bg-amber-600 text-white px-2.5 py-1.5 rounded-xl text-[11px] font-black shadow-xs flex items-center gap-1 cursor-pointer transition active:scale-95"
                   >
                     <span>⏱️</span>
                     <span>បើកវេន Shift</span>
@@ -33619,10 +33617,10 @@ export default function UnifiedAdminDashboard() {
               <button
                 type="button"
                 onClick={() => setZReportModalOpen(true)}
-                className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white px-4 py-2.5 rounded-2xl text-xs font-black shadow-md shadow-emerald-600/25 flex items-center gap-2 cursor-pointer transition transform hover:scale-[1.02] active:scale-95 shrink-0"
+                className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white px-2.5 py-1.5 rounded-xl text-[11px] font-black shadow-xs flex items-center gap-1.5 cursor-pointer transition active:scale-95 shrink-0"
               >
                 <span>📋</span>
-                <span>បិទបញ្ជីវេនលក់ (Z-Report)</span>
+                <span>Z-Report</span>
               </button>
             </div>
 
@@ -33642,34 +33640,34 @@ export default function UnifiedAdminDashboard() {
                   } catch(e) {}
                 }, 500);
               }}
-              className="bg-gradient-to-r from-slate-900 to-slate-800 hover:from-black hover:to-slate-900 text-amber-300 border border-slate-700 hover:border-amber-400/60 px-4 py-2.5 rounded-2xl text-xs font-black shadow-md flex items-center gap-2 cursor-pointer transition transform hover:scale-[1.02] active:scale-95 shrink-0"
+              className="bg-gradient-to-r from-slate-900 to-slate-800 hover:from-black hover:to-slate-900 text-amber-300 border border-slate-700 hover:border-amber-400/60 px-2.5 py-1.5 rounded-xl text-[11px] font-black shadow-xs flex items-center gap-1.5 cursor-pointer transition active:scale-95 shrink-0"
               title="បើកផ្ទាំងបង្ហាញតម្លៃទៅកាន់ភ្ញៀវលើ iPad ឬអេក្រង់ទី ២ (Customer Display)"
             >
-              <span className="text-sm">🖥️</span>
-              <span>អេក្រង់ភ្ញៀវ (Display ↗)</span>
+              <span>🖥️</span>
+              <span>Display ↗</span>
             </button>
 
             {/* ⭐️ ម៉ាស៊ីនស្កេនទំនិញតាម CAMERA (BARCODE CAMERA SCANNER) ⭐️ */}
             <button
               type="button"
               onClick={() => setIsCameraScannerOpen(true)}
-              className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-4 py-2.5 rounded-2xl text-xs font-black shadow-md shadow-blue-500/25 flex items-center gap-2 cursor-pointer transition transform hover:scale-[1.02] active:scale-95 shrink-0"
+              className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-2.5 py-1.5 rounded-xl text-[11px] font-black shadow-xs flex items-center gap-1.5 cursor-pointer transition active:scale-95 shrink-0"
               title="បើកកាមេរ៉ាទូរស័ព្ទ / ថេប្លេត / កុំព្យូទ័រ ដើម្បីស្កេនបាកូដទំនិញ"
             >
-              <span className="text-sm">📷</span>
-              <span>ស្កេនកាមេរ៉ា (Camera)</span>
+              <span>📷</span>
+              <span>Camera</span>
             </button>
 
             {/* ⭐️ ការកំណត់ម៉ាស៊ីនស្កេន FULL OPTION (USB / WIRELESS / BLUETOOTH SCANNER GUN) ⭐️ */}
             <button
               type="button"
               onClick={() => setScannerSettingsOpen(true)}
-              className="bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-200 hover:border-slate-300 px-3.5 py-2.5 rounded-2xl text-xs font-black shadow-xs flex items-center gap-1.5 cursor-pointer transition transform hover:scale-[1.02] active:scale-95 shrink-0"
+              className="bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 hover:border-slate-300 px-2.5 py-1.5 rounded-xl text-[11px] font-black shadow-xs flex items-center gap-1 cursor-pointer transition active:scale-95 shrink-0"
               title="ភ្ជាប់កាំភ្លើងស្កេន USB/Wireless, កំណត់សំឡេងទឺត & តេស្តម៉ាស៊ីនស្កេន (Full Option)"
             >
-              <span className="text-sm">⚡</span>
+              <span>⚡</span>
               <span>ម៉ាស៊ីនស្កេន</span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse ml-0.5" title="ម៉ាស៊ីនស្កេនសកម្ម" />
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse ml-0.5" title="ម៉ាស៊ីនស្កេនសកម្ម" />
             </button>
 
             {/* ⭐️ ព្រីនស្វ័យប្រវត្តិ (AUTO-PRINT HARDWARE TOGGLE IN TOP TOOLBAR) ⭐️ */}
@@ -33684,56 +33682,53 @@ export default function UnifiedAdminDashboard() {
                 setToastNotification(newVal ? '⚡ ព្រីនស្វ័យប្រវត្តិ: បានបើក (Auto-Print ON)' : '🔕 ព្រីនស្វ័យប្រវត្តិ: បានបិទ (Auto-Print OFF)');
                 setTimeout(() => setToastNotification(null), 2500);
               }}
-              className={`px-3.5 py-2.5 rounded-2xl text-xs font-black transition transform hover:scale-[1.02] active:scale-95 flex items-center gap-2 cursor-pointer shrink-0 border-2 shadow-xs ${
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black transition active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0 border shadow-xs ${
                 posAutoPrintSlip
-                  ? 'bg-gradient-to-r from-amber-50 to-orange-50 border-amber-400 text-amber-900 shadow-amber-500/10'
+                  ? 'bg-gradient-to-r from-amber-50 to-orange-50 border-amber-400 text-amber-900'
                   : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600'
               }`}
               title="ចុចដើម្បី បើក/បិទ ការព្រីនវិក្កយបត្រស្វ័យប្រវត្តពេលគិតលុយរួច"
             >
-              <span className="text-sm">🖨️</span>
+              <span>🖨️</span>
               <span>ព្រីនស្វ័យប្រវត្តិ</span>
-              <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${
+              <span className={`px-1.5 py-0.2 rounded text-[9.5px] font-black ${
                 posAutoPrintSlip
-                  ? 'bg-amber-500 text-slate-950 font-black'
+                  ? 'bg-amber-500 text-slate-950'
                   : 'bg-gray-200 text-gray-600'
               }`}>
                 {posAutoPrintSlip ? 'ON' : 'OFF'}
               </span>
-              {posAutoPrintSlip && (
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse ml-0.5" />
-              )}
             </button>
 
             {/* ⭐️ TOGGLE របៀបលក់: លក់រាយ (Retail) vs លក់បោះដុំ (Wholesale) ⭐️ */}
-            <div className="bg-white p-1 rounded-2xl border-2 border-gray-200 shadow-sm flex items-center shrink-0">
+            <div className="bg-white p-0.5 rounded-xl border border-gray-200 shadow-xs flex items-center shrink-0">
               <button
                 type="button"
                 onClick={() => handleSwitchPriceMode('retail')}
-                className={`px-4 py-2.5 rounded-xl text-xs font-black transition flex items-center gap-1.5 cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black transition flex items-center gap-1 cursor-pointer ${
                   posPriceMode === 'retail'
-                    ? 'bg-blue-600 text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-300'
+                    ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
                 }`}
               >
                 <span>🛍️</span>
-                <span>លក់រាយ (Retail)</span>
+                <span>លក់រាយ</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleSwitchPriceMode('wholesale')}
-                className={`px-4 py-2.5 rounded-xl text-xs font-black transition flex items-center gap-1.5 cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black transition flex items-center gap-1 cursor-pointer ${
                   posPriceMode === 'wholesale'
-                    ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/25 ring-2 ring-purple-300'
+                    ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-xs'
                     : 'text-gray-600 hover:text-purple-700 hover:bg-purple-50'
                 }`}
               >
                 <span>💼</span>
-                <span>លក់បោះដុំ (Wholesale)</span>
+                <span>លក់បោះដុំ</span>
               </button>
             </div>
 
-            <div className="flex-1 max-w-md relative">
+            <div className="w-52 xl:w-64 relative shrink-0">
               <input
                 ref={searchInputRef}
                 autoFocus
@@ -33741,15 +33736,15 @@ export default function UnifiedAdminDashboard() {
                 value={posSearch}
                 onChange={(e) => setPosSearch(e.target.value)}
                 onKeyDown={handleBarcodeScan}
-                placeholder="ស្វែងរកឈ្មោះ ឬស្កេនបាកូដ (SKU)..."
-                className="w-full pl-12 pr-4 py-3 rounded-2xl border-2 border-blue-100 shadow-sm focus:border-blue-500 font-bold outline-none transition bg-white"
+                placeholder="ស្វែងរកឈ្មោះ ឬ SKU..."
+                className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-blue-200 shadow-xs focus:border-blue-500 text-xs font-bold outline-none transition bg-white text-gray-900"
               />
-              <span className="absolute left-4 top-3.5 text-blue-500 text-lg">🔍</span>
+              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-blue-500 text-sm">🔍</span>
             </div>
           </div>
 
           {/* Categories Tab */}
-          <div className="flex gap-2 sm:gap-2.5 mb-3 sm:mb-4 lg:mb-6 overflow-x-auto pb-1.5 sm:pb-2 items-center no-scrollbar">
+          <div className="flex gap-1.5 sm:gap-2 mb-2.5 sm:mb-3 lg:mb-3 overflow-x-auto pb-1 items-center no-scrollbar">
             {/* ប៊ូតុង ទំនិញទាំងអស់ */}
             <button
               type="button"
