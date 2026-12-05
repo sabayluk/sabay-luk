@@ -1266,6 +1266,26 @@ export default function UnifiedAdminDashboard() {
       return next;
     });
   }; // សម្រាប់បើក/បិទ Dropdown គ្រប់គ្រងមុខហាង
+
+  // ⭐️ State សម្រាប់ប្ដូរភាសា (Khmer / English) ស៊ីគ្នាជាមួយ Landing Page ('sabay_lang') ⭐️
+  const [lang, setLang] = useState('km');
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const savedLang = localStorage.getItem('sabay_lang');
+      if (savedLang === 'en' || savedLang === 'km') {
+        setLang(savedLang);
+      }
+    }
+  }, []);
+  const handleToggleLanguage = () => {
+    setLang(prev => {
+      const next = prev === 'km' ? 'en' : 'km';
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('sabay_lang', next);
+      }
+      return next;
+    });
+  };
   // ⭐️ MULTI-TENANT STORE STATES (ហាងមួយៗដាច់ដោយឡែកពីគ្នា ១០០%) ⭐️
   const [activeStore, setActiveStoreState] = useState(() => getActiveStore());
   const [registeredStores, setRegisteredStores] = useState(() => getLocalStores());
@@ -44543,51 +44563,52 @@ export default function UnifiedAdminDashboard() {
         >
           {/* ⭐️ ULTRA-MODERN NESTED TAB NAVIGATION (PARENT TABS & SUB-TABS) ⭐️ */}
           {(() => {
+            const isEn = lang === 'en';
             const tabGroups = [
               {
                 id: 'sales_stock',
-                title: 'លក់ & គ្រប់គ្រងស្តុក',
+                title: isEn ? 'Sales & Inventory' : 'លក់ & គ្រប់គ្រងស្តុក',
                 icon: '🛍️',
                 tabs: [
-                  { id: 'pos', name: 'ប្រព័ន្ធលក់ (POS)', icon: '💻', perm: 'pos', tag: '⚡ SALE', iconColor: 'text-blue-400' },
-                  { id: 'orders', name: 'ការបញ្ជាទិញ (Orders)', icon: '🛒', perm: 'orders', count: (currentStoreOrders || []).filter(o => o.status === 'Pending').length, iconColor: 'text-orange-400' },
-                  { id: 'inventory', name: 'គ្រប់គ្រងស្តុកទំនិញ', icon: '🗄️', perm: 'inventory', iconColor: 'text-purple-400' },
-                  { id: 'upload', name: 'បញ្ចូលទំនិញថ្មី', icon: '📤', perm: 'upload', iconColor: 'text-sky-400' }
+                  { id: 'pos', name: isEn ? 'Point of Sale (POS)' : 'ប្រព័ន្ធលក់ (POS)', icon: '💻', perm: 'pos', tag: '⚡ SALE', iconColor: 'text-blue-400' },
+                  { id: 'orders', name: isEn ? 'Orders' : 'ការបញ្ជាទិញ (Orders)', icon: '🛒', perm: 'orders', count: (currentStoreOrders || []).filter(o => o.status === 'Pending').length, iconColor: 'text-orange-400' },
+                  { id: 'inventory', name: isEn ? 'Inventory Stock' : 'គ្រប់គ្រងស្តុកទំនិញ', icon: '🗄️', perm: 'inventory', iconColor: 'text-purple-400' },
+                  { id: 'upload', name: isEn ? 'Add New Product' : 'បញ្ចូលទំនិញថ្មី', icon: '📤', perm: 'upload', iconColor: 'text-sky-400' }
                 ]
               },
               {
                 id: 'finance_crm',
-                title: 'ហិរញ្ញវត្ថុ & អតិថិជន',
+                title: isEn ? 'Finance & CRM' : 'ហិរញ្ញវត្ុ & អតិថិជន',
                 icon: '📈',
                 tabs: [
-                  { id: 'finance', name: 'ហិរញ្ញវត្ថុ IFRS & ចំណេញខាត', icon: '🏛️', perm: 'analytics', tag: 'ស្តង់ដារពិភពលោក', iconColor: 'text-emerald-400' },
-                  { id: 'analytics', name: 'វិភាគទិន្នន័យ (P&L)', icon: '📊', perm: 'analytics', iconColor: 'text-emerald-400' },
-                  { id: 'visitor_analytics', name: 'អ្នកចូលមើលហាង (Visitors)', icon: '👁️', perm: 'analytics', tag: 'LIVE', iconColor: 'text-cyan-400' },
-                  { id: 'expenses', name: 'កត់ត្រាចំណាយ (Expenses)', icon: '💸', perm: 'expenses', iconColor: 'text-rose-400' },
-                  { id: 'customers', name: 'អតិថិជន (CRM)', icon: '👥', perm: 'customers', iconColor: 'text-teal-400' },
-                  { id: 'feedbacks', name: 'មតិយោបល់ (Feedbacks)', icon: '💬', perm: 'feedbacks', count: unreadFeedbacksCount, iconColor: 'text-amber-400' }
+                  { id: 'finance', name: isEn ? 'IFRS Finance & P&L' : 'ហិរញ្ញវត្ថុ IFRS & ចំណេញខាត', icon: '🏛️', perm: 'analytics', tag: isEn ? 'Global Std' : 'ស្តង់ដារពិភពលោក', iconColor: 'text-emerald-400' },
+                  { id: 'analytics', name: isEn ? 'Analytics (P&L)' : 'វិភាគទិន្នន័យ (P&L)', icon: '📊', perm: 'analytics', iconColor: 'text-emerald-400' },
+                  { id: 'visitor_analytics', name: isEn ? 'Store Visitors' : 'អ្នកចូលមើលហាង (Visitors)', icon: '👁️', perm: 'analytics', tag: 'LIVE', iconColor: 'text-cyan-400' },
+                  { id: 'expenses', name: isEn ? 'Expenses' : 'កត់ត្រាចំណាយ (Expenses)', icon: '💸', perm: 'expenses', iconColor: 'text-rose-400' },
+                  { id: 'customers', name: isEn ? 'Customers (CRM)' : 'អតិថិជន (CRM)', icon: '👥', perm: 'customers', iconColor: 'text-teal-400' },
+                  { id: 'feedbacks', name: isEn ? 'Feedbacks' : 'មតិយោបល់ (Feedbacks)', icon: '💬', perm: 'feedbacks', count: unreadFeedbacksCount, iconColor: 'text-amber-400' }
                 ]
               },
               {
                 id: 'store_settings',
-                title: 'មុខហាង & ការកំណត់',
+                title: isEn ? 'Storefront & Settings' : 'មុខហាង & ការកំណត់',
                 icon: '🏪',
                 tabs: [
-                  { id: 'categories', name: 'ប្រភេទផលិតផល', icon: '🏷️', perm: 'storefront', iconColor: 'text-amber-400' },
-                  { id: 'cover', name: 'គ្រប់គ្រង Cover ហាង', icon: '🖼️', perm: 'storefront', iconColor: 'text-pink-400' },
-                  { id: 'settings', name: 'កំណត់ហាង & Logo', icon: '🏪', perm: 'settings', iconColor: 'text-orange-400' },
-                  { id: 'invoice', name: 'កំណត់វិក្កយបត្រ', icon: '🧾', perm: 'invoice', iconColor: 'text-rose-400' },
-                  { id: 'api', name: 'ការតភ្ជាប់ (API & Bot)', icon: '🔌', perm: 'api', iconColor: 'text-violet-400' }
+                  { id: 'categories', name: isEn ? 'Categories' : 'ប្រភេទផលិតផល', icon: '🏷️', perm: 'storefront', iconColor: 'text-amber-400' },
+                  { id: 'cover', name: isEn ? 'Store Cover' : 'គ្រប់គ្រង Cover ហាង', icon: '🖼️', perm: 'storefront', iconColor: 'text-pink-400' },
+                  { id: 'settings', name: isEn ? 'Store Info & Logo' : 'កំណត់ហាង & Logo', icon: '🏪', perm: 'settings', iconColor: 'text-orange-400' },
+                  { id: 'invoice', name: isEn ? 'Invoice Settings' : 'កំណត់វិក្កយបត្រ', icon: '🧾', perm: 'invoice', iconColor: 'text-rose-400' },
+                  { id: 'api', name: isEn ? 'API & Telegram Bot' : 'ការតភ្ជាប់ (API & Bot)', icon: '🔌', perm: 'api', iconColor: 'text-violet-400' }
                 ]
               },
               {
                 id: 'staff_platform',
-                title: 'បុគ្គលិក & ប្រព័ន្ធ',
+                title: isEn ? 'Staff & System' : 'បុគ្គលិក & ប្រព័ន្ធ',
                 icon: '👥',
                 tabs: [
-                  { id: 'staff', name: 'គ្រប់គ្រងបុគ្គលិក', icon: '👥', perm: 'staff', countText: `${staffList.length} នាក់`, iconColor: 'text-indigo-400' },
-                  ...(canManageStores ? [{ id: 'stores', name: 'គ្រប់គ្រងហាងទាំងអស់', icon: '🌐', perm: 'stores', countText: inactiveStores.length > 0 ? `⚠️ ${inactiveStores.length} អសកម្ម` : `${registeredStores.length} ហាង`, iconColor: inactiveStores.length > 0 ? 'text-rose-400' : 'text-amber-400', isSpecial: true }] : []),
-                  { id: 'download_app', name: 'ដោនឡូត App', icon: '📲', perm: 'pos', tag: 'Offline', iconColor: 'text-indigo-400' }
+                  { id: 'staff', name: isEn ? 'Staff Management' : 'គ្រប់គ្រងបុគ្គលិក', icon: '👥', perm: 'staff', countText: isEn ? `${staffList.length} staff` : `${staffList.length} នាក់`, iconColor: 'text-indigo-400' },
+                  ...(canManageStores ? [{ id: 'stores', name: isEn ? 'All Platform Stores' : 'គ្រប់គ្រងហាងទាំងអស់', icon: '🌐', perm: 'stores', countText: inactiveStores.length > 0 ? (isEn ? `⚠️ ${inactiveStores.length} inactive` : `⚠️ ${inactiveStores.length} អសកម្ម`) : (isEn ? `${registeredStores.length} stores` : `${registeredStores.length} ហាង`), iconColor: inactiveStores.length > 0 ? 'text-rose-400' : 'text-amber-400', isSpecial: true }] : []),
+                  { id: 'download_app', name: isEn ? 'Download App' : 'ដោនឡូត App', icon: '📲', perm: 'pos', tag: 'Offline', iconColor: 'text-indigo-400' }
                 ]
               }
             ];
@@ -44631,7 +44652,7 @@ export default function UnifiedAdminDashboard() {
                           {group.title}
                         </span>
                         <span className="text-[10px] text-slate-400 font-bold block truncate">
-                          {visibleTabs.length} មុខងារ
+                          {visibleTabs.length} {isEn ? 'tools' : 'មុខងារ'}
                         </span>
                       </div>
                     </div>
@@ -44773,17 +44794,18 @@ export default function UnifiedAdminDashboard() {
             const hasPendingUpgrade = Boolean(pendingPay && pendingPay.status !== 'APPROVED' && pendingPay.status !== 'REJECTED');
             const canOpenUpgrade = hasStaffPermission('staff');
 
+            const isEn = lang === 'en';
             const statusSubline = hasPendingUpgrade
-              ? '⏳ រង់ចាំ Approve'
+              ? (isEn ? '⏳ Pending Approval' : '⏳ រង់ចាំ Approve')
               : currentPlanKey === 'FREE'
-                ? `អតិបរមា ${maxProductsDisplay} មុខ • Free`
+                ? (isEn ? `Max ${maxProductsDisplay} items • Free` : `អតិបរមា ${maxProductsDisplay} មុខ • Free`)
                 : expiryInfo?.isExpired
-                  ? '🔴 ផុតកំណត់សុពលភាព'
+                  ? (isEn ? '🔴 Plan Expired' : '🔴 ផុតកំណត់សុពលភាព')
                   : expiryInfo?.isLifetime
-                    ? `♾️ VIP គ្មានដែនកំណត់ • ${maxProductsDisplay} មុខ`
+                    ? (isEn ? `♾️ VIP Unlimited • ${maxProductsDisplay} items` : `♾️ VIP គ្មានដែនកំណត់ • ${maxProductsDisplay} មុខ`)
                     : typeof expiryInfo?.daysLeft === 'number'
-                      ? `${expiryInfo.isExpiringSoon ? '⚠️ ' : '✓ '}សល់ ${expiryInfo.daysLeft} ថ្ងៃ • ${maxProductsDisplay} មុខ`
-                      : `អតិបរមា ${maxProductsDisplay} មុខ • ${tierTheme.rankName}`;
+                      ? (isEn ? `${expiryInfo.isExpiringSoon ? '⚠️ ' : '✓ '}${expiryInfo.daysLeft}d left • ${maxProductsDisplay} items` : `${expiryInfo.isExpiringSoon ? '⚠️ ' : '✓ '}សល់ ${expiryInfo.daysLeft} ថ្ងៃ • ${maxProductsDisplay} មុខ`)
+                      : (isEn ? `Max ${maxProductsDisplay} items • ${tierTheme.rankName}` : `អតិបរមា ${maxProductsDisplay} មុខ • ${tierTheme.rankName}`);
 
             return (
               <div className="pt-2 pb-1 border-t border-slate-800/80 mt-2">
@@ -44846,13 +44868,13 @@ export default function UnifiedAdminDashboard() {
                     <div className="flex items-center justify-between text-[9.5px] font-bold">
                       <span className="text-slate-300 flex items-center gap-1">
                         <span>📦</span>
-                        <span>ប្រើប្រាស់ទំនិញ៖</span>
+                        <span>{isEn ? 'Products:' : 'ប្រើប្រាស់ទំនិញ៖'}</span>
                         <b className="font-mono text-white">{curStoreProdsCount}/{safeMaxProd}</b>
                       </span>
                       <span className={`font-black font-mono ${
                         isProdFull ? 'text-rose-400 animate-pulse' : isProdNear ? 'text-amber-300' : 'text-emerald-400'
                       }`}>
-                        {isProdFull ? 'ពេញកំណត់!' : isProdNear ? `ជិតអស់ (${prodUsagePct}%)` : `${prodUsagePct}%`}
+                        {isProdFull ? (isEn ? 'Limit Reached!' : 'ពេញកំណត់!') : isProdNear ? (isEn ? `Near Limit (${prodUsagePct}%)` : `ជិតអស់ (${prodUsagePct}%)`) : `${prodUsagePct}%`}
                       </span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-slate-950/90 border border-white/10 overflow-hidden p-[1px]">
@@ -44901,24 +44923,35 @@ export default function UnifiedAdminDashboard() {
             >
               <span className="flex items-center gap-2.5 text-xs">
                 <span className="text-base group-hover:rotate-12 transition-transform">🌐</span>
-                <span>មើលមុខហាងផ្ទាល់ (Chrome)</span>
+                <span>{lang === 'en' ? 'View Storefront (Chrome)' : 'មើលមុខហាងផ្ទាល់ (Chrome)'}</span>
               </span>
               <span className="text-xs text-orange-400 group-hover:translate-x-0.5 transition-transform">↗</span>
             </button>
 
-            {/* 🛡️ Legal & FAQs Quick Links */}
-            <div className="pt-2.5 mt-2 border-t border-slate-800/80 flex items-center justify-center gap-2 text-[10px] font-bold text-slate-400">
-              <a href="/privacy" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-400 transition flex items-center gap-0.5">
-                <span>🛡️</span> <span>Privacy</span>
-              </a>
-              <span>•</span>
-              <a href="/terms" target="_blank" rel="noopener noreferrer" className="hover:text-blue-400 transition flex items-center gap-0.5">
-                <span>⚖️</span> <span>Terms</span>
-              </a>
-              <span>•</span>
-              <a href="/faq" target="_blank" rel="noopener noreferrer" className="hover:text-orange-400 transition flex items-center gap-0.5">
-                <span>💡</span> <span>FAQs</span>
-              </a>
+            {/* 🛡️ Legal & FAQs Quick Links + Compact Language Switcher */}
+            <div className="pt-2.5 mt-2 border-t border-slate-800/80 flex items-center justify-between gap-1.5 text-[10px] font-bold text-slate-400">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <a href="/privacy" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-400 transition flex items-center gap-0.5">
+                  <span>🛡️</span> <span>Privacy</span>
+                </a>
+                <span>•</span>
+                <a href="/terms" target="_blank" rel="noopener noreferrer" className="hover:text-blue-400 transition flex items-center gap-0.5">
+                  <span>⚖️</span> <span>Terms</span>
+                </a>
+                <span>•</span>
+                <a href="/faq" target="_blank" rel="noopener noreferrer" className="hover:text-orange-400 transition flex items-center gap-0.5">
+                  <span>💡</span> <span>FAQs</span>
+                </a>
+              </div>
+              <button
+                type="button"
+                onClick={handleToggleLanguage}
+                title={lang === 'km' ? 'Switch to English' : 'ប្ដូរទៅភាសាខ្មែរ'}
+                className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-[9.5px] font-black transition active:scale-95 cursor-pointer"
+              >
+                <span>{lang === 'km' ? '🇰🇭' : '🇬🇧'}</span>
+                <span>{lang === 'km' ? 'KH' : 'EN'}</span>
+              </button>
             </div>
           </div>
         </nav>
