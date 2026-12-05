@@ -46,9 +46,42 @@ async function dispatchTelegramCronAction({ origin, action, store, expiry, autoP
   return res.json().catch(() => ({ success: false }));
 }
 
-async function purgeStoreFromDatabaseServer(store) {
+async function purgeStoreFromDatabaseServer(store, reason = 'អត់បង់ប្រាក់លើស ៣ ខែ (Auto-Purge)') {
   const targetId = store.id;
   const targetSlug = store.slug || store.id;
+
+  // Record deletion in flagship store's deleted_stores_log before removing
+  try {
+    const { data: flagshipRow } = await supabaseServerAdmin
+      .from('stores')
+      .select('settings')
+      .eq('id', 'store_default_sabayluk')
+      .maybeSingle();
+    if (flagshipRow) {
+      const curLogs = Array.isArray(flagshipRow.settings?.deleted_stores_log) ? flagshipRow.settings.deleted_stores_log : [];
+      const logEntry = {
+        id: targetId,
+        slug: targetSlug,
+        name: store.name || targetSlug,
+        plan: store.plan || 'FREE',
+        owner_name: store.owner_name || '',
+        phone: store.phone || '',
+        reason,
+        deleted_by: 'System Auto-Cron',
+        deleted_at: new Date().toISOString()
+      };
+      await supabaseServerAdmin
+        .from('stores')
+        .update({
+          settings: {
+            ...(flagshipRow.settings || {}),
+            deleted_stores_log: [logEntry, ...curLogs].slice(0, 200)
+          }
+        })
+        .eq('id', 'store_default_sabayluk');
+    }
+  } catch (_) {}
+
   const tables = [
     'products',
     'orders',
@@ -170,7 +203,7 @@ export async function GET(request) {
               store,
               expiry: expiryMock
             });
-            await purgeStoreFromDatabaseServer(store);
+            await purgeStoreFromDatabaseServer(store, 'គម្រោង Free មិនអនឡាញលើស ៣ ខែ (Auto-Purge)');
             results.push({
               store: store.name,
               action: 'auto_purged_free_inactive_3_months',
