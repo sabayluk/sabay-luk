@@ -44573,7 +44573,7 @@ export default function UnifiedAdminDashboard() {
               },
               {
                 id: 'finance_crm',
-                title: isEn ? 'Finance & CRM' : 'ហិរញ្ញវត្ុ & អតិថិជន',
+                title: isEn ? 'Finance & CRM' : 'ហិរញ្ញវត្ថុ & អតិថិជន',
                 icon: '📈',
                 tabs: [
                   { id: 'finance', name: isEn ? 'IFRS Finance & P&L' : 'ហិរញ្ញវត្ថុ IFRS & ចំណេញខាត', icon: '🏛️', perm: 'analytics', tag: isEn ? 'Global Std' : 'ស្តង់ដារពិភពលោក', iconColor: 'text-emerald-400' },
