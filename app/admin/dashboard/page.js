@@ -33414,7 +33414,7 @@ export default function UnifiedAdminDashboard() {
       <div className="flex flex-col lg:flex-row h-full animate-in fade-in bg-gray-100 -m-3 sm:-m-6 md:m-0 pb-20 lg:pb-0 relative overflow-hidden">
         
         {/* ផ្នែកខាងឆ្វេង: បញ្ជីទំនិញ និង Categories */}
-        <div className="flex-1 flex flex-col h-full p-2.5 sm:p-4 lg:px-5 lg:pt-4 lg:pb-2 min-h-0">
+        <div className="flex-1 min-w-0 flex flex-col h-full p-2.5 sm:p-4 lg:px-5 lg:pt-4 lg:pb-2 min-h-0">
           
           {/* ⭐️ MOBILE POS COMPACT HEADER (lg:hidden) ⭐️ */}
           <div className="lg:hidden mb-3 space-y-2.5">
@@ -33933,7 +33933,7 @@ export default function UnifiedAdminDashboard() {
         </div>
 
         {/* ផ្នែកខាងស្តាំ: កន្រ្តកលក់ (Cart Management - Desktop docked, Mobile Drawer) */}
-        <div className="hidden lg:flex w-[420px] xl:w-[440px] bg-white border-l border-gray-200 shadow-2xl flex-col h-full z-10 shrink-0">
+        <div className="hidden lg:flex w-[360px] xl:w-[400px] 2xl:w-[430px] bg-white border-l border-gray-200 shadow-2xl flex-col h-full z-10 shrink-0">
           <div className="p-4 border-b border-gray-100 bg-slate-900 text-white flex justify-between items-center">
             <h3 className="font-black text-base flex items-center gap-1.5">
               <span>🛒</span> កន្រ្តកទំនិញ (POS Cart)
