@@ -33734,29 +33734,6 @@ export default function UnifiedAdminDashboard() {
               </button>
             </div>
 
-            {/* ⭐️ DUAL CUSTOMER-FACING SCREEN BUTTON ⭐️ */}
-            <button
-              type="button"
-              onClick={() => {
-                const currentStoreKey = activeStore?.slug || activeStore?.id || 'default';
-                const win = window.open(`/pos-display?store=${encodeURIComponent(currentStoreKey)}`, 'SabayCustomerDisplay', 'width=1280,height=800,menubar=no,toolbar=no,location=no');
-                displayWindowRef.current = win;
-                setTimeout(() => {
-                  try {
-                    const raw = localStorage.getItem(`sabay_pos_customer_display_state_${currentStoreKey}`) || localStorage.getItem('sabay_pos_customer_display_state');
-                    if (raw && win && !win.closed) {
-                      win.postMessage({ type: 'POS_STATE_UPDATE', payload: JSON.parse(raw) }, '*');
-                    }
-                  } catch(e) {}
-                }, 500);
-              }}
-              className="bg-gradient-to-r from-slate-900 to-slate-800 hover:from-black hover:to-slate-900 text-amber-300 border border-slate-700 hover:border-amber-400/60 px-2.5 py-1.5 rounded-xl text-[11px] font-black shadow-xs flex items-center gap-1.5 cursor-pointer transition active:scale-95 shrink-0"
-              title="បើកផ្ទាំងបង្ហាញតម្លៃទៅកាន់ភ្ញៀវលើ iPad ឬអេក្រង់ទី ២ (Customer Display)"
-            >
-              <span>🖥️</span>
-              <span>Display ↗</span>
-            </button>
-
             {/* ⭐️ ម៉ាស៊ីនស្កេនទំនិញតាម CAMERA (BARCODE CAMERA SCANNER) ⭐️ */}
             <button
               type="button"
@@ -34079,6 +34056,28 @@ export default function UnifiedAdminDashboard() {
               <span className="text-[11px] font-black text-slate-300 flex items-center gap-1.5 uppercase tracking-wide">
                 <span>👤</span> ព័ត៌មានអតិថិជន (Customer)
               </span>
+              {/* ⭐️ DUAL CUSTOMER-FACING SCREEN BUTTON ⭐️ */}
+              <button
+                type="button"
+                onClick={() => {
+                  const currentStoreKey = activeStore?.slug || activeStore?.id || 'default';
+                  const win = window.open(`/pos-display?store=${encodeURIComponent(currentStoreKey)}`, 'SabayCustomerDisplay', 'width=1280,height=800,menubar=no,toolbar=no,location=no');
+                  displayWindowRef.current = win;
+                  setTimeout(() => {
+                    try {
+                      const raw = localStorage.getItem(`sabay_pos_customer_display_state_${currentStoreKey}`) || localStorage.getItem('sabay_pos_customer_display_state');
+                      if (raw && win && !win.closed) {
+                        win.postMessage({ type: 'POS_STATE_UPDATE', payload: JSON.parse(raw) }, '*');
+                      }
+                    } catch(e) {}
+                  }, 500);
+                }}
+                className="bg-gradient-to-r from-slate-900 to-slate-700 hover:from-black hover:to-slate-800 text-amber-300 border border-slate-600 hover:border-amber-400/60 px-2 py-0.5 rounded-lg text-[10px] font-black shadow-xs flex items-center gap-1 cursor-pointer transition active:scale-95 shrink-0"
+                title="បើកផ្ទាំងបង្ហាញតម្លៃទៅកាន់ភ្ញៀវលើ iPad ឬអេក្រង់ទី ២ (Customer Display)"
+              >
+                <span>🖥️</span>
+                <span>Display ↗</span>
+              </button>
             </div>
 
             <div className="grid grid-cols-12 gap-2 relative">
