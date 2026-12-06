@@ -34029,11 +34029,11 @@ export default function UnifiedAdminDashboard() {
 
         {/* ផ្នែកខាងស្តាំ: កន្រ្តកលក់ (Cart Management - Desktop docked, Mobile Drawer) */}
         <div className="hidden lg:flex w-[360px] xl:w-[400px] 2xl:w-[430px] bg-white border-l border-gray-200 shadow-2xl flex-col h-full z-10 shrink-0">
-          <div className="p-4 border-b border-gray-100 bg-slate-900 text-white flex justify-between items-center">
-            <h3 className="font-black text-base flex items-center gap-1.5">
-              <span>🛒</span> កន្រ្តកទំនិញ (POS Cart)
+          <div className="p-3.5 border-b border-gray-100 bg-slate-900 text-white flex justify-between items-center gap-2">
+            <h3 className="font-black text-sm sm:text-base flex items-center gap-1.5 whitespace-nowrap">
+              <span>🛒</span> កន្រ្តកទំនិញ
             </h3>
-            <div className="flex gap-2 items-center">
+            <div className="flex gap-1.5 items-center shrink-0">
               {/* ⭐️ ព្រីនស្វ័យប្រវត្តិ (AUTO-PRINT HARDWARE TOGGLE IN POS CART HEADER) ⭐️ */}
               <button
                 type="button"
@@ -34063,9 +34063,9 @@ export default function UnifiedAdminDashboard() {
                   {posAutoPrintSlip ? 'ON' : 'OFF'}
                 </span>
               </button>
-              <span className="bg-blue-600 text-xs font-bold px-2.5 py-1 rounded-full">{posCart.length} មុខ</span>
+              <span className="bg-blue-600 text-xs font-bold px-2.5 py-1 rounded-full whitespace-nowrap shrink-0">{posCart.length} មុខ</span>
               {posCart.length > 0 && (
-                <button onClick={clearCart} className="text-red-400 hover:text-red-300 text-xs font-bold bg-white/10 px-2.5 py-1 rounded-lg transition cursor-pointer">
+                <button onClick={clearCart} className="text-red-400 hover:text-red-300 text-xs font-bold bg-white/10 px-2.5 py-1 rounded-lg transition cursor-pointer whitespace-nowrap shrink-0">
                   🗑️ សម្អាត
                 </button>
               )}
