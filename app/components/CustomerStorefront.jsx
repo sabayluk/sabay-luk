@@ -414,7 +414,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [selectedCategory, setSelectedCategory] = useState('discount');
   const [cart, setCart] = useState([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [coverData, setCoverData] = useState({
@@ -2475,7 +2475,12 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
 
     const itemCatClean = (item.category || '').trim().toLowerCase();
     const selectedCat = selectedCategory.trim().toLowerCase();
-    const matchesCategory = selectedCategory === 'all' || itemCatClean.includes(selectedCat) || selectedCat.includes(itemCatClean);
+    const hasRetailDiscount = Boolean(item.retail_discount && parseFloat(item.retail_discount) > 0);
+    const matchesCategory =
+      selectedCategory === 'all' ||
+      (selectedCategory === 'discount'
+        ? hasRetailDiscount
+        : (itemCatClean.includes(selectedCat) || selectedCat.includes(itemCatClean)));
     
     const stockQty = parseInt(item.stock_qty, 10) || 0;
     const matchesStock = !inStockOnly || stockQty > 0;
@@ -3331,6 +3336,36 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
               
               <ul className="space-y-1.5 text-xs font-bold">
                 <li>
+                  <button
+                    onClick={() => {
+                      setSelectedCategory('discount');
+                      trackStorefrontEvent({
+                        storeId: currentStore?.id || 'store_default_sabayluk',
+                        storeSlug: currentStore?.slug || '',
+                        eventType: 'category_click',
+                        categoryName: 'Flash Sale / Discount',
+                        clickLabel: 'ចុចមើលប្រភេទ: បញ្ចុះតម្លៃពិសេស'
+                      });
+                    }}
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl transition-all duration-200 group cursor-pointer ${
+                      selectedCategory === 'discount'
+                        ? 'bg-gradient-to-r from-rose-600 to-orange-500 text-white shadow-md'
+                        : 'text-rose-700 bg-rose-50/80 hover:bg-rose-100 hover:text-rose-900'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <span className={`p-1.5 rounded-xl transition ${selectedCategory === 'discount' ? 'bg-white/20 text-white' : 'bg-rose-200/70 text-rose-600'}`}>
+                        🔥
+                      </span>
+                      <span>បញ្ចុះតម្លៃពិសេស</span>
+                    </span>
+                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-black ${selectedCategory === 'discount' ? 'bg-white/25 text-white' : 'bg-rose-200 text-rose-700'}`}>
+                      {products.filter(p => p.retail_discount && parseFloat(p.retail_discount) > 0).length}
+                    </span>
+                  </button>
+                </li>
+
+                <li>
                   <button 
                     onClick={() => {
                       setSelectedCategory('all');
@@ -3737,6 +3772,40 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       <section className="lg:hidden max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5">
         <div className="bg-white rounded-3xl p-3.5 sm:p-4 border border-slate-100 shadow-sm">
           <div className="flex items-start gap-4 sm:gap-6 overflow-x-auto no-scrollbar py-1 px-1 scroll-smooth">
+            {/* Smart Discount / Flash Sale Channel Button */}
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('discount')}
+              className="flex flex-col items-center min-w-[64px] max-w-[76px] shrink-0 group cursor-pointer active:scale-95 transition-transform select-none"
+            >
+              <div className="relative">
+                <div className={`w-[52px] h-[52px] sm:w-[56px] sm:h-[56px] rounded-2xl flex items-center justify-center text-white text-xl shadow-md transition-all duration-200 ${
+                  selectedCategory === 'discount'
+                    ? 'bg-gradient-to-tr from-rose-600 via-red-500 to-orange-500 ring-2 ring-rose-500 ring-offset-2 ring-offset-white scale-105 shadow-rose-500/30'
+                    : 'bg-gradient-to-tr from-rose-500 to-orange-500 hover:scale-105 opacity-90 hover:opacity-100'
+                }`}>
+                  🔥
+                </div>
+                <span className={`absolute -top-1 -right-1.5 px-1.5 py-0.2 rounded-full text-[9px] font-black shadow-xs border ${
+                  selectedCategory === 'discount'
+                    ? 'bg-rose-600 text-white border-white animate-pulse'
+                    : 'bg-rose-100 text-rose-700 border-rose-200'
+                }`}>
+                  {products.filter(p => p.retail_discount && parseFloat(p.retail_discount) > 0).length}
+                </span>
+              </div>
+              <span className={`mt-2 text-[11px] font-bold leading-tight text-center line-clamp-1 truncate w-full ${
+                selectedCategory === 'discount'
+                  ? 'text-rose-600 font-black'
+                  : 'text-slate-800 group-hover:text-black'
+              }`}>
+                បញ្ចុះតម្លៃ
+              </span>
+              {selectedCategory === 'discount' && (
+                <span className="w-5 h-1 bg-rose-500 rounded-full mt-1 animate-in zoom-in-50 duration-200" />
+              )}
+            </button>
+
             {/* All Products Channel Button */}
             <button
               type="button"
@@ -3848,7 +3917,9 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
               <h2 className="text-xs sm:text-sm md:text-base font-black text-slate-900 dark:text-white whitespace-nowrap tracking-tight">
                 {selectedCategory === 'all' 
                   ? 'ទំនិញពេញនិយម' 
-                  : selectedCategory}
+                  : selectedCategory === 'discount'
+                    ? '🔥 បញ្ចុះតម្លៃពិសេស'
+                    : selectedCategory}
               </h2>
               <span className="text-[10px] sm:text-xs font-black px-2 py-0.5 rounded-full bg-orange-500/10 text-[#ff6a00] dark:text-orange-400 border border-orange-500/20 shrink-0">
                 {sortedProducts.length}

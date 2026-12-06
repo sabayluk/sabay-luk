@@ -33684,36 +33684,6 @@ export default function UnifiedAdminDashboard() {
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse ml-0.5" title="ម៉ាស៊ីនស្កេនសកម្ម" />
             </button>
 
-            {/* ⭐️ ព្រីនស្វ័យប្រវត្តិ (AUTO-PRINT HARDWARE TOGGLE IN TOP TOOLBAR) ⭐️ */}
-            <button
-              type="button"
-              onClick={() => {
-                const newVal = !posAutoPrintSlip;
-                setPosAutoPrintSlip(newVal);
-                if (typeof window !== 'undefined') {
-                  localStorage.setItem('sabay_pos_auto_print', JSON.stringify(newVal));
-                }
-                setToastNotification(newVal ? '⚡ ព្រីនស្វ័យប្រវត្តិ: បានបើក (Auto-Print ON)' : '🔕 ព្រីនស្វ័យប្រវត្តិ: បានបិទ (Auto-Print OFF)');
-                setTimeout(() => setToastNotification(null), 2500);
-              }}
-              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black transition active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0 border shadow-xs ${
-                posAutoPrintSlip
-                  ? 'bg-gradient-to-r from-amber-50 to-orange-50 border-amber-400 text-amber-900'
-                  : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600'
-              }`}
-              title="ចុចដើម្បី បើក/បិទ ការព្រីនវិក្កយបត្រស្វ័យប្រវត្តពេលគិតលុយរួច"
-            >
-              <span>🖨️</span>
-              <span>ព្រីនស្វ័យប្រវត្តិ</span>
-              <span className={`px-1.5 py-0.2 rounded text-[9.5px] font-black ${
-                posAutoPrintSlip
-                  ? 'bg-amber-500 text-slate-950'
-                  : 'bg-gray-200 text-gray-600'
-              }`}>
-                {posAutoPrintSlip ? 'ON' : 'OFF'}
-              </span>
-            </button>
-
             {/* ⭐️ TOGGLE របៀបលក់: លក់រាយ (Retail) vs លក់បោះដុំ (Wholesale) ⭐️ */}
             <div className="bg-white p-0.5 rounded-xl border border-gray-200 shadow-xs flex items-center shrink-0">
               <button
@@ -33969,6 +33939,35 @@ export default function UnifiedAdminDashboard() {
               <span>🛒</span> កន្រ្តកទំនិញ (POS Cart)
             </h3>
             <div className="flex gap-2 items-center">
+              {/* ⭐️ ព្រីនស្វ័យប្រវត្តិ (AUTO-PRINT HARDWARE TOGGLE IN POS CART HEADER) ⭐️ */}
+              <button
+                type="button"
+                onClick={() => {
+                  const newVal = !posAutoPrintSlip;
+                  setPosAutoPrintSlip(newVal);
+                  if (typeof window !== 'undefined') {
+                    localStorage.setItem('sabay_pos_auto_print', JSON.stringify(newVal));
+                  }
+                  setToastNotification(newVal ? '⚡ ព្រីនស្វ័យប្រវត្តិ: បានបើក (Auto-Print ON)' : '🔕 ព្រីនស្វ័យប្រវត្តិ: បានបិទ (Auto-Print OFF)');
+                  setTimeout(() => setToastNotification(null), 2500);
+                }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-black transition active:scale-95 flex items-center gap-1 cursor-pointer shrink-0 border ${
+                  posAutoPrintSlip
+                    ? 'bg-gradient-to-r from-amber-50 to-orange-50 border-amber-400 text-amber-900'
+                    : 'bg-white/10 hover:bg-white/20 border-white/20 text-slate-200'
+                }`}
+                title="ចុចដើម្បី បើក/បិទ ការព្រីនវិក្កយបត្រស្វ័យប្រវត្តពេលគិតលុយរួច"
+              >
+                <span>🖨️</span>
+                <span>ព្រីនស្វ័យប្រវត្តិ</span>
+                <span className={`px-1.5 py-0.2 rounded text-[9.5px] font-black ${
+                  posAutoPrintSlip
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'bg-white/20 text-slate-200'
+                }`}>
+                  {posAutoPrintSlip ? 'ON' : 'OFF'}
+                </span>
+              </button>
               <span className="bg-blue-600 text-xs font-bold px-2.5 py-1 rounded-full">{posCart.length} មុខ</span>
               {posCart.length > 0 && (
                 <button onClick={clearCart} className="text-red-400 hover:text-red-300 text-xs font-bold bg-white/10 px-2.5 py-1 rounded-lg transition cursor-pointer">
