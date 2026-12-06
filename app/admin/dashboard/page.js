@@ -33991,41 +33991,6 @@ export default function UnifiedAdminDashboard() {
               <span className="text-[11px] font-black text-slate-300 flex items-center gap-1.5 uppercase tracking-wide">
                 <span>👤</span> ព័ត៌មានអតិថិជន (Customer)
               </span>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustomerName('អតិថិជនទូទៅ');
-                    setCustomerPhone('');
-                    setDiscount(0);
-                    setPosUseLoyaltyPoints(false);
-                    setPosLoyaltyPointsToRedeem(0);
-                  }}
-                  className="text-[10px] font-bold bg-slate-700 hover:bg-slate-600 text-blue-300 hover:text-white px-2 py-0.5 rounded-lg border border-slate-600 transition cursor-pointer"
-                  title="កំណត់ជាអតិថិជនទូទៅ"
-                >
-                  ⚡ ទូទៅ
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const currentCust = customers.find(c => 
-                      (c.name && customerName && c.name.toLowerCase() === customerName.toLowerCase()) || 
-                      (c.phone && customerPhone && c.phone === customerPhone)
-                    );
-                    if (currentCust) {
-                      setDigitalCardCustomer(currentCust);
-                      setDigitalCardModalOpen(true);
-                    } else {
-                      setPosCustomerDropdownOpen(true);
-                    }
-                  }}
-                  className="text-[10px] font-bold bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 px-2 py-0.5 rounded-lg border border-amber-500/40 transition flex items-center gap-1 cursor-pointer shadow-xs"
-                  title="ស្កេន ឬមើលកាត VIP ឌីជីថល"
-                >
-                  <span>🪪</span> កាត VIP
-                </button>
-              </div>
             </div>
 
             <div className="grid grid-cols-12 gap-2 relative">
