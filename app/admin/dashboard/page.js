@@ -35112,382 +35112,59 @@ export default function UnifiedAdminDashboard() {
                   </div>
                 </div>
 
-              {/* ⭐️ កន្លែង ADD / កែសម្រួល & ជ្រើសរើសអតិថិជនទំនើប (MODERN CUSTOMER SELECTOR PICKER - BIG & TALL) ⭐️ */}
-              <div className="mb-5 p-4 bg-gradient-to-br from-slate-50 to-blue-50/50 rounded-2xl border border-blue-200 shadow-sm relative">
-                <div className="flex justify-between items-center mb-2.5">
-                  <label className="text-xs font-black text-gray-800 flex items-center gap-1.5 uppercase tracking-wide">
-                    <span className="text-blue-600">👤</span> ជ្រើសរើសអតិថិជន (Customer Name)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => selectCustomerForSale(null)}
-                    className={`text-[11px] font-black px-3 py-1 rounded-xl transition cursor-pointer flex items-center gap-1 border ${
-                      customerName === 'អតិថិជនទូទៅ' || !customerName
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                        : 'bg-white text-gray-600 hover:text-blue-600 border-gray-200'
-                    }`}
-                  >
-                    <span>⚡</span>
-                    <span>អតិថិជនទូទៅ</span>
-                  </button>
+              {/* ⭐️ បញ្ជីទំនិញបញ្ជាក់ការលក់លម្អិត (DETAILED ORDER ITEMS CONFIRMATION) ⭐️ */}
+              <div className="bg-slate-50 rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
+                <div className="px-3.5 py-2.5 bg-slate-100/90 border-b border-slate-200 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-black text-slate-800">
+                    <span>📦</span>
+                    <span>បញ្ជីទំនិញបញ្ជាក់ការលក់ ({posCart.length} មុខ)</span>
+                  </div>
+                  <span className="text-[11px] font-bold text-slate-600 truncate max-w-[190px]">
+                    👤 {customerName || 'អតិថិជនទូទៅ'}{customerPhone ? ` • ${customerPhone}` : ''}
+                  </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                  {/* Name Input with Custom Modern Dropdown Trigger */}
-                  <div className="sm:col-span-7 relative">
-                    <div className="relative">
-                      <input
-                        type="text"
-                        value={customerName}
-                        onFocus={() => {
-                          setCustomerPickerSearch('');
-                          setModalCustomerDropdownOpen(true);
-                        }}
-                        onClick={() => setModalCustomerDropdownOpen(true)}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setCustomerName(val);
-                          setCustomerPickerSearch(val);
-                          setModalCustomerDropdownOpen(true);
-                          const valTrim = val.trim().toLowerCase();
-                          const matched = customers.find(c => 
-                            (c.name && c.name.toLowerCase() === valTrim) ||
-                            (c.phone && c.phone === val.trim()) ||
-                            (c.id && c.id.toLowerCase() === valTrim) ||
-                            (c.id && c.id.toLowerCase().replace(/[^0-9]/g, '') === valTrim.replace(/[^0-9]/g, ''))
-                          );
-                          if (matched) {
-                            if (matched.phone) setCustomerPhone(matched.phone);
-                            if (matched.discount_percent > 0) setDiscount(matched.discount_percent);
-                            if (matched.tier === 'WHOLESALE') handleSwitchPriceMode('wholesale');
-                          }
-                        }}
-                        placeholder="🔍 ឈ្មោះ, លេខ, ឬស្កេនកាត VIP (CUS-)..."
-                        className="w-full bg-white border-2 border-gray-200 focus:border-blue-500 text-gray-900 text-xs font-bold rounded-xl pl-3 pr-8 py-2.5 outline-none transition shadow-inner placeholder-gray-400 cursor-pointer"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCustomerPickerSearch('');
-                          setModalCustomerDropdownOpen(!modalCustomerDropdownOpen);
-                        }}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-blue-600 p-1 rounded cursor-pointer transition"
-                        title="បើកបញ្ជីអតិថិជន"
-                      >
-                        <span className="text-xs font-black">{modalCustomerDropdownOpen ? '▲' : '▼'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Phone Input */}
-                  <div className="sm:col-span-5">
-                    <input
-                      type="text"
-                      value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="លេខទូរស័ព្ទ..."
-                      className="w-full bg-white border-2 border-gray-200 focus:border-blue-500 text-gray-900 text-xs font-bold rounded-xl px-3 py-2.5 outline-none transition shadow-inner placeholder-gray-400 font-mono"
-                    />
-                  </div>
-                </div>
-
-                {/* ⭐️ DROPDOWN POPUP LIST ធំ និងវែង (BIG & TALL OVERLAY - COMPACT ON MOBILE, ROOMY ON DESKTOP) ⭐️ */}
-                {modalCustomerDropdownOpen && (
-                  <>
-                    <div 
-                      className="fixed inset-0 z-40 bg-black/20 backdrop-blur-[1px]" 
-                      onClick={() => setModalCustomerDropdownOpen(false)}
-                    />
-                    <div className="absolute left-1 right-1 sm:left-2 sm:right-2 top-[66px] sm:top-[72px] z-50 bg-white rounded-2xl sm:rounded-3xl shadow-2xl border-2 border-blue-400 overflow-hidden animate-in fade-in zoom-in-95 max-h-[300px] sm:max-h-[420px] flex flex-col">
-                      
-                      {/* Search & Header inside Dropdown */}
-                      <div className="p-2.5 sm:p-3 bg-gradient-to-r from-slate-900 to-slate-950 text-white border-b border-slate-800 space-y-2 sm:space-y-2.5 shrink-0">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] sm:text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
-                            <span>👥</span> បញ្ជីអតិថិជន ({customers.length})
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => selectCustomerForSale(null)}
-                            className="bg-blue-600 hover:bg-blue-500 text-white font-black text-[10px] sm:text-[11px] px-2 sm:px-2.5 py-1 rounded-lg sm:rounded-xl transition cursor-pointer flex items-center gap-1 active:scale-95"
-                          >
-                            <span>⚡</span> រើសទូទៅ (Walk-in)
-                          </button>
-                        </div>
-
-                        {/* Search Input - Removed autoFocus on mobile to prevent virtual keyboard from covering list */}
-                        <div className="relative">
-                          <input
-                            type="text"
-                            value={customerPickerSearch}
-                            onChange={(e) => setCustomerPickerSearch(e.target.value)}
-                            placeholder="🔍 ស្វែងរកតាមឈ្មោះ, លេខទូរស័ព្ទ ឬ VIP..."
-                            className="w-full bg-slate-800 border border-slate-700 text-white placeholder-slate-400 rounded-lg sm:rounded-xl pl-3 pr-8 py-1.5 sm:py-2 text-xs font-bold outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-400 shadow-inner"
-                          />
-                          {customerPickerSearch && (
-                            <button
-                              type="button"
-                              onClick={() => setCustomerPickerSearch('')}
-                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white font-bold text-xs"
-                            >
-                              ✕
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* List of Customers (Compact on mobile, Roomy on Desktop) */}
-                      <div className="overflow-y-auto p-1.5 sm:p-2 space-y-1 sm:space-y-1.5 divide-y divide-gray-100 flex-1 max-h-[190px] sm:max-h-[300px] overscroll-contain">
-                        {/* 1. Walk-in Customer card */}
-                        <button
-                          type="button"
-                          onClick={() => selectCustomerForSale(null)}
-                          className={`w-full text-left p-2 sm:p-3 rounded-xl sm:rounded-2xl text-xs font-bold flex items-center justify-between transition cursor-pointer border ${
-                            customerName === 'អតិថិជនទូទៅ' || !customerName
-                              ? 'bg-blue-50/80 border-blue-300 text-blue-900 shadow-xs'
-                              : 'bg-white hover:bg-gray-50 border-gray-100 text-gray-800'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 sm:gap-3">
-                            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-gradient-to-tr from-gray-200 to-gray-300 text-gray-700 flex items-center justify-center text-sm sm:text-lg shadow-xs shrink-0">
-                              🚶
-                            </div>
-                            <div>
-                              <p className="font-black text-xs sm:text-sm text-gray-900">អតិថិជនទូទៅ (General Walk-in)</p>
-                              <p className="text-[10px] sm:text-[11px] text-gray-500 font-medium">ទិញផ្ទាល់មុខហាង • មិនចុះឈ្មោះ • គ្មានបញ្ចុះតម្លៃ</p>
-                            </div>
-                          </div>
-                          <span className="text-[10px] sm:text-[11px] bg-gray-100 text-gray-600 px-2 sm:px-3 py-0.5 sm:py-1 rounded-lg sm:rounded-xl font-bold">
-                            Default
-                          </span>
-                        </button>
-
-                        {/* 2. Registered customers */}
-                        {customers
-                          .filter(c => {
-                            if (!customerPickerSearch) return true;
-                            const q = customerPickerSearch.toLowerCase().trim();
-                            return (c.name && c.name.toLowerCase().includes(q)) || 
-                                   (c.phone && c.phone.includes(q)) ||
-                                   (c.id && c.id.toLowerCase().includes(q)) ||
-                                   (c.tier && c.tier.toLowerCase().includes(q)) ||
-                                   (c.address && c.address.toLowerCase().includes(q));
-                          })
-                          .map(cust => {
-                            const isSelected = customerName === cust.name;
-                            return (
-                              <button
-                                key={cust.id}
-                                type="button"
-                                onClick={() => selectCustomerForSale(cust)}
-                                className={`w-full text-left p-2 sm:p-3 rounded-xl sm:rounded-2xl text-xs font-bold flex items-center justify-between transition cursor-pointer border ${
-                                  isSelected
-                                    ? 'bg-blue-50/90 border-blue-400 text-blue-900 shadow-md ring-2 ring-blue-400/30'
-                                    : 'bg-white hover:bg-blue-50/60 border-gray-100 text-gray-800'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                                  <div className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl flex items-center justify-center text-base sm:text-xl shrink-0 shadow-xs ${
-                                    cust.tier === 'VIP' 
-                                      ? 'bg-gradient-to-tr from-amber-400 to-orange-500 text-white' 
-                                      : cust.tier === 'WHOLESALE' 
-                                        ? 'bg-gradient-to-tr from-purple-500 to-indigo-600 text-white' 
-                                        : 'bg-gradient-to-tr from-emerald-400 to-teal-500 text-white'
-                                  }`}>
-                                    {cust.tier === 'VIP' ? '🥇' : cust.tier === 'WHOLESALE' ? '💼' : cust.tier === 'LOYAL' ? '🥈' : '👤'}
-                                  </div>
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-1.5 sm:gap-2">
-                                      <span className="font-black text-xs sm:text-sm text-gray-900 truncate">{cust.name}</span>
-                                      <span className={`text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.5 rounded font-black uppercase shrink-0 ${
-                                        cust.tier === 'VIP' 
-                                          ? 'bg-amber-100 text-amber-900 border border-amber-300' 
-                                          : cust.tier === 'WHOLESALE' 
-                                            ? 'bg-purple-100 text-purple-900 border border-purple-300' 
-                                            : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
-                                      }`}>
-                                        {cust.tier}
-                                      </span>
-                                    </div>
-                                    <p className="text-[10px] sm:text-[11px] text-gray-600 mt-0.5 font-medium flex items-center gap-2 truncate">
-                                      <span className="font-bold text-gray-700">📞 {cust.phone || 'គ្មានលេខ'}</span>
-                                      {cust.address && <span className="truncate max-w-[140px] sm:max-w-[200px]">📍 {cust.address}</span>}
-                                    </p>
-                                  </div>
-                                </div>
-
-                                <div className="text-right shrink-0 ml-1">
-                                  {cust.discount_percent > 0 && (
-                                    <span className="text-[10px] sm:text-[11px] bg-red-100 text-red-700 font-black px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg sm:rounded-xl border border-red-200 block">
-                                      -{cust.discount_percent}%
-                                    </span>
-                                  )}
-                                  {cust.tier === 'WHOLESALE' && (
-                                    <span className="text-[9px] sm:text-[10px] text-purple-700 font-bold block mt-0.5">
-                                      បោះដុំ
-                                    </span>
-                                  )}
-                                </div>
-                              </button>
-                            );
-                          })}
-                      </div>
-
-                      {/* Quick Create shortcut at bottom */}
-                      <div className="p-2 sm:p-3 bg-gray-50 border-t border-gray-200 flex items-center justify-between text-xs shrink-0">
-                        <span className="text-gray-500 font-medium text-[10px] sm:text-[11px]">រកមិនឃើញអតិថិជន?</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setModalCustomerDropdownOpen(false);
-                            setEditingCustomer(null);
-                            setCustomerModalOpen(true);
-                          }}
-                          className="bg-slate-900 hover:bg-slate-800 text-white font-black text-[11px] sm:text-xs px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl transition cursor-pointer flex items-center gap-1 shadow-sm active:scale-95"
-                        >
-                          <span>➕</span>
-                          <span>បង្កើតថ្មី</span>
-                        </button>
-                      </div>
-
-                    </div>
-                  </>
-                )}
-
-                {/* Customer Badge Details Bar when selected */}
-                {(() => {
-                  const currentCust = customers.find(c => 
-                    (c.name && customerName && c.name.toLowerCase() === customerName.toLowerCase()) || 
-                    (c.phone && customerPhone && c.phone === customerPhone)
-                  );
-                  if (currentCust) {
-                    const custPts = currentCust.loyalty_points != null ? Number(currentCust.loyalty_points) : 0;
-                    const custDebt = parseFloat(currentCust.debt_balance) || 0;
-                    const custLimit = parseFloat(currentCust.debt_limit) || 200;
-
+                <div className="divide-y divide-slate-200/70 max-h-56 overflow-y-auto overscroll-contain">
+                  {posCart.map((item, idx) => {
+                    const unitPrice = parseFloat(item.price) || 0;
+                    const qty = parseInt(item.qty, 10) || 1;
+                    const lineTotal = unitPrice * qty;
+                    const variantText = [item.size && item.size !== 'N/A' ? `ទំហំ: ${item.size}` : '', item.color ? `ពណ៌: ${item.color}` : ''].filter(Boolean).join(' • ');
                     return (
-                      <div className="mt-2.5 space-y-2">
-                        <div className="flex flex-wrap items-center justify-between text-xs bg-white p-2.5 rounded-xl border border-blue-200 shadow-2xs gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-black text-amber-600">
-                              {currentCust.tier === 'VIP' ? '🥇 VIP' : currentCust.tier === 'WHOLESALE' ? '💼 បោះដុំ' : currentCust.tier === 'LOYAL' ? '🥈 ស្មោះត្រង់' : '🥉 ទូទៅ'}
-                            </span>
-                            <span className="text-[10px] bg-amber-50 text-amber-800 font-black px-2 py-0.5 rounded-full border border-amber-200 flex items-center gap-1">
-                              <span>⭐</span> {custPts} ពិន្ទុ
-                            </span>
-                            {custDebt > 0 && (
-                              <span className="text-[10px] bg-rose-50 text-rose-700 font-black px-2 py-0.5 rounded-full border border-rose-200">
-                                ជំពាក់: ${custDebt.toFixed(2)}
-                              </span>
-                            )}
-                            {currentCust.discount_percent > 0 && (
-                              <span className="text-[10px] bg-emerald-100 text-emerald-800 font-black px-2 py-0.5 rounded-full border border-emerald-300">
-                                បញ្ចុះ {currentCust.discount_percent}%
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDigitalCardCustomer(currentCust);
-                                setDigitalCardModalOpen(true);
-                              }}
-                              className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-black px-2 py-0.5 rounded-lg transition flex items-center gap-1 cursor-pointer active:scale-95"
-                              title="មើល និងបោះពុម្ពកាតសមាជិក VIP"
-                            >
-                              <span>🪪</span> កាត VIP
-                            </button>
-                            <span className="text-gray-500 text-[11px] truncate max-w-[130px] font-medium">
-                              {currentCust.address || 'ភ្នំពេញ'}
-                            </span>
+                      <div key={item.cartItemId || item.id || idx} className="px-3.5 py-2.5 flex items-center justify-between gap-2.5 bg-white">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-black flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          {item.image_url ? (
+                            <img src={item.image_url} alt={item.name} className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0" />
+                          ) : (
+                            <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-sm shrink-0">🛍️</div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-black text-slate-900 truncate">{item.name}</p>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-500 font-bold">
+                              {item.sku && <span className="font-mono text-slate-600">#{item.sku}</span>}
+                              {variantText && <span className="text-blue-600">{variantText}</span>}
+                              <span>${unitPrice.toFixed(2)} × {qty}</span>
+                            </div>
                           </div>
                         </div>
-
-                        {/* Loyalty Points Redemption Option */}
-                        {storeSettings.enableLoyaltyPoints !== false && (
-                          custPts >= (storeSettings.loyaltyMinRedeemPoints || 10) ? (
-                            <div className="bg-gradient-to-r from-amber-50 to-orange-50/60 border border-amber-300 rounded-2xl p-3 space-y-2 shadow-xs">
-                              <div className="flex items-center justify-between">
-                                <label className="flex items-center gap-2 text-xs font-black text-amber-900 cursor-pointer select-none">
-                                  <input
-                                    type="checkbox"
-                                    checked={posUseLoyaltyPoints}
-                                    onChange={(e) => {
-                                      const checked = e.target.checked;
-                                      setPosUseLoyaltyPoints(checked);
-                                      const ptsRate = Number(storeSettings.loyaltyPointsPerDollar) > 0 ? Number(storeSettings.loyaltyPointsPerDollar) : 50;
-                                      if (checked && posLoyaltyPointsToRedeem === 0) {
-                                        const maxRedeemable = Math.min(custPts, Math.floor(posSubtotal * ptsRate));
-                                        setPosLoyaltyPointsToRedeem(maxRedeemable >= 10 ? Math.min(ptsRate, maxRedeemable) : maxRedeemable);
-                                      }
-                                    }}
-                                    className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 cursor-pointer"
-                                  />
-                                  <span>🎁 ប្រើប្រាស់ពិន្ទុ Loyalty ({storeSettings.loyaltyPointsPerDollar || 50} ពិន្ទុ = $១.០០)</span>
-                                </label>
-                                {posUseLoyaltyPoints && (
-                                  <span className="text-xs font-black text-emerald-700 font-mono">
-                                    បញ្ចុះតម្លៃ: -${((posLoyaltyPointsToRedeem / (storeSettings.loyaltyPointsPerDollar || 50)) * 1.0).toFixed(2)}
-                                  </span>
-                                )}
-                              </div>
-
-                              {posUseLoyaltyPoints && (() => {
-                                const ptsRate = Number(storeSettings.loyaltyPointsPerDollar) > 0 ? Number(storeSettings.loyaltyPointsPerDollar) : 50;
-                                const quickPicks = [
-                                  Math.round(ptsRate * 0.2),
-                                  Math.round(ptsRate * 0.5),
-                                  ptsRate,
-                                  ptsRate * 2,
-                                  ptsRate * 4
-                                ].filter((p, idx, arr) => p > 0 && p <= custPts && arr.indexOf(p) === idx);
-                                const maxPts = Math.min(custPts, Math.floor(posSubtotal * ptsRate));
-                                return (
-                                  <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-amber-200">
-                                    <span className="text-[10px] font-bold text-amber-800 mr-1">ជ្រើសរើសពិន្ទុ:</span>
-                                    {quickPicks.map(pts => (
-                                      <button
-                                        key={pts}
-                                        type="button"
-                                        onClick={() => setPosLoyaltyPointsToRedeem(pts)}
-                                        className={`px-2 py-0.5 rounded-lg text-[10px] font-black transition cursor-pointer ${
-                                          posLoyaltyPointsToRedeem === pts
-                                            ? 'bg-amber-600 text-white shadow-xs'
-                                            : 'bg-white border border-amber-300 text-amber-900 hover:bg-amber-100'
-                                        }`}
-                                      >
-                                        {pts} pts (-${(pts / ptsRate).toFixed(2)})
-                                      </button>
-                                    ))}
-                                    <button
-                                      type="button"
-                                      onClick={() => setPosLoyaltyPointsToRedeem(maxPts)}
-                                      className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-amber-200 text-amber-950 hover:bg-amber-300 transition cursor-pointer"
-                                    >
-                                      ប្រើអស់ ({maxPts} pts)
-                                    </button>
-                                  </div>
-                                );
-                              })()}
-                            </div>
-                          ) : (
-                            <div className="text-[11px] text-gray-500 bg-gray-50 px-3 py-1.5 rounded-xl border border-gray-200 flex items-center justify-between">
-                              <span className="flex items-center gap-1">
-                                <span>🪙</span>
-                                <span>ពិន្ទុសន្សំ: <b>{custPts} pts</b></span>
-                              </span>
-                              <span className="text-[10px] text-amber-800 font-medium">
-                                សន្សំឱ្យបាន {storeSettings.loyaltyMinRedeemPoints || 10} pts ឡើងទៅដើម្បីប្រើកាត់លុយ ($1 = {storeSettings.loyaltyEarnRate || 1} pt)
-                              </span>
-                            </div>
-                          )
-                        )}
+                        <div className="text-right shrink-0">
+                          <p className="text-xs font-black text-slate-900 font-mono">${lineTotal.toFixed(2)}</p>
+                          <p className="text-[10px] font-bold text-slate-400">
+                            {Math.round(lineTotal * exchangeRate).toLocaleString()} ៛
+                          </p>
+                        </div>
                       </div>
                     );
-                  }
-                  return null;
-                })()}
+                  })}
+                </div>
+
+                <div className="px-3.5 py-2 bg-slate-100/70 border-t border-slate-200 flex items-center justify-between text-[11px] font-black text-slate-700">
+                  <span>ចំនួនសរុប (Total Qty):</span>
+                  <span>{posCart.reduce((sum, i) => sum + (parseInt(i.qty, 10) || 1), 0)} ឯកតា ({posCart.length} មុខ)</span>
+                </div>
               </div>
 
               {/* Payment Methods */}
@@ -35525,69 +35202,6 @@ export default function UnifiedAdminDashboard() {
                   <p className="text-xs text-red-700 leading-relaxed font-medium">
                     ប្រព័ន្ធនឹងបង្កើត Dynamic KHQR Code ស្វ័យប្រវត្តិតាមតម្លៃសរុប <strong className="text-red-900 font-mono">${posTotal.toFixed(2)}</strong>។ សូមចុច <strong>«បញ្ជាក់ការលក់»</strong> ខាងក្រោម ដើម្បីបើកផ្ទាំង QR Code ស្កេនទូទាត់។
                   </p>
-                </div>
-              )}
-
-              {/* Payment Method Details */}
-              {paymentMethod === 'Cash' && (
-                <div className="space-y-3.5">
-                  {/* Quick Tender Buttons */}
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="text-xs font-bold text-gray-500 uppercase">ទឹកប្រាក់រហ័ស (Quick Cash)</label>
-                      <span className="text-[11px] text-gray-400 font-medium">ចុចជ្រើសរើស</span>
-                    </div>
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                      {[posTotal, 5, 10, 20, 50, 100].map((val, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => setAmountTendered(val.toString())}
-                          className={`py-2 px-1 rounded-xl text-xs font-black transition cursor-pointer border active:scale-95 text-center ${
-                            amountTendered === val.toString()
-                              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                              : 'bg-gray-100 hover:bg-gray-200 border-gray-200 text-gray-800'
-                          }`}
-                        >
-                          {idx === 0 ? `Exact ($${val.toFixed(2)})` : `$${val}`}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1.5">ទឹកប្រាក់ទទួលបាន ($)</label>
-                    <div className="relative">
-                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 font-black text-lg font-mono">$</span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={amountTendered}
-                        onChange={(e) => setAmountTendered(e.target.value)}
-                        className="w-full text-2xl font-black pl-8 pr-12 py-3 rounded-xl border-2 border-gray-300 focus:border-blue-500 outline-none font-mono"
-                        placeholder="0.00"
-                      />
-                      {amountTendered && (
-                        <button
-                          type="button"
-                          onClick={() => setAmountTendered('')}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 font-bold text-sm w-7 h-7 rounded-full bg-gray-100 flex items-center justify-center cursor-pointer"
-                        >
-                          ✕
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {amountTendered && (
-                    <div className={`flex justify-between items-center p-3.5 rounded-xl border ${changeAmount >= 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800'}`}>
-                      <div>
-                        <span className="font-bold text-xs uppercase block">ប្រាក់អាប់ (Change):</span>
-                        <span className="text-xs font-bold opacity-75">≈ {Math.round(Math.max(0, changeAmount) * exchangeRate).toLocaleString()} ៛</span>
-                      </div>
-                      <span className="text-xl sm:text-2xl font-black font-mono">${changeAmount > 0 ? changeAmount.toFixed(2) : '0.00'}</span>
-                    </div>
-                  )}
                 </div>
               )}
 
