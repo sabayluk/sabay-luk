@@ -34017,14 +34017,6 @@ export default function UnifiedAdminDashboard() {
                 >
                   <span>🪪</span> កាត VIP
                 </button>
-                <button
-                  type="button"
-                  onClick={openCreateCustomerModal}
-                  className="text-[10px] font-bold bg-blue-600 hover:bg-blue-500 text-white px-2 py-0.5 rounded-lg transition flex items-center gap-1 shadow-xs cursor-pointer"
-                  title="បង្កើតអតិថិជនថ្មី"
-                >
-                  <span>+</span> អតិថិជន
-                </button>
               </div>
             </div>
 
@@ -34093,13 +34085,26 @@ export default function UnifiedAdminDashboard() {
                       <div className="p-2.5 bg-slate-900 border-b border-slate-800 space-y-2">
                         <div className="flex items-center justify-between text-[11px] font-black">
                           <span>👥 អតិថិជនទាំងអស់ ({customers.length})</span>
-                          <button
-                            type="button"
-                            onClick={() => selectCustomerForSale(null)}
-                            className="bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black px-2 py-0.5 rounded-lg cursor-pointer"
-                          >
-                            ⚡ រើសទូទៅ
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => selectCustomerForSale(null)}
+                              className="bg-slate-700 hover:bg-slate-600 text-blue-300 hover:text-white text-[10px] font-black px-2 py-0.5 rounded-lg border border-slate-600 cursor-pointer transition"
+                            >
+                              ⚡ រើសទូទៅ
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPosCustomerDropdownOpen(false);
+                                openCreateCustomerModal();
+                              }}
+                              className="bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black px-2 py-0.5 rounded-lg flex items-center gap-1 shadow-xs cursor-pointer transition"
+                              title="បង្កើតអតិថិជនថ្មី"
+                            >
+                              <span>+</span> អតិថិជន
+                            </button>
+                          </div>
                         </div>
                         <input
                           type="text"
