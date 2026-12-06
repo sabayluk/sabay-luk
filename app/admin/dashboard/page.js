@@ -10311,8 +10311,12 @@ export default function UnifiedAdminDashboard() {
                     </div>
                     <div className="relative">
                       <select 
-                        value={category} 
-                        onChange={(e) => setCategory(e.target.value)} 
+                        value={category ? category.split(',')[0].trim() : ''} 
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const rest = (category || '').split(',').map(c => c.trim()).filter(c => c && c.toLowerCase() !== val.toLowerCase());
+                          setCategory(val ? [val, ...rest].join(', ') : '');
+                        }} 
                         disabled={currentStoreCategories.length === 0}
                         className={`w-full border-2 p-3.5 rounded-2xl text-sm font-bold outline-none transition appearance-none pr-10 ${
                           currentStoreCategories.length === 0 
@@ -10387,26 +10391,46 @@ export default function UnifiedAdminDashboard() {
                   </div>
                 </div>
 
-                {/* Quick Category Chips (Only show categories of THIS store) */}
-                {currentStoreCategories.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="text-[11px] font-bold text-slate-400 mr-1">រើសប្រភេទរហ័ស:</span>
-                    {currentStoreCategories.map(cat => (
-                      <button
-                        key={cat.id || cat.name}
-                        type="button"
-                        onClick={() => setCategory(cat.name)}
-                        className={`px-2.5 py-1 rounded-xl text-xs font-bold transition cursor-pointer ${
-                          category === cat.name 
-                            ? 'bg-slate-900 text-white shadow-2xs' 
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                        }`}
-                      >
-                        {cat.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                {/* Quick Category Chips (Multi-Select: ទំនិញ ១ អាចរើសបានច្រើនប្រភេទ) */}
+                {currentStoreCategories.length > 0 && (() => {
+                  const selectedCatList = (category || '').split(',').map(c => c.trim()).filter(Boolean);
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <span className="text-[11px] font-bold text-slate-500 mr-1">
+                        រើសប្រភេទ (ចុចរើសបានច្រើន):
+                      </span>
+                      {currentStoreCategories.map(cat => {
+                        const isCatSelected = selectedCatList.some(c => c.toLowerCase() === (cat.name || '').trim().toLowerCase());
+                        return (
+                          <button
+                            key={cat.id || cat.name}
+                            type="button"
+                            onClick={() => {
+                              const catClean = (cat.name || '').trim();
+                              if (!catClean) return;
+                              const exists = selectedCatList.some(c => c.toLowerCase() === catClean.toLowerCase());
+                              let nextList;
+                              if (exists) {
+                                nextList = selectedCatList.filter(c => c.toLowerCase() !== catClean.toLowerCase());
+                              } else {
+                                nextList = [...selectedCatList, catClean];
+                              }
+                              setCategory(nextList.join(', '));
+                            }}
+                            className={`px-2.5 py-1 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1 ${
+                              isCatSelected
+                                ? 'bg-slate-900 text-white shadow-2xs ring-2 ring-slate-900/20'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                            }`}
+                          >
+                            {isCatSelected && <span className="text-emerald-400 font-black">✓</span>}
+                            <span>{cat.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
@@ -33402,16 +33426,16 @@ export default function UnifiedAdminDashboard() {
     // ស្វែងរកប្រភេទ Category បន្ថែមដែលមានស្រាប់ក្នុង products ប៉ុន្តែមិនទាន់មានក្នុង categories list
     const extraCategoryNames = Array.from(new Set(
       currentStoreProducts
-        .map(p => (p.category || '').trim())
+        .flatMap(p => (p.category || '').split(',').map(c => c.trim()))
         .filter(c => c && !currentStoreCategories.some(cat => (cat.name || '').trim().toLowerCase() === c.toLowerCase()))
     ));
 
     const { frozenProductIds: posFrozenIds } = getFrozenResourceIds(activeStore, currentStoreProducts, staffList);
     const filteredProducts = currentStoreProducts.filter(p => {
       if (posFrozenIds.has(p.id)) return false;
-      const matchCat = posCategory === 'all' || 
-        p.category === posCategory || 
-        ((p.category || '').trim().toLowerCase() === (posCategory || '').trim().toLowerCase());
+      const pCats = (p.category || '').split(',').map(c => c.trim().toLowerCase()).filter(Boolean);
+      const posCatLower = (posCategory || '').trim().toLowerCase();
+      const matchCat = posCategory === 'all' || pCats.includes(posCatLower);
       const query = (posSearch || '').toLowerCase();
       const matchSearch = (p.name || '').toLowerCase().includes(query) || 
         (p.sku && p.sku.toLowerCase().includes(query));
@@ -33759,7 +33783,7 @@ export default function UnifiedAdminDashboard() {
             {currentStoreCategories.map(cat => {
               const catName = cat.name || '';
               const count = currentStoreProducts.filter(
-                p => (p.category || '').trim().toLowerCase() === catName.trim().toLowerCase()
+                p => (p.category || '').split(',').map(c => c.trim().toLowerCase()).includes(catName.trim().toLowerCase())
               ).length;
               const isSelected = posCategory === catName || (posCategory || '').trim().toLowerCase() === catName.trim().toLowerCase();
 
@@ -33791,7 +33815,7 @@ export default function UnifiedAdminDashboard() {
             {/* ប្រភេទផ្សេងៗប្រសិនបើមានក្នុងផលិតផល ប៉ុន្តែមិនទាន់មានក្នុងតារាង Categories */}
             {extraCategoryNames.map(extraCat => {
               const count = currentStoreProducts.filter(
-                p => (p.category || '').trim().toLowerCase() === extraCat.trim().toLowerCase()
+                p => (p.category || '').split(',').map(c => c.trim().toLowerCase()).includes(extraCat.trim().toLowerCase())
               ).length;
               const isSelected = posCategory === extraCat || (posCategory || '').trim().toLowerCase() === extraCat.trim().toLowerCase();
 
