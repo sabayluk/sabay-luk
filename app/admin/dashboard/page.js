@@ -12620,8 +12620,20 @@ export default function UnifiedAdminDashboard() {
     const totalCatCount = currentStoreCategories.length;
     const visibleCatCount = currentStoreCategories.filter(c => !hiddenSet.has(String(c.id)) && !hiddenSet.has(String(c.name))).length;
     const hiddenCatCount = totalCatCount - visibleCatCount;
+    const isDiscountCat = (c) => {
+      const n = (c?.name || '').trim().toLowerCase();
+      return c?.icon === 'tag' || n.includes('បញ្ចុះតម្លៃ') || n.includes('discount') || n.includes('sale');
+    };
+    const prodMatchesCat = (p, c) => {
+      const catLower = (c?.name || '').trim().toLowerCase();
+      const pCats = (p.category || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+      if (pCats.includes(catLower)) return true;
+      if (isDiscountCat(c) && parseFloat(p.retail_discount || 0) > 0) return true;
+      return false;
+    };
+
     const emptyCatCount = currentStoreCategories.filter(
-      c => !currentStoreProducts.some(p => (p.category || '').trim().toLowerCase() === (c.name || '').trim().toLowerCase())
+      c => !currentStoreProducts.some(p => prodMatchesCat(p, c))
     ).length;
 
     // ពិនិត្យមើលថាតើហាងថ្មី (ឧ. ហាងលក់ PC/Phone/Coffee) កំពុងជាប់ប្រភេទស្បែកជើងចាស់ឬអត់
@@ -12633,7 +12645,7 @@ export default function UnifiedAdminDashboard() {
     // Filter តារាងប្រភេទផលិតផល
     const filteredCategories = currentStoreCategories.filter(cat => {
       const pCount = currentStoreProducts.filter(
-        p => (p.category || '').trim().toLowerCase() === (cat.name || '').trim().toLowerCase()
+        p => prodMatchesCat(p, cat)
       ).length;
       const isHidden = hiddenSet.has(String(cat.id)) || hiddenSet.has(String(cat.name));
       const q = catTableSearch.trim().toLowerCase();
@@ -13233,7 +13245,7 @@ export default function UnifiedAdminDashboard() {
                     const activeIconId = isEditing ? editingCatIcon : (cat.icon || 'box');
                     const displayIcon = renderCategorySvg(activeIconId, 'w-5 h-5 text-blue-600');
                     const matchedProducts = currentStoreProducts.filter(
-                      p => (p.category || '').trim().toLowerCase() === (cat.name || '').trim().toLowerCase()
+                      p => prodMatchesCat(p, cat)
                     );
                     const pCount = matchedProducts.length;
                     const totalUnits = matchedProducts.reduce((sum, p) => sum + (Number(p.stock_qty) || 0), 0);
@@ -33495,11 +33507,19 @@ export default function UnifiedAdminDashboard() {
     ));
 
     const { frozenProductIds: posFrozenIds } = getFrozenResourceIds(activeStore, currentStoreProducts, staffList);
+    const isPosDiscountCat = (catName) => {
+      const n = (catName || '').trim().toLowerCase();
+      const matchedCatObj = currentStoreCategories.find(c => (c.name || '').trim().toLowerCase() === n);
+      return matchedCatObj?.icon === 'tag' || n.includes('បញ្ចុះតម្លៃ') || n.includes('discount') || n.includes('sale');
+    };
     const filteredProducts = currentStoreProducts.filter(p => {
       if (posFrozenIds.has(p.id)) return false;
       const pCats = (p.category || '').split(',').map(c => c.trim().toLowerCase()).filter(Boolean);
       const posCatLower = (posCategory || '').trim().toLowerCase();
-      const matchCat = posCategory === 'all' || pCats.includes(posCatLower);
+      const matchCat =
+        posCategory === 'all' ||
+        pCats.includes(posCatLower) ||
+        (isPosDiscountCat(posCategory) && parseFloat(p.retail_discount || 0) > 0);
       const query = (posSearch || '').toLowerCase();
       const matchSearch = (p.name || '').toLowerCase().includes(query) || 
         (p.sku && p.sku.toLowerCase().includes(query));
@@ -33823,8 +33843,10 @@ export default function UnifiedAdminDashboard() {
             {/* ប៊ូតុង ប្រភេទផលិតផលនីមួយៗ (បង្ហាញចំនួនច្បាស់ៗ ឧ. (5)) */}
             {currentStoreCategories.map(cat => {
               const catName = cat.name || '';
+              const catLower = catName.trim().toLowerCase();
+              const isDisc = cat.icon === 'tag' || catLower.includes('បញ្ចុះតម្លៃ') || catLower.includes('discount') || catLower.includes('sale');
               const count = currentStoreProducts.filter(
-                p => (p.category || '').split(',').map(c => c.trim().toLowerCase()).includes(catName.trim().toLowerCase())
+                p => (p.category || '').split(',').map(c => c.trim().toLowerCase()).includes(catLower) || (isDisc && parseFloat(p.retail_discount || 0) > 0)
               ).length;
               const isSelected = posCategory === catName || (posCategory || '').trim().toLowerCase() === catName.trim().toLowerCase();
 

@@ -2475,9 +2475,12 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
 
     const itemCats = (item.category || '').split(',').map(c => c.trim().toLowerCase()).filter(Boolean);
     const selectedCat = selectedCategory.trim().toLowerCase();
+    const selectedCatObj = categories.find(c => (c.name || '').trim().toLowerCase() === selectedCat);
+    const isDiscountCategory = selectedCatObj?.icon === 'tag' || selectedCat.includes('បញ្ចុះតម្លៃ') || selectedCat.includes('discount') || selectedCat.includes('sale');
     const matchesCategory =
       selectedCategory === 'all' ||
-      itemCats.some(c => c === selectedCat || c.includes(selectedCat) || selectedCat.includes(c));
+      itemCats.some(c => c === selectedCat || c.includes(selectedCat) || selectedCat.includes(c)) ||
+      (isDiscountCategory && parseFloat(item.retail_discount || 0) > 0);
     
     const stockQty = parseInt(item.stock_qty, 10) || 0;
     const matchesStock = !inStockOnly || stockQty > 0;
@@ -3366,9 +3369,10 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
 
                 {categories.map((cat) => {
                   const catName = (cat.name || '').trim().toLowerCase();
+                  const isDisc = cat.icon === 'tag' || catName.includes('បញ្ចុះតម្លៃ') || catName.includes('discount') || catName.includes('sale');
                   const count = products.filter(p => {
                     const pCats = (p.category || '').split(',').map(c => c.trim().toLowerCase()).filter(Boolean);
-                    return pCats.some(c => c === catName || c.includes(catName) || catName.includes(c));
+                    return pCats.some(c => c === catName || c.includes(catName) || catName.includes(c)) || (isDisc && parseFloat(p.retail_discount || 0) > 0);
                   }).length;
 
                   const isSelected = selectedCategory === cat.name;
@@ -3782,9 +3786,10 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
             {/* Category Channels */}
             {categories.map((cat, idx) => {
               const catName = (cat.name || '').trim().toLowerCase();
+              const isDisc = cat.icon === 'tag' || catName.includes('បញ្ចុះតម្លៃ') || catName.includes('discount') || catName.includes('sale');
               const count = products.filter(p => {
                 const pCats = (p.category || '').split(',').map(c => c.trim().toLowerCase()).filter(Boolean);
-                return pCats.some(c => c === catName || c.includes(catName) || catName.includes(c));
+                return pCats.some(c => c === catName || c.includes(catName) || catName.includes(c)) || (isDisc && parseFloat(p.retail_discount || 0) > 0);
               }).length;
               const isSelected = selectedCategory === cat.name;
               const catTheme = getCategoryTheme(cat, idx);
