@@ -1092,6 +1092,7 @@ export default function UnifiedAdminDashboard() {
 
   const [editingProductId, setEditingProductId] = useState(null); // 👈 ស្គាល់ថាជា ID ពេលកំពុង Edit
   const editingProductIdRef = useRef(null);
+  const [uploadCategoryDropdownOpen, setUploadCategoryDropdownOpen] = useState(false);
   useEffect(() => {
     editingProductIdRef.current = editingProductId;
   }, [editingProductId]);
@@ -10310,29 +10311,92 @@ export default function UnifiedAdminDashboard() {
                       )}
                     </div>
                     <div className="relative">
-                      <select 
-                        value={category ? category.split(',')[0].trim() : ''} 
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          const rest = (category || '').split(',').map(c => c.trim()).filter(c => c && c.toLowerCase() !== val.toLowerCase());
-                          setCategory(val ? [val, ...rest].join(', ') : '');
-                        }} 
-                        disabled={currentStoreCategories.length === 0}
-                        className={`w-full border-2 p-3.5 rounded-2xl text-sm font-bold outline-none transition appearance-none pr-10 ${
-                          currentStoreCategories.length === 0 
-                            ? 'border-amber-300 bg-amber-50/60 text-amber-900' 
-                            : 'border-slate-200 focus:border-[#ff6a00] bg-slate-50/50 focus:bg-white text-slate-800'
-                        }`}
-                      >
-                        {currentStoreCategories.length === 0 ? (
-                          <option value="">-- មិនទាន់មានប្រភេទផលិតផលនៅឡើយទេ --</option>
-                        ) : (
-                          currentStoreCategories.map(c => <option key={c.id || c.name} value={c.name}>{c.name}</option>)
-                        )}
-                      </select>
-                      <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-slate-400 font-black">
-                        ▼
-                      </div>
+                      {(() => {
+                        const selectedCatList = (category || '').split(',').map(c => c.trim()).filter(Boolean);
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              disabled={currentStoreCategories.length === 0}
+                              onClick={() => setUploadCategoryDropdownOpen(prev => !prev)}
+                              className={`w-full border-2 p-3.5 rounded-2xl text-sm font-bold outline-none transition flex items-center justify-between gap-2 text-left cursor-pointer ${
+                                currentStoreCategories.length === 0
+                                  ? 'border-amber-300 bg-amber-50/60 text-amber-900 cursor-not-allowed'
+                                  : uploadCategoryDropdownOpen
+                                    ? 'border-[#ff6a00] bg-white text-slate-800 ring-2 ring-[#ff6a00]/15'
+                                    : 'border-slate-200 hover:border-slate-300 bg-slate-50/50 text-slate-800'
+                              }`}
+                            >
+                              <span className="truncate">
+                                {currentStoreCategories.length === 0
+                                  ? '-- មិនទាន់មានប្រភេទផលិតផលនៅឡើយទេ --'
+                                  : selectedCatList.length > 0
+                                    ? selectedCatList.join(', ')
+                                    : '-- ចុចដើម្បីគ្រីសរើសប្រភេទ (បានច្រើន) --'}
+                              </span>
+                              <span className="flex items-center gap-1.5 shrink-0">
+                                {selectedCatList.length > 1 && (
+                                  <span className="text-[11px] font-black bg-slate-900 text-white px-2 py-0.5 rounded-full">
+                                    {selectedCatList.length}
+                                  </span>
+                                )}
+                                <span className="text-slate-400 font-black text-xs">
+                                  {uploadCategoryDropdownOpen ? '▲' : '▼'}
+                                </span>
+                              </span>
+                            </button>
+
+                            {uploadCategoryDropdownOpen && currentStoreCategories.length > 0 && (
+                              <>
+                                <div
+                                  className="fixed inset-0 z-30"
+                                  onClick={() => setUploadCategoryDropdownOpen(false)}
+                                />
+                                <div className="absolute left-0 right-0 top-full mt-1.5 z-40 bg-white border-2 border-slate-200 rounded-2xl shadow-xl p-2 max-h-64 overflow-y-auto space-y-1">
+                                  <div className="px-2.5 py-1 text-[11px] font-black text-slate-400 flex items-center justify-between border-b border-slate-100 pb-1.5 mb-1">
+                                    <span>☑️ គ្រីសរើសប្រភេទ (អាចគ្រីសបានច្រើន)</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setUploadCategoryDropdownOpen(false)}
+                                      className="text-blue-600 hover:underline cursor-pointer"
+                                    >
+                                      រួចរាល់
+                                    </button>
+                                  </div>
+                                  {currentStoreCategories.map(c => {
+                                    const catClean = (c.name || '').trim();
+                                    const isChecked = selectedCatList.some(sc => sc.toLowerCase() === catClean.toLowerCase());
+                                    return (
+                                      <label
+                                        key={c.id || catClean}
+                                        className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-bold cursor-pointer transition select-none ${
+                                          isChecked
+                                            ? 'bg-slate-900 text-white'
+                                            : 'text-slate-700 hover:bg-slate-100'
+                                        }`}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={isChecked}
+                                          onChange={() => {
+                                            const nextList = isChecked
+                                              ? selectedCatList.filter(sc => sc.toLowerCase() !== catClean.toLowerCase())
+                                              : [...selectedCatList, catClean];
+                                            setCategory(nextList.join(', '));
+                                          }}
+                                          className="w-4 h-4 rounded accent-[#ff6a00] cursor-pointer"
+                                        />
+                                        <span className="flex-1 truncate">{c.name}</span>
+                                        {isChecked && <span className="text-xs text-emerald-400 font-black">✓</span>}
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              </>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
 
                     {/* ⭐️ Warning Banner ពេលហាងមិនទាន់មាន Category (សូមបញ្ជាក់អោយ ទៅបង្កើត Category សិន) ⭐️ */}
