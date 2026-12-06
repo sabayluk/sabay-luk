@@ -1091,6 +1091,10 @@ export default function UnifiedAdminDashboard() {
   };
 
   const [editingProductId, setEditingProductId] = useState(null); // 👈 ស្គាល់ថាជា ID ពេលកំពុង Edit
+  const editingProductIdRef = useRef(null);
+  useEffect(() => {
+    editingProductIdRef.current = editingProductId;
+  }, [editingProductId]);
 
   // ⭐️ 1. ប្រកាស State ນີ້នៅផ្នែកខាងលើជាមួយ State ដទៃទៀត (កុំដាក់ក្នុង InventoryView) ⭐️
   const [filterStatus, setFilterStatus] = useState('all');
@@ -4001,7 +4005,7 @@ export default function UnifiedAdminDashboard() {
       // រក្សាទុក Cache ទំនិញក្នុង LocalStorage ដើម្បីលក់បានពេលគ្មាន Internet (Offline Mode)
       cacheProductsOffline(activeStore?.id, mapped);
       // កំណត់ SKU ជាប់លេខចុងក្រោយបង្អស់ដោយស្វ័យប្រវត្តិតាមហាងនីមួយៗ
-      if (!editingProductId) {
+      if (!editingProductId && !editingProductIdRef.current) {
         const sid = activeStore?.id || 'store_default_sabayluk';
         const storePrefix = getStoreSkuPrefix(activeStore);
         const currentSavedSku = typeof window !== 'undefined' ? (localStorage.getItem(`sabay_current_sku_${sid}`) || localStorage.getItem(`sabay_last_saved_sku_${sid}`)) : null;
@@ -9782,17 +9786,20 @@ export default function UnifiedAdminDashboard() {
     if (!product) return;
 
     // ១. ប្តូរទៅ Tab 'upload' និងកំណត់ ID ទំនិញដែលត្រូវកែប្រែ
+    editingProductIdRef.current = product.id;
     setActiveTab('upload');
     setEditingProductId(product.id);
 
     // ២. សម្អាត Draft ចាស់ចោលដើម្បីកុំឱ្យជាន់គ្នា
     if (typeof window !== 'undefined') {
+      const sid = activeStore?.id || 'store_default_sabayluk';
       localStorage.removeItem('sabay_product_draft');
+      localStorage.removeItem(`sabay_product_draft_${sid}`);
     }
 
     // ៣. បំពេញព័ត៌មានទូទៅ (General Information)
     setName(product.name || '');
-    setSku(product.sku || '');
+    setSku(product.sku || product.barcode || '');
     setCategory(product.category || (categories[0] ? categories[0].name : ''));
     if (typeof setBarcode === 'function') setBarcode(product.barcode || product.sku || '');
     let prodDesc = product.description || '';
@@ -32413,10 +32420,11 @@ export default function UnifiedAdminDashboard() {
                     onClick={() => {
                       const p = quickEditProduct;
                       setQuickEditProduct(null);
+                      editingProductIdRef.current = p.id;
                       setActiveTab('upload');
                       setEditingProductId(p.id);
                       setName(p.name || '');
-                      setSku(p.sku || '');
+                      setSku(p.sku || p.barcode || '');
                       setCategory(p.category || (categories[0] ? categories[0].name : ''));
                       setSellingPrice(p.price ? p.price.toString() : '');
                       setCostPrice(p.cost_price ? p.cost_price.toString() : '');
