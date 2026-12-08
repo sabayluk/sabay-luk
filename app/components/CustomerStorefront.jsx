@@ -3954,16 +3954,11 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                       </span>
                     </div>
 
-                    {/* Top Badges & 1-Click Share */}
+                    {/* Top Badges */}
                     <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between pointer-events-none">
                       <span className={`${badgeBg} text-white text-[9px] font-black px-2 py-0.5 rounded-lg shadow-sm uppercase tracking-wider`}>
                         {badgeText}
                       </span>
-                      {Array.isArray(product.images) && product.images.length > 1 && (
-                        <span className="bg-black/60 backdrop-blur-xs text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md flex items-center gap-1 shadow-sm pointer-events-auto">
-                          <span>📸</span> {product.images.length}
-                        </span>
-                      )}
                     </div>
 
                     {/* Stock Tag Bottom */}

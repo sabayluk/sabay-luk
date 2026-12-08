@@ -32,7 +32,7 @@ import BarcodeScannerSettingsModal from '../../components/BarcodeScannerSettings
 import AppInstallModal from '../../components/AppInstallModal';
 import PlanTierIcon, { getPlanTierTheme } from '../../components/PlanTierIcon';
 import ApprovalCelebrationModal from '../../components/ApprovalCelebrationModal';
-import { cacheProductsOffline, getCachedProductsOffline, queueOfflineOrder, syncOfflineOrdersToCloud, getOfflineOrdersQueue } from '../../../lib/offlinePos';
+import { cacheProductsOffline, getCachedProductsOffline, cacheOrdersOffline, getCachedOrdersOffline, queueOfflineOrder, syncOfflineOrdersToCloud, getOfflineOrdersQueue } from '../../../lib/offlinePos';
 import { getInvoiceUrl, openInvoiceInBrowser } from '../../../lib/openInvoice';
 import { 
   getPhnomPenhNow, 
@@ -584,6 +584,18 @@ export const getStoreSkuPrefix = (store) => {
   return 'ST-';
 };
 
+// ⭐️ Helper: បង្កើនលេខកូដ SKU ឡើង +1 ដោយរក្សាទម្រង់ Prefix និងចំនួនខ្ទង់លេខ (ឧ. MR-1001 -> MR-1002, G-04 -> G-05)
+const incrementSkuCode = (code) => {
+  const trimmed = String(code || '').trim();
+  if (!trimmed) return '';
+  const match = trimmed.match(/^(.*?)(\d+)$/);
+  if (!match) return '';
+  const prefix = match[1];
+  const digitsLen = match[2].length;
+  const nextVal = parseInt(match[2], 10) + 1;
+  return `${prefix}${nextVal.toString().padStart(digitsLen, '0')}`;
+};
+
 // ⭐️ Helper: ស្វែងរកលេខកូដ SKU ចុងក្រោយបង្អស់ និងបង្កើត SKU បន្ទាប់ដោយស្វ័យប្រវត្តិ (+1) បែងចែកតាមហាង
 const computeNextSku = (productList, store) => {
   const storeId = store?.id || 'store_default_sabayluk';
@@ -592,7 +604,7 @@ const computeNextSku = (productList, store) => {
 
   if (typeof window !== 'undefined') {
     const saved = localStorage.getItem(`sabay_last_saved_sku_${storeId}`) || localStorage.getItem(`sabay_current_sku_${storeId}`);
-    if (saved && saved.trim() && saved.startsWith(defaultPrefix)) {
+    if (saved && saved.trim()) {
       return saved.trim();
     }
   }
@@ -4008,10 +4020,9 @@ export default function UnifiedAdminDashboard() {
       // កំណត់ SKU ជាប់លេខចុងក្រោយបង្អស់ដោយស្វ័យប្រវត្តិតាមហាងនីមួយៗ
       if (!editingProductId && !editingProductIdRef.current) {
         const sid = activeStore?.id || 'store_default_sabayluk';
-        const storePrefix = getStoreSkuPrefix(activeStore);
         const currentSavedSku = typeof window !== 'undefined' ? (localStorage.getItem(`sabay_current_sku_${sid}`) || localStorage.getItem(`sabay_last_saved_sku_${sid}`)) : null;
-        if (currentSavedSku && currentSavedSku.startsWith(storePrefix)) {
-          setSku(currentSavedSku);
+        if (currentSavedSku && currentSavedSku.trim()) {
+          setSku(currentSavedSku.trim());
         } else {
           const nextSku = computeNextSku(mapped, activeStore);
           setSku(nextSku);
@@ -4113,17 +4124,49 @@ export default function UnifiedAdminDashboard() {
   const [barcodeSelectedSize, setBarcodeSelectedSize] = useState('');
   const [barcodeProductSearch, setBarcodeProductSearch] = useState('');
 
-  // Function ទាញយកទិន្នន័យ Orders ពិតពី Supabase (Scoped Per Store)
+  // Function ទាញយកទិន្នន័យ Orders ពិតពី Supabase (Scoped Per Store + Offline Fallback)
   const fetchRealOrders = async (targetStoreId) => {
     setLoadingOrders(true);
     const storeId = targetStoreId || activeStore?.id || 'store_default_sabayluk';
-    let query = supabase.from('orders').select('*');
-    if (storeId === 'store_default_sabayluk') {
-      query = query.or(`store_id.eq.${storeId},store_id.is.null`);
-    } else {
-      query = query.eq('store_id', storeId);
+    let data = null;
+    let error = null;
+    try {
+      let query = supabase.from('orders').select('*');
+      if (storeId === 'store_default_sabayluk') {
+        query = query.or(`store_id.eq.${storeId},store_id.is.null`);
+      } else {
+        query = query.eq('store_id', storeId);
+      }
+      const res = await query.order('created_at', { ascending: false });
+      data = res.data;
+      error = res.error;
+    } catch (err) {
+      error = err;
     }
-    const { data, error } = await query.order('created_at', { ascending: false });
+
+    if (error || !data) {
+      const cachedOrders = getCachedOrdersOffline(storeId);
+      const offlineQueue = getOfflineOrdersQueue();
+      const pendingForStore = offlineQueue
+        .filter(q => (q.orderPayload?.store_id || 'store_default_sabayluk') === storeId)
+        .map(q => ({
+          ...q.orderPayload,
+          id: q.id || `offline_${q.orderPayload?.order_id}`,
+          customer: q.orderPayload?.customer_name || 'អតិថិជនទូទៅ',
+          total: q.orderPayload?.total_amount != null ? q.orderPayload.total_amount : (q.orderPayload?.total || 0),
+          payment: q.orderPayload?.payment_method || 'Cash',
+          phone: q.orderPayload?.phone_number || q.orderPayload?.phone || '',
+          address: q.orderPayload?.delivery_address || q.orderPayload?.address || 'POS មុខហាង',
+          created_at: q.orderPayload?.created_at || q.queued_at || new Date().toISOString(),
+          is_offline_pending: true
+        }));
+      const mergedOffline = [...pendingForStore, ...cachedOrders];
+      if (mergedOffline.length > 0) {
+        setRealOrders(mergedOffline);
+      }
+      setLoadingOrders(false);
+      return;
+    }
 
     if (!error && data) {
       let localRefunds = [];
@@ -4207,6 +4250,7 @@ export default function UnifiedAdminDashboard() {
       });
 
       setRealOrders(uniqueOrders);
+      cacheOrdersOffline(storeId, uniqueOrders);
     }
     setLoadingOrders(false);
   };
@@ -8324,24 +8368,51 @@ export default function UnifiedAdminDashboard() {
       const stockAdjustments = [];
       const isCurrentlyOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
 
-      // ១. កាត់ស្តុកចេញពី product_variants និង products
+      // ១. កាត់ស្តុកចេញពី product_variants និង products (គាំទ្រទាំង Online និង Offline)
       for (const item of posCart) {
-        if (item.variantId) {
-          const { data: vData } = await supabase.from('product_variants').select('stock_qty').eq('id', item.variantId).single();
-          const prevVQty = vData ? vData.stock_qty : item.maxStock;
-          const newVQty = Math.max(0, prevVQty - item.qty);
+        const localProd = products.find(p => p.id === item.id);
+        let pData = null;
 
-          await supabase.from('product_variants').update({ stock_qty: newVQty }).eq('id', item.variantId);
+        if (isCurrentlyOnline) {
+          try {
+            if (item.variantId) {
+              const { data: vData } = await supabase.from('product_variants').select('stock_qty').eq('id', item.variantId).single();
+              const prevVQty = vData ? vData.stock_qty : item.maxStock;
+              const newVQty = Math.max(0, prevVQty - item.qty);
+              await supabase.from('product_variants').update({ stock_qty: newVQty }).eq('id', item.variantId);
+            }
+            const res = await supabase.from('products').select('stock_qty, low_stock_alert, name, sku, category, price').eq('id', item.id).single();
+            pData = res.data;
+          } catch (netStockErr) {
+            console.warn('Network error fetching/updating stock in cloud, falling back to local:', netStockErr);
+          }
         }
 
-        const { data: pData } = await supabase.from('products').select('stock_qty, low_stock_alert, name, sku, category, price').eq('id', item.id).single();
-        const prevPQty = pData ? pData.stock_qty : 0;
+        const prevPQty = pData ? (pData.stock_qty ?? 0) : (localProd ? (Number(localProd.stock_qty) || 0) : item.qty);
         const newPQty = Math.max(0, prevPQty - item.qty);
 
-        stockAdjustments.push({ productId: item.id, qty: item.qty });
+        stockAdjustments.push({ productId: item.id, variantId: item.variantId || null, qty: item.qty });
 
-        // Update local products state immediately
-        setProducts(prevProds => prevProds.map(p => p.id === item.id ? { ...p, stock_qty: newPQty, status: newPQty > 0 ? 'In Stock' : 'Out of Stock' } : p));
+        // Update local products state & offline cache immediately
+        setProducts(prevProds => {
+          const updated = prevProds.map(p => {
+            if (p.id !== item.id) return p;
+            const nextVariants = Array.isArray(p.product_variants) && item.variantId
+              ? p.product_variants.map(v => v.id === item.variantId ? { ...v, stock_qty: Math.max(0, (Number(v.stock_qty) || 0) - item.qty) } : v)
+              : p.product_variants;
+            const computedQty = Array.isArray(nextVariants) && nextVariants.length > 0 && item.variantId
+              ? nextVariants.reduce((sum, v) => sum + (Number(v.stock_qty) || 0), 0)
+              : newPQty;
+            return {
+              ...p,
+              stock_qty: computedQty,
+              status: computedQty > 0 ? 'In Stock' : 'Out of Stock',
+              product_variants: nextVariants
+            };
+          });
+          cacheProductsOffline(activeStore?.id, updated);
+          return updated;
+        });
 
         if (isCurrentlyOnline) {
           try {
@@ -8355,7 +8426,7 @@ export default function UnifiedAdminDashboard() {
         }
 
         // ពិនិត្យកម្រិតស្តុកទាប
-        const alertThreshold = pData?.low_stock_alert || storeSettings.lowStockThreshold || 5;
+        const alertThreshold = pData?.low_stock_alert || localProd?.low_stock_alert || storeSettings.lowStockThreshold || 5;
         if (newPQty <= alertThreshold) {
           affectedLowStockItems.push({
             name: item.name,
@@ -8644,9 +8715,11 @@ export default function UnifiedAdminDashboard() {
       setPosUseLoyaltyPoints(false);
       setPosLoyaltyPointsToRedeem(0);
 
-      // ៤. ⭐️ ធ្វើបច្ចុប្បន្នភាពទិន្នន័យស្តុក និងប្រវត្តិ Orders ភ្លាមៗ ⭐️
-      fetchProducts();
-      fetchRealOrders();
+      // ៤. ⭐️ ធ្វើបច្ចុប្បន្នភាពទិន្នន័យស្តុក និងប្រវត្តិ Orders ភ្លាមៗ (ពេល Online) ⭐️
+      if (isCurrentlyOnline) {
+        fetchProducts();
+        fetchRealOrders();
+      }
 
       // 🚨 ៤.១ ស្វ័យប្រវត្តិកម្មផ្ញើវិក្កយបត្រ PDF ចូល Telegram ពេលគិតលុយរួច (POS AUTO PDF INVOICE) ⭐️
       if (posEnableTelegramAlert) {
@@ -8686,8 +8759,8 @@ export default function UnifiedAdminDashboard() {
       const sid = activeStore?.id || 'store_default_sabayluk';
       const storePrefix = getStoreSkuPrefix(activeStore);
       const savedSku = localStorage.getItem(`sabay_current_sku_${sid}`) || localStorage.getItem(`sabay_last_saved_sku_${sid}`);
-      if (savedSku && savedSku.startsWith(storePrefix)) {
-        return savedSku;
+      if (savedSku && savedSku.trim()) {
+        return savedSku.trim();
       }
       return `${storePrefix}1001`;
     }
@@ -9135,19 +9208,27 @@ export default function UnifiedAdminDashboard() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const sid = activeStore?.id || 'store_default_sabayluk';
-    // រក្សាទុក Draft តែពេលដែលទម្រង់មានព័ត៌មាន (ឈ្មោះ ឬតម្លៃ) និងមិនមែនកំពុង Edit ទំនិញចាស់
-    if (!editingProductId && (name.trim() !== '' || sellingPrice.trim() !== '')) {
+    // រក្សាទុក Draft តែពេលដែលទម្រង់មានព័ត៌មាន និងមិនមែនកំពុង Edit ទំនិញចាស់
+    const hasDraftContent =
+      name.trim() !== '' ||
+      sellingPrice.trim() !== '' ||
+      costPrice.trim() !== '' ||
+      wholesalePrice.trim() !== '' ||
+      description.trim() !== '' ||
+      selectedSizes.length > 0 ||
+      selectedColors.length > 0;
+    if (!editingProductId && hasDraftContent) {
       const draft = { name, sku, category, selectedSizes, selectedColors, customTextSize, color, stockQty, costPrice, wholesalePrice, wholesaleDiscount, sellingPrice, retailDiscount, lowStockAlert, description: description || '' };
       try {
         localStorage.setItem(`sabay_product_draft_${sid}`, JSON.stringify(draft));
       } catch (_) {}
-    } else if (!editingProductId && name.trim() === '' && sellingPrice.trim() === '') {
+    } else if (!editingProductId && !hasDraftContent) {
       try {
         localStorage.removeItem(`sabay_product_draft_${sid}`);
         localStorage.removeItem('sabay_product_draft');
       } catch (_) {}
     }
-  }, [name, sku, category, selectedSizes, selectedColors, customTextSize, color, stockQty, costPrice, sellingPrice, lowStockAlert, description, editingProductId, activeStore?.id]);
+  }, [name, sku, category, selectedSizes, selectedColors, customTextSize, color, stockQty, costPrice, wholesalePrice, wholesaleDiscount, sellingPrice, retailDiscount, lowStockAlert, description, editingProductId, activeStore?.id]);
 
   // States សម្រាប់ Array ប៊ូតុង Size & Color (ផ្ទុកដាច់ដោយឡែកតាម Store ID)
   const [availableSizes, setAvailableSizes] = useState(() => getInitialStoreSizes(activeStore?.id));
@@ -9638,18 +9719,21 @@ export default function UnifiedAdminDashboard() {
           }]);
         }
 
-        // ⭐️ ២. គណនា SKU បន្ទាប់ដោយកើនឡើង ១ លេខ (ឧ. G-01 -> G-02 ឬ MR-1001 -> MR-1002) ⭐️
+        // ⭐️ ២. គណនា SKU បន្ទាប់ដោយកើនឡើង ១ លេខពីលេខកូដដែលកំពុងប្រើ (ឧ. G-01 -> G-02 ឬ MR-1001 -> MR-1002) ⭐️
         const sid = activeStore?.id || 'store_default_sabayluk';
-        const currentSkuToIncrement = sku || insertPayload.sku || '';
-        let nextSkuVal = `${getStoreSkuPrefix(activeStore)}1001`;
-        const match = currentSkuToIncrement.match(/^([A-Za-z0-9]+-?)(\d+)$/);
-        if (match) {
-          const prefix = match[1];
-          const digitsLen = match[2].length;
-          const nextVal = parseInt(match[2], 10) + 1;
-          nextSkuVal = `${prefix}${nextVal.toString().padStart(digitsLen, '0')}`;
-        } else {
-          nextSkuVal = computeNextSku([...products, newProduct], activeStore);
+        const currentSkuToIncrement = (sku || insertPayload.sku || '').trim();
+        let nextSkuVal = incrementSkuCode(currentSkuToIncrement) || computeNextSku([...products, newProduct], activeStore);
+        const existingSkus = new Set(
+          [...products, newProduct]
+            .filter(p => (p.store_id || 'store_default_sabayluk') === sid)
+            .map(p => String(p.sku || '').trim().toLowerCase())
+        );
+        let guard = 0;
+        while (existingSkus.has(nextSkuVal.toLowerCase()) && guard < 100) {
+          const bumped = incrementSkuCode(nextSkuVal);
+          if (!bumped || bumped === nextSkuVal) break;
+          nextSkuVal = bumped;
+          guard++;
         }
 
         setSku(nextSkuVal);
@@ -10094,9 +10178,9 @@ export default function UnifiedAdminDashboard() {
       }
     };
 
-    // ⚡ មុខងារ Auto-Generate SKU
+    // ⚡ មុខងារ Auto-Generate SKU (កើន +1 ពីលេខកូដបច្ចុប្បន្ន)
     const handleAutoGenerateSku = () => {
-      const nextSku = computeNextSku(products, activeStore);
+      const nextSku = incrementSkuCode(sku) || computeNextSku(products, activeStore);
       setSku(nextSku);
       if (typeof window !== 'undefined') {
         const sid = activeStore?.id || 'store_default_sabayluk';
@@ -11848,11 +11932,6 @@ export default function UnifiedAdminDashboard() {
                     <span className="bg-slate-900 text-white text-[9px] font-black px-2 py-0.5 rounded-lg shadow-sm uppercase tracking-wider">
                       NEW
                     </span>
-                    {productImages.length > 1 && (
-                      <span className="bg-black/60 backdrop-blur-xs text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md flex items-center gap-1 shadow-sm">
-                        <span>📷</span> {productImages.length}
-                      </span>
-                    )}
                   </div>
 
                   {/* Stock Tag Bottom Left */}
@@ -44484,11 +44563,7 @@ export default function UnifiedAdminDashboard() {
                                 }
                                 return;
                               }
-                              if (tab.id === 'upload') {
-                                handleOpenNewProductForm();
-                              } else {
-                                setActiveTab(tab.id);
-                              }
+                              setActiveTab(tab.id);
                               if (typeof window !== 'undefined' && window.innerWidth < 768) {
                                 setIsSidebarOpen(false);
                               }

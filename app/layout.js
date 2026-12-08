@@ -80,10 +80,15 @@ export default function RootLayout({ children }) {
                             for (var i = 0; i < keysToPrune.length; i++) {
                               window.localStorage.removeItem(keysToPrune[i]);
                             }
-                            // Also prune keys with large temporary cache
+                            // Also prune keys with large temporary draft/preview data (preserve offline POS caches)
                             for (var j = window.localStorage.length - 1; j >= 0; j--) {
                               var curKey = window.localStorage.key(j);
-                              if (curKey && (curKey.indexOf('cache') !== -1 || curKey.indexOf('draft') !== -1 || curKey.indexOf('preview') !== -1)) {
+                              if (
+                                curKey &&
+                                curKey.indexOf('sabay_offline_') === -1 &&
+                                curKey.indexOf('sabay_categories_cache_') === -1 &&
+                                (curKey.indexOf('cache') !== -1 || curKey.indexOf('draft') !== -1 || curKey.indexOf('preview') !== -1)
+                              ) {
                                 window.localStorage.removeItem(curKey);
                               }
                             }
@@ -135,10 +140,10 @@ export default function RootLayout({ children }) {
           }}
         />
               {/* Script សម្រាប់ទាញយករូប Icon ស្វ័យប្រវត្តិពី Iconify API */}
-        <script src="https://code.iconify.design/3/3.1.0/iconify.min.js"></script>
+        <script defer src="https://code.iconify.design/3/3.1.0/iconify.min.js"></script>
 
         {/* 🤖 Telegram Mini Apps (TMA) Official WebApp SDK 🤖 */}
-        <script src="https://telegram.org/js/telegram-web-app.js"></script>
+        <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
       </head>
       <body className="font-sans antialiased" suppressHydrationWarning>
         <TelegramWebAppIntegration />

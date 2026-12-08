@@ -28,7 +28,7 @@ export default function PWAInstaller() {
 
     // ⭐️ Register Service Worker for Offline PWA Support ⭐️
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
+      const registerSW = () => {
         navigator.serviceWorker.register('/sw.js')
           .then((registration) => {
             console.log('✅ Sabay Luk ServiceWorker registered:', registration.scope);
@@ -36,7 +36,13 @@ export default function PWAInstaller() {
           .catch((error) => {
             console.warn('⚠️ ServiceWorker registration note:', error);
           });
-      });
+      };
+
+      if (document.readyState === 'complete') {
+        registerSW();
+      } else {
+        window.addEventListener('load', registerSW, { once: true });
+      }
     }
 
     // ⭐️ Capture beforeinstallprompt so any Download/Install button can trigger native install ⭐️

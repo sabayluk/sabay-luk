@@ -1,0 +1,18 @@
+User-agent: *
+Allow: /
+Allow: /plans
+Allow: /shop
+Allow: /faq
+Allow: /privacy
+Allow: /terms
+Allow: /store/
+
+Disallow: /admin/
+Disallow: /api/
+Disallow: /pos-display
+Disallow: /invoice
+Disallow: /login
+Disallow: /register
+Disallow: /track
+
+Sitemap: https://www.sabayluk.com/sitemap.xml
