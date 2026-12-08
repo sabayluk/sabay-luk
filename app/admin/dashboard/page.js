@@ -9353,6 +9353,38 @@ export default function UnifiedAdminDashboard() {
     setSelectedCoverIndex(idx);
   };
 
+  // ⭐️ មុខងារអូសរូបភាពទំនិញប្ដូរទីតាំងទៅមុខ/ទៅក្រោយ (Drag & Drop Reorder) ⭐️
+  const [draggedProductImgIndex, setDraggedProductImgIndex] = useState(null);
+
+  const handleProductImgDragStart = (idx) => {
+    setDraggedProductImgIndex(idx);
+  };
+
+  const handleProductImgDragOver = (e, targetIdx) => {
+    e.preventDefault();
+    if (draggedProductImgIndex === null || draggedProductImgIndex === targetIdx) return;
+
+    setProductImages(prev => {
+      const next = [...prev];
+      const [movedItem] = next.splice(draggedProductImgIndex, 1);
+      next.splice(targetIdx, 0, movedItem);
+      return next;
+    });
+
+    setSelectedCoverIndex(prevCover => {
+      if (prevCover === draggedProductImgIndex) return targetIdx;
+      if (draggedProductImgIndex < prevCover && targetIdx >= prevCover) return prevCover - 1;
+      if (draggedProductImgIndex > prevCover && targetIdx <= prevCover) return prevCover + 1;
+      return prevCover;
+    });
+
+    setDraggedProductImgIndex(targetIdx);
+  };
+
+  const handleProductImgDragEnd = () => {
+    setDraggedProductImgIndex(null);
+  };
+
   // មុខងារជ្រើសរើសរូបភាពពិពណ៌នាលម្អិតច្រើនសន្លឹក (Detail Images Change - Limited to 4 photos to save memory)
   const handleDetailImageChange = async (e) => {
     const selectedFiles = Array.from(e.target.files || []);
@@ -10645,27 +10677,38 @@ export default function UnifiedAdminDashboard() {
               {/* Gallery Grid */}
               {productImages.length > 0 && (
                 <div className="space-y-3 pt-2">
-                  <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-500">
                     <span className="flex items-center gap-1.5">
                       <span>✨</span>
                       <span>ចុច <b className="text-[#ff6a00]">«ដាក់ជារូបចម្បង»</b> ដើម្បីបង្ហាញជារូបគម្របខាងមុខគេលើ Storefront & POS</span>
+                    </span>
+                    <span className="text-[11px] font-bold text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-lg border border-blue-200">
+                      ✋ អាចចាប់អូសរូបភាពប្ដូរកន្លែងមុខ/ក្រោយបាន
                     </span>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
                     {productImages.map((img, idx) => {
                       const isCover = idx === selectedCoverIndex;
+                      const isDragging = draggedProductImgIndex === idx;
                       return (
                         <div 
                           key={img.id || idx}
-                          className={`relative group bg-slate-50 rounded-2xl border-2 overflow-hidden shadow-2xs transition-all ${
-                            isCover 
+                          draggable
+                          onDragStart={() => handleProductImgDragStart(idx)}
+                          onDragOver={(e) => handleProductImgDragOver(e, idx)}
+                          onDragEnd={handleProductImgDragEnd}
+                          className={`relative group bg-slate-50 rounded-2xl border-2 overflow-hidden shadow-2xs transition-all cursor-grab active:cursor-grabbing select-none ${
+                            isDragging
+                              ? 'opacity-60 scale-95 border-blue-500 ring-4 ring-blue-400/30'
+                              : isCover 
                               ? 'border-[#ff6a00] ring-4 ring-orange-400/20 scale-[1.02]' 
                               : 'border-slate-200 hover:border-slate-300'
                           }`}
+                          title="ចាប់អូសដើម្បីប្ដូរលំដាប់រូបភាព"
                         >
                           <div className="aspect-square bg-slate-100 flex items-center justify-center overflow-hidden">
-                            <img src={img.url} alt={`Upload ${idx + 1}`} className="w-full h-full object-cover transition duration-300 group-hover:scale-105" />
+                            <img src={img.url} alt={`Upload ${idx + 1}`} draggable={false} className="w-full h-full object-cover transition duration-300 group-hover:scale-105 pointer-events-none" />
                           </div>
 
                           {/* Top Controls */}
