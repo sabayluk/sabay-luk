@@ -11383,12 +11383,12 @@ export default function UnifiedAdminDashboard() {
                     <div className="text-xs space-y-1 pt-1 border-t border-emerald-100 text-slate-700">
                       <div className="flex justify-between items-center">
                         <span className="text-slate-500">តម្លៃលក់ចេញពិត:</span>
-                        <b className="text-sm font-black text-emerald-700">$${finalRetail.toFixed(2)}</b>
+                        <b className="text-sm font-black text-emerald-700">${finalRetail.toFixed(2)}</b>
                       </div>
                       <div className="flex justify-between items-center">
                         <span className="text-slate-500">ប្រាក់ចំណេញ/១គូ:</span>
                         <b className={`font-black ${unitProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                          {unitProfit >= 0 ? '+' : ''}$${unitProfit.toFixed(2)}
+                          {unitProfit >= 0 ? '+' : ''}${unitProfit.toFixed(2)}
                         </b>
                       </div>
                       <div className="flex justify-between items-center text-[11px]">
