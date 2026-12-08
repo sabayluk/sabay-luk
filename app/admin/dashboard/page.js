@@ -776,6 +776,8 @@ export default function UnifiedAdminDashboard() {
   const [stockInLoading, setStockInLoading] = useState(false);
   const [stockActionType, setStockActionType] = useState('IN'); // 'IN' = នាំចូល, 'OUT' = កាត់ស្តុកចេញ
   const [stockInSuccessMsg, setStockInSuccessMsg] = useState(null);
+  const [stockInNewSizeInput, setStockInNewSizeInput] = useState('');
+  const [addingStockInSize, setAddingStockInSize] = useState(false);
 
   // Filters សម្រាប់ Audit Log ចលនាស្តុក
   const [movementFilterType, setMovementFilterType] = useState('ALL'); // 'ALL' | 'PURCHASE' | 'SALE' | 'ADJUSTMENT'
@@ -831,18 +833,87 @@ export default function UnifiedAdminDashboard() {
     setStockInReason(mode === 'IN' ? 'នាំចូលបន្ថែមពីមេការ' : 'កាត់ស្តុកចេញ / ទំនិញខូចខាត');
     setStockInModalOpen(true);
 
+    const sortVariantsBySize = (list) => [...(list || [])].sort((a, b) => {
+      const na = parseFloat(a.size);
+      const nb = parseFloat(b.size);
+      if (!isNaN(na) && !isNaN(nb)) return na - nb;
+      return String(a.size || '').localeCompare(String(b.size || ''));
+    });
+
     // ទាញយក Variants របស់ទំនិញនេះ
     const { data: variants } = await supabase
       .from('product_variants')
       .select('*')
       .eq('product_id', product.id);
 
-    if (variants && variants.length > 0) {
-      setStockInVariants(variants);
-      setStockInSelectedVariant(variants[0].id.toString());
+    const resolvedVars = (variants && variants.length > 0)
+      ? variants
+      : (Array.isArray(product.product_variants) ? product.product_variants : []);
+
+    if (resolvedVars.length > 0) {
+      const sorted = sortVariantsBySize(resolvedVars);
+      setStockInVariants(sorted);
+      setStockInSelectedVariant(sorted[0].id.toString());
     } else {
       setStockInVariants([]);
       setStockInSelectedVariant('');
+    }
+  };
+
+  // ⭐️ បន្ថែមទំហំ (Size) ដែលមិនទាន់មានក្នុងទំនិញ (ឧ. Size 39) ភ្លាមៗពេលនាំចូលស្តុក ⭐️
+  const handleAddMissingVariantToStockIn = async (rawSize) => {
+    const cleanSize = String(rawSize || '').trim();
+    if (!cleanSize || !stockInProduct || addingStockInSize) return;
+
+    const existing = stockInVariants.find(
+      v => String(v.size || '').trim().toLowerCase() === cleanSize.toLowerCase()
+    );
+    if (existing) {
+      setStockInSelectedVariant(existing.id.toString());
+      setStockInNewSizeInput('');
+      return;
+    }
+
+    setAddingStockInSize(true);
+    try {
+      const defaultColor = stockInVariants[0]?.color || stockInProduct.color || '';
+      const baseSku = stockInProduct.sku || `SKU-${stockInProduct.id}`;
+      const newVarPayload = {
+        product_id: stockInProduct.id,
+        sku: `${baseSku}-${cleanSize}`.replace(/\s+/g, ''),
+        size: cleanSize,
+        color: defaultColor,
+        stock_qty: 0
+      };
+      const { data: createdVar, error } = await supabase
+        .from('product_variants')
+        .insert([newVarPayload])
+        .select()
+        .single();
+
+      if (error) throw error;
+      if (createdVar) {
+        const nextList = [...stockInVariants, createdVar].sort((a, b) => {
+          const na = parseFloat(a.size);
+          const nb = parseFloat(b.size);
+          if (!isNaN(na) && !isNaN(nb)) return na - nb;
+          return String(a.size || '').localeCompare(String(b.size || ''));
+        });
+        setStockInVariants(nextList);
+        setStockInSelectedVariant(createdVar.id.toString());
+        setStockInNewSizeInput('');
+        setProducts(prev => prev.map(p => {
+          if (p.id !== stockInProduct.id) return p;
+          return {
+            ...p,
+            product_variants: [...(p.product_variants || []), createdVar]
+          };
+        }));
+      }
+    } catch (err) {
+      alert('❌ មិនអាចបន្ថែមទំហំនេះបានទេ: ' + err.message);
+    } finally {
+      setAddingStockInSize(false);
     }
   };
 
@@ -915,10 +986,14 @@ export default function UnifiedAdminDashboard() {
       // 1. Optimistic update in products state immediately for zero-lag UI
       setProducts(prev => prev.map(p => {
         if (p.id === stockInProduct.id) {
+          const updatedVars = variantId && Array.isArray(p.product_variants)
+            ? p.product_variants.map(v => v.id.toString() === variantId.toString() ? { ...v, stock_qty: newVariantQty } : v)
+            : p.product_variants;
           return {
             ...p,
             stock_qty: newTotalQty,
-            status: newTotalQty > 0 ? 'In Stock' : 'Out of Stock'
+            status: newTotalQty > 0 ? 'In Stock' : 'Out of Stock',
+            product_variants: updatedVars
           };
         }
         return p;
@@ -32942,6 +33017,64 @@ export default function UnifiedAdminDashboard() {
                           );
                         })}
                       </div>
+
+                      {/* ➕ បន្ថែមទំហំ (Size) ដែលមិនទាន់មានក្នុងបញ្ជី (ឧ. Size 39) */}
+                      {stockActionType === 'IN' && (() => {
+                        const existingSizeSet = new Set(
+                          stockInVariants.map(v => String(v.size || '').trim().toLowerCase())
+                        );
+                        const missingStoreSizes = (availableSizes || []).filter(
+                          sz => !existingSizeSet.has(String(sz || '').trim().toLowerCase())
+                        );
+                        return (
+                          <div className="mt-3 pt-3 border-t border-slate-200/80 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-slate-500">
+                                ➕ បាត់លេខ Size? ចុចបន្ថែមទំហំថ្មីចូលម៉ូតនេះ៖
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  value={stockInNewSizeInput}
+                                  onChange={(e) => setStockInNewSizeInput(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleAddMissingVariantToStockIn(stockInNewSizeInput);
+                                    }
+                                  }}
+                                  placeholder="ឧ. 39 ឬ XL"
+                                  className="w-24 px-2.5 py-1 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 focus:border-emerald-500 outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={addingStockInSize || !stockInNewSizeInput.trim()}
+                                  onClick={() => handleAddMissingVariantToStockIn(stockInNewSizeInput)}
+                                  className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-[11px] font-black transition cursor-pointer"
+                                >
+                                  {addingStockInSize ? '...' : '+ បន្ថែម'}
+                                </button>
+                              </div>
+                            </div>
+                            {missingStoreSizes.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {missingStoreSizes.map(sz => (
+                                  <button
+                                    key={sz}
+                                    type="button"
+                                    disabled={addingStockInSize}
+                                    onClick={() => handleAddMissingVariantToStockIn(sz)}
+                                    className="px-2.5 py-1 rounded-xl border border-dashed border-emerald-400 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold transition cursor-pointer active:scale-95"
+                                    title={`ចុចដើម្បីបន្ថែម Size ${sz} ចូលម៉ូតនេះ`}
+                                  >
+                                    + Size {sz}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
 
