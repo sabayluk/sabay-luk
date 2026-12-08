@@ -1104,6 +1104,7 @@ export default function UnifiedAdminDashboard() {
 
   const [editingProductId, setEditingProductId] = useState(null); // 👈 ស្គាល់ថាជា ID ពេលកំពុង Edit
   const editingProductIdRef = useRef(null);
+  const savedNewProductSnapshotRef = useRef(null); // 👈 រក្សាទុក Form បញ្ចូលទំនិញថ្មី ពេលចូល Edit ទំនិញផ្សេង
   const [uploadCategoryDropdownOpen, setUploadCategoryDropdownOpen] = useState(false);
   useEffect(() => {
     editingProductIdRef.current = editingProductId;
@@ -1329,8 +1330,8 @@ export default function UnifiedAdminDashboard() {
   }, []);
 
   useEffect(() => {
-    // រក្សាទុកទិន្នន័យរាល់ពេលមានការផ្លាស់ប្តូរ Tab ក្រោយពេល Load រួច
-    if (isMounted && activeTab !== '') {
+    // រក្សាទុកទិន្នន័យរាល់ពេលមានការផ្លាស់ប្តូរ Tab ក្រោយពេល Load រួច (មិនរក្សាទុក edit_product ពេល Refresh)
+    if (isMounted && activeTab !== '' && activeTab !== 'edit_product') {
       localStorage.setItem('sabay_admin_active_tab', activeTab);
     }
     if (activeTab === 'inventory') {
@@ -9655,12 +9656,8 @@ export default function UnifiedAdminDashboard() {
         setToastNotification(`🎉 បានកែប្រែទំនិញ "${name}" ដោយជោគជ័យ!`);
         setTimeout(() => setToastNotification(null), 3500);
         setEditingProductId(null);
-        setFile(null);
-        setPreviewUrl(null);
-        setProductImages([]);
-        setSelectedCoverIndex(0);
-        setDetailImages([]);
-        setDetailImageUrlInput('');
+        editingProductIdRef.current = null;
+        restoreNewProductFormSnapshot();
         fetchProducts();
         setActiveTab('inventory');
       } else {
@@ -9898,21 +9895,93 @@ export default function UnifiedAdminDashboard() {
   
 
   // ⭐ ផ្ទាំង UploadView កម្រិតស្តង់ដារអន្តរជាតិ (MODERN E-COMMERCE PRODUCT STUDIO) ⭐️
-  // ⭐️ MASTER FUNCTION: ចាប់ផ្តើមកែប្រែព័ត៌មានទំនិញពេញលេញ ១០០% ដូចក្នុងរូបភាព (FULL PRODUCT STUDIO EDIT) ⭐️
+  const snapshotNewProductForm = () => {
+    savedNewProductSnapshotRef.current = {
+      name,
+      sku,
+      category,
+      selectedSizes: [...selectedSizes],
+      selectedColors: [...selectedColors],
+      customTextSize,
+      color,
+      stockQty,
+      costPrice,
+      wholesalePrice,
+      wholesaleDiscount,
+      sellingPrice,
+      retailDiscount,
+      lowStockAlert,
+      description,
+      videoUrl,
+      productImages: [...productImages],
+      selectedCoverIndex,
+      detailImages: [...detailImages],
+      detailImageUrlInput,
+      variantStock: { ...variantStock },
+      disabledVariants: [...disabledVariants],
+      file,
+      previewUrl
+    };
+  };
+
+  const restoreNewProductFormSnapshot = () => {
+    const snap = savedNewProductSnapshotRef.current;
+    if (snap) {
+      setName(snap.name || '');
+      setSku(snap.sku || computeNextSku(products, activeStore));
+      setCategory(snap.category || (currentStoreCategories?.[0]?.name || ''));
+      setSelectedSizes(snap.selectedSizes || []);
+      setSelectedColors(snap.selectedColors || []);
+      setCustomTextSize(snap.customTextSize || '');
+      setColor(snap.color || '');
+      setStockQty(snap.stockQty ?? '10');
+      setCostPrice(snap.costPrice || '');
+      setWholesalePrice(snap.wholesalePrice || '');
+      setWholesaleDiscount(snap.wholesaleDiscount || '');
+      setSellingPrice(snap.sellingPrice || '');
+      setRetailDiscount(snap.retailDiscount || '');
+      setLowStockAlert(snap.lowStockAlert || '5');
+      setDescription(snap.description || '');
+      setVideoUrl(snap.videoUrl || '');
+      setProductImages(snap.productImages || []);
+      setSelectedCoverIndex(snap.selectedCoverIndex || 0);
+      setDetailImages(snap.detailImages || []);
+      setDetailImageUrlInput(snap.detailImageUrlInput || '');
+      setVariantStock(snap.variantStock || {});
+      setDisabledVariants(snap.disabledVariants || []);
+      setFile(snap.file || null);
+      setPreviewUrl(snap.previewUrl || null);
+      savedNewProductSnapshotRef.current = null;
+      return;
+    }
+    setFile(null);
+    setPreviewUrl(null);
+    setProductImages([]);
+    setSelectedCoverIndex(0);
+    setDetailImages([]);
+    setDetailImageUrlInput('');
+  };
+
+  const handleCancelEditProduct = () => {
+    setEditingProductId(null);
+    editingProductIdRef.current = null;
+    restoreNewProductFormSnapshot();
+    setActiveTab('inventory');
+  };
+
+  // ⭐️ MASTER FUNCTION: ចាប់ផ្តើមកែប្រែព័ត៌មានទំនិញពេញលេញ (បើកផ្ទាំង Edit ដាច់ដោយឡែក មិនប៉ះ Form បញ្ចូលទំនិញថ្មី) ⭐️
   const handleStartEditProduct = async (product) => {
     if (!product) return;
 
-    // ១. ប្តូរទៅ Tab 'upload' និងកំណត់ ID ទំនិញដែលត្រូវកែប្រែ
-    editingProductIdRef.current = product.id;
-    setActiveTab('upload');
-    setEditingProductId(product.id);
-
-    // ២. សម្អាត Draft ចាស់ចោលដើម្បីកុំឱ្យជាន់គ្នា
-    if (typeof window !== 'undefined') {
-      const sid = activeStore?.id || 'store_default_sabayluk';
-      localStorage.removeItem('sabay_product_draft');
-      localStorage.removeItem(`sabay_product_draft_${sid}`);
+    // ១. រក្សាទុក Form បញ្ចូលទំនិញថ្មីទុកសិន (បើមិនទាន់កំពុង Edit) ដើម្បីកុំឱ្យបាត់ឬច្រឡំគ្នា
+    if (!editingProductIdRef.current) {
+      snapshotNewProductForm();
     }
+
+    // ២. ប្តូរទៅ Tab 'edit_product' (ដាច់ដោយឡែកពី 'upload') និងកំណត់ ID ទំនិញដែលត្រូវកែប្រែ
+    editingProductIdRef.current = product.id;
+    setEditingProductId(product.id);
+    setActiveTab('edit_product');
 
     // ៣. បំពេញព័ត៌មានទូទៅ (General Information)
     setName(product.name || '');
@@ -10291,30 +10360,36 @@ export default function UnifiedAdminDashboard() {
       <div className="animate-in fade-in max-w-7xl mx-auto space-y-6 pb-20">
         
         {/* ⭐️ ផ្នែក Breadcrumb & Header ខាងលើ ⭐️ */}
-        <div className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className={`rounded-3xl p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 border-2 ${
+          editingProductId
+            ? 'bg-gradient-to-r from-amber-50 via-orange-50/70 to-white border-amber-300'
+            : 'bg-white border-slate-100'
+        }`}>
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-400">
-              <span className="hover:text-slate-600 cursor-pointer" onClick={() => setActiveTab('inventory')}>📦 ស្តុកទំនិញ (Inventory)</span>
+              <span className="hover:text-slate-600 cursor-pointer" onClick={() => editingProductId ? handleCancelEditProduct() : setActiveTab('inventory')}>📦 ស្តុកទំនិញ (Inventory)</span>
               <span>/</span>
-              <span className="text-slate-700">{editingProductId ? '✏️ កែប្រែទំនិញ' : '✨ បញ្ចូលទំនិញថ្មី'}</span>
+              <span className={editingProductId ? 'text-amber-700 font-black' : 'text-slate-700'}>
+                {editingProductId ? '✏️ ផ្ទាំងកែប្រែទំនិញ (Edit Product)' : '✨ បញ្ចូលទំនិញថ្មី (Add New)'}
+              </span>
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-                <span>{editingProductId ? '✏️ កែប្រែព័ត៌មានទំនិញ' : '📤 បញ្ចូលទំនិញថ្មីចូលស្តុក'}</span>
+                <span>{editingProductId ? '✏️ កែប្រែព័ត៌មានទំនិញ (Edit Mode)' : '📤 បញ្ចូលទំនិញថ្មីចូលស្តុក'}</span>
               </h2>
               {editingProductId ? (
-                <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-800 font-black text-xs px-3 py-1.5 rounded-xl border border-amber-200 shadow-2xs">
-                  <span>✏️</span> កំពុងកែប្រែកូដ: <b className="font-mono text-amber-950 font-black">{sku || 'N/A'}</b>
+                <span className="inline-flex items-center gap-1.5 bg-amber-500 text-white font-black text-xs px-3 py-1.5 rounded-xl shadow-sm">
+                  <span>✏️</span> កំពុងកែប្រែកូដ: <b className="font-mono font-black">{sku || 'N/A'}</b>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 font-black text-xs px-3 py-1.5 rounded-xl border border-blue-200">
-                  <span>✨</span> ទម្រង់បញ្ចូលទំនិញស្តង់ដារ
+                  <span>✨</span> ទម្រង់បញ្ចូលទំនិញថ្មី
                 </span>
               )}
             </div>
             <p className="text-xs text-slate-500">
               {editingProductId 
-                ? 'កែប្រែព័ត៌មានទំនិញ តម្លៃ ស្តុកតាមទំហំ/ពណ៌ និងរូបភាព រួចចុច «រក្សាទុកការកែប្រែ»' 
+                ? 'ផ្ទាំងនេះសម្រាប់កែប្រែទំនិញដែលមានស្រាប់ក្នុងស្តុក (ដាច់ដោយឡែកពីទំព័របញ្ចូលទំនិញថ្មី) — កែរួចចុច «រក្សាទុកការកែប្រែ»' 
                 : 'បញ្ចូលព័ត៌មានទំនិញថ្មី កំណត់ទំហំ ពណ៌ រូបភាព និងបែងចែកស្តុកស្វ័យប្រវត្តិ'}
             </p>
           </div>
@@ -10322,21 +10397,33 @@ export default function UnifiedAdminDashboard() {
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => setActiveTab('inventory')}
+              onClick={() => editingProductId ? handleCancelEditProduct() : setActiveTab('inventory')}
               className="px-4 py-2.5 rounded-2xl border-2 border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-black transition flex items-center gap-2 cursor-pointer shadow-2xs"
             >
               <span>←</span>
               <span>ត្រឡប់ទៅស្តុក</span>
             </button>
-            <button
-              type="button"
-              onClick={handleResetProductForm}
-              className="px-4 py-2.5 rounded-2xl border-2 border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-black transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
-              title="លុបព័ត៌មានកន្លែងបញ្ចូលទំនិញនេះទាំងអស់ (Reset Form)"
-            >
-              <span>🗑️</span>
-              <span>{editingProductId ? '✕ បោះបង់ការកែប្រែ' : 'លុបព័ត៌មាន Form (Reset)'}</span>
-            </button>
+            {editingProductId ? (
+              <button
+                type="button"
+                onClick={handleCancelEditProduct}
+                className="px-4 py-2.5 rounded-2xl border-2 border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-black transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                title="បោះបង់ការកែប្រែ ហើយត្រឡប់ទៅតារាងស្តុក"
+              >
+                <span>✕</span>
+                <span>បោះបង់ការកែប្រែ</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleResetProductForm}
+                className="px-4 py-2.5 rounded-2xl border-2 border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-black transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                title="លុបព័ត៌មានកន្លែងបញ្ចូលទំនិញនេះទាំងអស់ (Reset Form)"
+              >
+                <span>🗑️</span>
+                <span>លុបព័ត៌មាន Form (Reset)</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -44606,6 +44693,11 @@ export default function UnifiedAdminDashboard() {
                                 }
                                 return;
                               }
+                              if (tab.id === 'upload' && editingProductIdRef.current) {
+                                setEditingProductId(null);
+                                editingProductIdRef.current = null;
+                                restoreNewProductFormSnapshot();
+                              }
                               setActiveTab(tab.id);
                               if (typeof window !== 'undefined' && window.innerWidth < 768) {
                                 setIsSidebarOpen(false);
@@ -45308,7 +45400,7 @@ export default function UnifiedAdminDashboard() {
           <VisitorAnalyticsDashboard activeStore={activeStore} onRelogin={handleLogout} />
         )}
         {!isStorePlanLockedToPaymentTab && activeTab === 'inventory' && hasStaffPermission('inventory') && InventoryView()}
-        {!isStorePlanLockedToPaymentTab && activeTab === 'upload' && hasStaffPermission('upload') && UploadView()}
+        {!isStorePlanLockedToPaymentTab && (activeTab === 'upload' || (activeTab === 'edit_product' && editingProductId)) && hasStaffPermission('upload') && UploadView()}
         {!isStorePlanLockedToPaymentTab && activeTab === 'categories' && hasStaffPermission('storefront') && CategoryView()}
         {!isStorePlanLockedToPaymentTab && activeTab === 'cover' && hasStaffPermission('storefront') && CoverManagementView()}
         {!isStorePlanLockedToPaymentTab && activeTab === 'orders' && hasStaffPermission('orders') && OrdersView()}
