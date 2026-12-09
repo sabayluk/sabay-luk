@@ -1142,9 +1142,156 @@ export default function UnifiedAdminDashboard() {
   const [disabledVariants, setDisabledVariants] = useState([]);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [productToDelete, setProductToDelete] = useState(null);
+  const [deletedProducts, setDeletedProducts] = useState([]);
+  const [restoringDeletedId, setRestoringDeletedId] = useState(null);
+
+  const persistDeletedProducts = (nextList) => {
+    const storeId = activeStore?.id || 'store_default_sabayluk';
+    const capped = (nextList || []).slice(0, 200);
+    setDeletedProducts(capped);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(`sabay_deleted_products_${storeId}`, JSON.stringify(capped));
+      } catch (_) {}
+    }
+    try {
+      updateStoreSettingsImmediate({ deletedProductsLog: capped.slice(0, 80) });
+    } catch (_) {}
+  };
+
+  const archiveDeletedProducts = async (prodList) => {
+    const items = (Array.isArray(prodList) ? prodList : [prodList]).filter(Boolean);
+    if (items.length === 0) return;
+    const storeId = activeStore?.id || 'store_default_sabayluk';
+    const nowIso = new Date().toISOString();
+    const deletedBy = currentStaff?.name || 'Admin';
+
+    const snapshots = await Promise.all(
+      items.map(async (prod) => {
+        let variants = Array.isArray(prod.product_variants) ? prod.product_variants : [];
+        if (variants.length === 0 && prod.id) {
+          try {
+            const { data: dbVars } = await supabase
+              .from('product_variants')
+              .select('sku, size, color, stock_qty')
+              .eq('product_id', prod.id);
+            if (Array.isArray(dbVars)) variants = dbVars;
+          } catch (_) {}
+        }
+        return {
+          ...prod,
+          store_id: prod.store_id || storeId,
+          product_variants: variants,
+          archive_id: `del_${prod.id || Date.now()}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          deleted_at: nowIso,
+          deleted_by: deletedBy
+        };
+      })
+    );
+
+    persistDeletedProducts([...snapshots, ...deletedProducts]);
+  };
+
+  const handleRestoreDeletedProduct = async (archivedItem) => {
+    if (!archivedItem || restoringDeletedId) return;
+    setRestoringDeletedId(archivedItem.archive_id);
+    try {
+      const storeId = archivedItem.store_id || activeStore?.id || 'store_default_sabayluk';
+      const restorePayload = {
+        store_id: storeId,
+        name: archivedItem.name || 'ទំនិញស្ដារឡើងវិញ',
+        sku: archivedItem.sku || `${getStoreSkuPrefix(activeStore)}${Date.now().toString().slice(-4)}`,
+        category: archivedItem.category || '',
+        price: Number(archivedItem.price) || 0,
+        cost_price: Number(archivedItem.cost_price) || 0,
+        wholesale_price: Number(archivedItem.wholesale_price) || 0,
+        wholesale_discount: Number(archivedItem.wholesale_discount) || 0,
+        retail_discount: Number(archivedItem.retail_discount) || 0,
+        stock_qty: Number(archivedItem.stock_qty) || 0,
+        low_stock_alert: Number(archivedItem.low_stock_alert) || 5,
+        color: archivedItem.color || '',
+        size: archivedItem.size || '',
+        description: archivedItem.description || '',
+        image_url: archivedItem.image_url || '',
+        images: Array.isArray(archivedItem.images) ? archivedItem.images : undefined,
+        detail_images: Array.isArray(archivedItem.detail_images) ? archivedItem.detail_images : undefined,
+        video_url: archivedItem.video_url || undefined,
+        status: (Number(archivedItem.stock_qty) || 0) > 0 ? 'In Stock' : 'Out of Stock'
+      };
+      Object.keys(restorePayload).forEach(k => {
+        if (restorePayload[k] === undefined) delete restorePayload[k];
+      });
+
+      let { data: restoredProd, error: insErr } = await supabase
+        .from('products')
+        .insert([restorePayload])
+        .select()
+        .single();
+
+      if (insErr && (insErr.message?.includes('products_sku_key') || insErr.message?.includes('duplicate key value') || insErr.code === '23505')) {
+        restorePayload.sku = `${restorePayload.sku}-R${Date.now().toString().slice(-3)}`;
+        const retry = await supabase.from('products').insert([restorePayload]).select().single();
+        restoredProd = retry.data;
+        insErr = retry.error;
+      }
+
+      if (insErr && (insErr.code === 'PGRST204' || insErr.message?.includes('Could not find the'))) {
+        delete restorePayload.images;
+        delete restorePayload.detail_images;
+        delete restorePayload.wholesale_discount;
+        delete restorePayload.retail_discount;
+        delete restorePayload.video_url;
+        const retryCols = await supabase.from('products').insert([restorePayload]).select().single();
+        restoredProd = retryCols.data;
+        insErr = retryCols.error;
+      }
+
+      if (insErr) throw insErr;
+
+      if (restoredProd && Array.isArray(archivedItem.product_variants) && archivedItem.product_variants.length > 0) {
+        const varsPayload = archivedItem.product_variants.map(v => ({
+          product_id: restoredProd.id,
+          sku: v.sku || `${restorePayload.sku}-${v.size || 'STD'}`.replace(/\s+/g, ''),
+          size: v.size || 'Free Size',
+          color: v.color || archivedItem.color || '',
+          stock_qty: Number(v.stock_qty) || 0
+        }));
+        await supabase.from('product_variants').insert(varsPayload);
+      }
+
+      const nextTrash = deletedProducts.filter(x => x.archive_id !== archivedItem.archive_id);
+      persistDeletedProducts(nextTrash);
+      setToastNotification(`♻️ បានស្ដារទំនិញ "${archivedItem.name}" ត្រឡប់ចូលស្តុកវិញជោគជ័យ!`);
+      setTimeout(() => setToastNotification(null), 3500);
+      fetchProducts();
+    } catch (err) {
+      alert('❌ មិនអាចស្ដារទំនិញនេះបានទេ: ' + err.message);
+    } finally {
+      setRestoringDeletedId(null);
+    }
+  };
+
+  const handlePermanentDeleteFromTrash = async (archivedItem) => {
+    const ok = await showConfirmModal({
+      title: 'លុបទិន្នន័យចោលជារៀងរហូត',
+      message: `តើបងពិតជាចង់លុប "${archivedItem.name}" (${archivedItem.sku || 'N/A'}) ចេញពីធុងសំរាមជារៀងរហូតមែនទេ?`,
+      confirmText: 'លុបជារៀងរហូត',
+      cancelText: 'បោះបង់',
+      type: 'danger',
+      icon: '🗑️'
+    });
+    if (!ok) return;
+    persistDeletedProducts(deletedProducts.filter(x => x.archive_id !== archivedItem.archive_id));
+    setToastNotification(`🗑️ បានលុប "${archivedItem.name}" ចេញពីធុងសំរាមរួចរាល់`);
+    setTimeout(() => setToastNotification(null), 3000);
+  };
+
   const confirmDeleteProduct = async () => {
     if (!productToDelete) return;
     try {
+      // 0. Archive full product snapshot (including variants) before deleting
+      await archiveDeletedProducts(productToDelete);
+
       // 1. Delete associated variants and movements to avoid foreign key violations
       try {
         await supabase.from('product_variants').delete().eq('product_id', productToDelete.id);
@@ -1169,8 +1316,8 @@ export default function UnifiedAdminDashboard() {
       });
       setDeleteModalOpen(false);
       setProductToDelete(null);
-      setToastNotification(`🗑️ បានលុបទំនិញ "${deletedProdName}" ចេញដោយជោគជ័យ!`);
-      setTimeout(() => setToastNotification(null), 3000);
+      setToastNotification(`🗑️ បានលុប "${deletedProdName}" និងរក្សាទុកទិន្នន័យក្នុង «ទំនិញបានលុប» រួចរាល់!`);
+      setTimeout(() => setToastNotification(null), 3500);
       fetchProducts(); // ទាញយកស្តុកថ្មីមកបង្ហាញ
     } catch (err) {
       alert('❌ មិនអាចលុបទំនិញនេះបានទេ: ' + err.message);
@@ -6036,6 +6183,27 @@ export default function UnifiedAdminDashboard() {
       } catch (_) {}
     }
   };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const storeId = activeStore?.id || 'store_default_sabayluk';
+    let localList = [];
+    try {
+      const saved = localStorage.getItem(`sabay_deleted_products_${storeId}`);
+      if (saved) localList = JSON.parse(saved) || [];
+    } catch (_) {}
+    const cloudList = Array.isArray(storeSettings?.deletedProductsLog) ? storeSettings.deletedProductsLog : [];
+    const mergedMap = new Map();
+    [...localList, ...cloudList].forEach(item => {
+      if (!item) return;
+      const key = item.archive_id || `${item.id}_${item.deleted_at || ''}`;
+      if (!mergedMap.has(key)) mergedMap.set(key, item);
+    });
+    const merged = Array.from(mergedMap.values()).sort(
+      (a, b) => new Date(b.deleted_at || 0).getTime() - new Date(a.deleted_at || 0).getTime()
+    );
+    setDeletedProducts(merged);
+  }, [activeStore?.id, storeSettings?.deletedProductsLog]);
 
   useEffect(() => {
     if (!activeStore) return;
@@ -30618,6 +30786,14 @@ export default function UnifiedAdminDashboard() {
       if (!ok) return;
 
       try {
+        const toArchive = products.filter(p => selectedInvProductIds.includes(p.id));
+        await archiveDeletedProducts(toArchive);
+
+        try {
+          await supabase.from('product_variants').delete().in('product_id', selectedInvProductIds);
+          await supabase.from('stock_movements').delete().in('product_id', selectedInvProductIds);
+        } catch (_) {}
+
         const { error } = await supabase
           .from('products')
           .delete()
@@ -30625,8 +30801,8 @@ export default function UnifiedAdminDashboard() {
 
         if (error) throw error;
 
-        setToastNotification(`🗑️ បានលុបទំនិញទាំង ${selectedInvProductIds.length} មុខជោគជ័យ!`);
-        setTimeout(() => setToastNotification(null), 3000);
+        setToastNotification(`🗑️ បានលុបទំនិញ ${selectedInvProductIds.length} មុខ និងរក្សាទុកក្នុង «ទំនិញបានលុប» រួចរាល់!`);
+        setTimeout(() => setToastNotification(null), 3500);
         setSelectedInvProductIds([]);
         fetchProducts();
       } catch (err) {
@@ -30906,6 +31082,26 @@ export default function UnifiedAdminDashboard() {
               <span>📋</span>
               <span className="hidden sm:inline">កំណត់ត្រាចលនាស្តុក (Audit Log)</span>
               <span className="sm:hidden">ចលនាស្តុក</span>
+            </button>
+
+            <button 
+              type="button"
+              onClick={() => setInventorySubTab('trash')} 
+              className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl sm:rounded-2xl font-black text-xs transition cursor-pointer flex items-center gap-1.5 sm:gap-2 shrink-0 ${
+                inventorySubTab === 'trash' 
+                  ? 'bg-rose-600 text-white shadow-md shadow-rose-600/20' 
+                  : 'bg-white text-rose-700 hover:bg-rose-50 border border-rose-200'
+              }`}
+              title="មើល និងស្ដារទំនិញដែលបានលុបឡើងវិញ"
+            >
+              <span>🗑️</span>
+              <span className="hidden sm:inline">ទំនិញបានលុប (Trash)</span>
+              <span className="sm:hidden">បានលុប</span>
+              <span className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-black ${
+                inventorySubTab === 'trash' ? 'bg-white text-rose-700' : 'bg-rose-100 text-rose-800'
+              }`}>
+                {deletedProducts.length}
+              </span>
             </button>
 
             {/* Telegram 8AM Alert Quick Trigger Button */}
@@ -32384,7 +32580,7 @@ export default function UnifiedAdminDashboard() {
             )}
             </div>
           </div>
-        ) : (
+        ) : inventorySubTab === 'movements' ? (
           /* ⭐️ ផ្ទាំងតារាងប្រវត្តិចលនាស្តុក (Stock Movements Log - Audit Trail) ⭐️ */
           <div className="bg-white rounded-3xl shadow-xs border border-gray-200 overflow-hidden">
             <div className="p-6 border-b border-gray-100 bg-gray-50/50">
@@ -32584,6 +32780,112 @@ export default function UnifiedAdminDashboard() {
                 </div>
               );
             })()}
+          </div>
+        ) : (
+          /* ⭐️ ផ្ទាំងទំនិញបានលុប & ស្ដារឡើងវិញ (DELETED PRODUCTS ARCHIVE / TRASH) ⭐️ */
+          <div className="space-y-4 animate-in fade-in">
+            <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-xs border border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center text-xl shrink-0">
+                  🗑️
+                </div>
+                <div>
+                  <h3 className="font-black text-gray-900 text-sm sm:text-base">
+                    បញ្ជីទំនិញដែលបានលុប (Deleted Products Archive)
+                  </h3>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    រាល់ទំនិញដែលបានលុបត្រូវបានរក្សាទុកទិន្នន័យនៅទីនេះ — បងអាចចុច «ស្ដារឡើងវិញ» បានគ្រប់ពេល
+                  </p>
+                </div>
+              </div>
+              <span className="text-xs font-black bg-rose-50 text-rose-700 px-3 py-1.5 rounded-xl border border-rose-200 self-start sm:self-center">
+                សរុប: {deletedProducts.length} មុខ
+              </span>
+            </div>
+
+            {deletedProducts.length === 0 ? (
+              <div className="bg-white rounded-3xl border border-gray-200 p-12 text-center text-gray-400">
+                <span className="text-4xl block mb-2">✨</span>
+                <p className="font-bold text-sm">មិនទាន់មានទំនិញដែលបានលុបទេ</p>
+              </div>
+            ) : (
+              <div className="bg-white rounded-3xl border border-gray-200 shadow-xs overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-gray-50 border-b border-gray-200 text-[11px] font-black text-gray-500 uppercase">
+                        <th className="px-4 py-3.5">SKU / កូដ</th>
+                        <th className="px-4 py-3.5">ទំនិញ</th>
+                        <th className="px-4 py-3.5">ប្រភេទ & ទំហំ</th>
+                        <th className="px-4 py-3.5">តម្លៃ & ស្តុកចាស់</th>
+                        <th className="px-4 py-3.5">ថ្ងៃលុប & អ្នកលុប</th>
+                        <th className="px-4 py-3.5 text-right">សកម្មភាព</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 text-xs">
+                      {deletedProducts.map((item) => (
+                        <tr key={item.archive_id} className="hover:bg-rose-50/30 transition">
+                          <td className="px-4 py-3.5 font-mono font-black text-slate-700 whitespace-nowrap">
+                            {item.sku || 'N/A'}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center gap-2.5">
+                              {item.image_url ? (
+                                <img src={item.image_url} alt={item.name} className="w-10 h-10 rounded-xl object-cover border border-gray-200 shrink-0" />
+                              ) : (
+                                <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center text-gray-400 shrink-0">📦</div>
+                              )}
+                              <div>
+                                <p className="font-black text-gray-900">{item.name}</p>
+                                {item.color && <p className="text-[10px] text-gray-500 font-bold">Color: {item.color}</p>}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <span className="font-bold text-gray-700 block">{item.category || '-'}</span>
+                            {Array.isArray(item.product_variants) && item.product_variants.length > 0 && (
+                              <span className="text-[10px] text-gray-500 font-mono">
+                                {item.product_variants.map(v => `${v.size}:${v.stock_qty}`).join(', ')}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 whitespace-nowrap">
+                            <span className="font-black text-emerald-700">${Number(item.price || 0).toFixed(2)}</span>
+                            <span className="block text-[10px] text-gray-500 font-bold">ស្តុក: {item.stock_qty || 0} គូ</span>
+                          </td>
+                          <td className="px-4 py-3.5 whitespace-nowrap">
+                            <span className="font-mono text-[11px] text-gray-700 block">
+                              {item.deleted_at ? new Date(item.deleted_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }) : '-'}
+                            </span>
+                            <span className="text-[10px] text-gray-500 font-bold">ដោយ: {item.deleted_by || 'Admin'}</span>
+                          </td>
+                          <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={restoringDeletedId === item.archive_id}
+                                onClick={() => handleRestoreDeletedProduct(item)}
+                                className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 font-black text-xs transition cursor-pointer disabled:opacity-50"
+                              >
+                                {restoringDeletedId === item.archive_id ? '⏳ កំពុងស្ដារ...' : '♻️ ស្ដារឡើងវិញ'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePermanentDeleteFromTrash(item)}
+                                className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-black text-xs transition cursor-pointer"
+                                title="លុបចោលជារៀងរហូត"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
