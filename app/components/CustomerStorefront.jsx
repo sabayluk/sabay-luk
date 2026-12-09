@@ -1864,6 +1864,9 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'sliders' }, () => {
           if (typeof loadStorefrontSlides === 'function') loadStorefrontSlides();
         })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'stores' }, () => {
+          initStoreAndSettings();
+        })
         .subscribe();
     } catch (_) {}
 
