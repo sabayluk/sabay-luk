@@ -31162,16 +31162,15 @@ export default function UnifiedAdminDashboard() {
                         <th className="px-4 py-4">SKU / កូដ</th>
                         <th className="px-4 py-4">ឈ្មោះផលិតផល</th>
                         <th className="px-4 py-4">ប្រភេទ</th>
-                        <th className="px-4 py-4">ទំហំ / ពណ៌</th>
+                        <th className="px-4 py-4">ទំហំ / ពណ៌ & ស្តុកសរុប</th>
                         <th className="px-4 py-4">តម្លៃលក់ & ថ្លៃដើម</th>
-                        <th className="px-4 py-4 text-center">ចំនួនស្តុក & សុខភាព</th>
                         <th className="px-5 py-4 text-right pr-6">សកម្មភាពគ្រប់គ្រង</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100 font-medium">
                       {sortedInventory.length === 0 ? (
                         <tr>
-                          <td colSpan={8} className="px-6 py-16 text-center text-gray-400">
+                          <td colSpan={7} className="px-6 py-16 text-center text-gray-400">
                             <span className="text-4xl block mb-2">🔍</span>
                             <span className="font-bold text-sm">រកមិនឃើញទំនិញស្របតាមលក្ខខណ្ឌស្វែងរកនេះឡើយ។</span>
                           </td>
@@ -31306,12 +31305,31 @@ export default function UnifiedAdminDashboard() {
                                     });
                                   }
 
+                                  const totalStockBadge = (
+                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg font-mono font-black text-[11px] border shadow-2xs ${
+                                      isOut
+                                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                        : isLow
+                                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                          : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    }`}>
+                                      <span>ស្តុកសរុប:</span>
+                                      <span>{product.stock_qty}</span>
+                                      <span className="text-[10px] font-bold opacity-80">គូ</span>
+                                    </span>
+                                  );
+
                                   if (variantsList.length === 0) {
-                                    return <span className="text-gray-400 font-bold">N/A</span>;
+                                    return (
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-gray-400 font-bold">N/A</span>
+                                        {totalStockBadge}
+                                      </div>
+                                    );
                                   }
 
                                   return (
-                                    <div className="space-y-1.5 min-w-[170px] max-w-[240px]">
+                                    <div className="space-y-1.5 min-w-[170px] max-w-[260px]">
                                       {/* Interactive / Modern Size Badges with Stock */}
                                       <div className="flex flex-wrap gap-1">
                                         {variantsList.map((item, idx) => (
@@ -31342,14 +31360,17 @@ export default function UnifiedAdminDashboard() {
                                         ))}
                                       </div>
 
-                                      {/* Color Display */}
-                                      {product.color && (
-                                        <div className="flex items-center gap-1 text-[10px] text-gray-500 font-bold">
-                                          <span className="w-1.5 h-1.5 rounded-full bg-slate-700 inline-block"></span>
-                                          <span className="text-gray-400">Color:</span>
-                                          <span className="text-gray-700 font-black">{product.color}</span>
-                                        </div>
-                                      )}
+                                      {/* Color Display & Total Stock */}
+                                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                                        {product.color ? (
+                                          <div className="flex items-center gap-1 text-[10px] text-gray-500 font-bold">
+                                            <span className="w-1.5 h-1.5 rounded-full bg-slate-700 inline-block"></span>
+                                            <span className="text-gray-400">Color:</span>
+                                            <span className="text-gray-700 font-black">{product.color}</span>
+                                          </div>
+                                        ) : <span />}
+                                        {totalStockBadge}
+                                      </div>
                                     </div>
                                   );
                                 })()}
@@ -31381,30 +31402,6 @@ export default function UnifiedAdminDashboard() {
                                     ដើម: ${parseFloat(product.cost_price).toFixed(2)}
                                   </div>
                                 ) : null}
-                              </td>
-
-                              {/* Stock Display (Protected: Adjusted via Inflow/Outflow/Studio) */}
-                              <td className="px-4 py-4 text-center">
-                                <div className="inline-flex flex-col items-center">
-                                  <div className={`px-3 py-1.5 rounded-xl font-mono font-black text-xs border shadow-2xs flex items-center gap-1 ${
-                                    isOut 
-                                      ? 'bg-rose-50 text-rose-700 border-rose-200' 
-                                      : isLow 
-                                        ? 'bg-amber-50 text-amber-800 border-amber-200' 
-                                        : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                  }`}>
-                                    <span className="text-sm font-black">{product.stock_qty}</span>
-                                    <span className="text-[10px] font-bold opacity-75">គូ</span>
-                                  </div>
-
-                                  {/* Mini Stock Progress Bar */}
-                                  <div className="w-16 bg-gray-200 h-1.5 rounded-full overflow-hidden mt-1.5">
-                                    <div 
-                                      style={{ width: `${Math.min(100, Math.max(5, (product.stock_qty / (product.low_stock_alert || 5) * 50)))}%` }} 
-                                      className={`h-full ${isOut ? 'bg-rose-500' : isLow ? 'bg-amber-500' : 'bg-emerald-500'}`}
-                                    />
-                                  </div>
-                                </div>
                               </td>
 
                               {/* Action Buttons */}
