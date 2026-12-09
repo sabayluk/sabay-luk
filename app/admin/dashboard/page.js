@@ -30935,14 +30935,8 @@ export default function UnifiedAdminDashboard() {
                 type="button"
                 onClick={() => {
                   const nextVal = storeSettings.showWholesalePrice === false;
-                  const updated = { ...storeSettings, showWholesalePrice: nextVal };
-                  setStoreSettings(updated);
-                  const storeId = activeStore?.id || 'store_default_sabayluk';
-                  localStorage.setItem(`sabay_store_settings_${storeId}`, JSON.stringify(updated));
-                  if (storeId === 'store_default_sabayluk') {
-                    localStorage.setItem('sabay_store_settings', JSON.stringify(updated));
-                  }
-                  setToastNotification(nextVal ? '✅ បានបើកការបង្ហាញតម្លៃបោះដុំលើមុខហាង Website!' : '🔒 បានលាក់តម្លៃបោះដុំពីមុខហាង Website ជោគជ័យ!');
+                  updateStoreSettingsImmediate({ showWholesalePrice: nextVal });
+                  setToastNotification(nextVal ? '✅ បានបើកការបង្ហាញតម្លៃបោះដុំលើមុខហាង Website & Telegram App!' : '🔒 បានលាក់តម្លៃបោះដុំពីមុខហាង Website & Telegram App ជោគជ័យ!');
                   setTimeout(() => setToastNotification(null), 3000);
                 }}
                 className={`px-3 py-1 sm:py-1.5 rounded-xl sm:rounded-2xl text-[11px] sm:text-xs font-black transition flex items-center gap-1.5 cursor-pointer border shadow-2xs active:scale-95 ${
@@ -40312,14 +40306,8 @@ export default function UnifiedAdminDashboard() {
                     type="button"
                     onClick={() => {
                       const nextVal = storeSettings.showWholesalePrice === false;
-                      const updated = { ...storeSettings, showWholesalePrice: nextVal };
-                      setStoreSettings(updated);
-                      const storeId = activeStore?.id || 'store_default_sabayluk';
-                      localStorage.setItem(`sabay_store_settings_${storeId}`, JSON.stringify(updated));
-                      if (storeId === 'store_default_sabayluk') {
-                        localStorage.setItem('sabay_store_settings', JSON.stringify(updated));
-                      }
-                      setStoreSettingsSavedMsg(nextVal ? '✅ បានបើកការបង្ហាញតម្លៃបោះដុំលើមុខហាងជោគជ័យ!' : '🔒 បានលាក់តម្លៃបោះដុំពីមុខហាងជោគជ័យ!');
+                      updateStoreSettingsImmediate({ showWholesalePrice: nextVal });
+                      setStoreSettingsSavedMsg(nextVal ? '✅ បានបើកការបង្ហាញតម្លៃបោះដុំលើមុខហាង Website & Telegram App!' : '🔒 បានលាក់តម្លៃបោះដុំពីមុខហាង Website & Telegram App ជោគជ័យ!');
                       setTimeout(() => setStoreSettingsSavedMsg(''), 3000);
                     }}
                     className={`relative inline-flex h-7 w-14 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none shadow-inner ${
