@@ -3917,8 +3917,25 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
             {sortedProducts.map((product) => {
               const isOutOfStock = product.stock_qty <= 0;
               const isLowStock = product.stock_qty > 0 && product.stock_qty < 5;
-              const badgeText = isOutOfStock ? 'ដាច់ស្តុក' : (isLowStock ? 'ជិតអស់' : 'New');
-              const badgeBg = isOutOfStock ? 'bg-red-500' : (isLowStock ? 'bg-[#ff6a00]' : 'bg-[#18181b]');
+              const retailPrice = parseFloat(product.price) || 0;
+              const retailDisc = parseFloat(product.retail_discount) || 0;
+              const wsPrice = parseFloat(product.wholesale_price) || 0;
+              const wsDisc = parseFloat(product.wholesale_discount) || 0;
+              const hasRetailDisc = retailDisc > 0;
+              const hasWsDisc = storeSettings.showWholesalePrice !== false && wsPrice > 0 && wsDisc > 0;
+              const isDiscountCategory = /បញ្ចុះ|ប្រូម៉ូសិន|discount|sale|promo/i.test(product.category || '');
+              const isDiscounted = !isOutOfStock && (hasRetailDisc || hasWsDisc || isDiscountCategory);
+
+              const discountPercent = hasRetailDisc && retailPrice > 0
+                ? Math.round((retailDisc / retailPrice) * 100)
+                : (hasWsDisc && wsPrice > 0 ? Math.round((wsDisc / wsPrice) * 100) : 0);
+
+              const discountLabel = discountPercent > 0
+                ? `បញ្ចុះ -${discountPercent}%`
+                : (hasRetailDisc ? `បញ្ចុះ -$${retailDisc.toFixed(2)}` : 'បញ្ចុះតម្លៃ');
+
+              const badgeText = isOutOfStock ? 'ដាច់ស្តុក' : (isLowStock ? 'ជិតអស់' : 'NEW');
+              const badgeBg = isOutOfStock ? 'bg-red-500' : (isLowStock ? 'bg-[#ff6a00]' : 'bg-[#18181b]/90 backdrop-blur-md');
 
               return (
                 <div 
@@ -3953,10 +3970,25 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                     </div>
 
                     {/* Top Badges */}
-                    <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between pointer-events-none">
-                      <span className={`${badgeBg} text-white text-[9px] font-black px-2 py-0.5 rounded-lg shadow-sm uppercase tracking-wider`}>
-                        {badgeText}
-                      </span>
+                    <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5 pointer-events-none z-10">
+                      {isDiscounted ? (
+                        <span className="inline-flex items-center gap-1 bg-gradient-to-r from-rose-600 via-red-500 to-orange-500 text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-[0_4px_14px_rgba(244,63,94,0.45)] ring-1 ring-white/40 backdrop-blur-md tracking-wide">
+                          <svg className="w-3 h-3 shrink-0 text-amber-200 drop-shadow-xs" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M13 2L4.09 12.69A1 1 0 004.86 14.3H11L10 22l8.91-10.69a1 1 0 00-.77-1.61H13V2z" />
+                          </svg>
+                          <span>{discountLabel}</span>
+                        </span>
+                      ) : (
+                        <span className={`${badgeBg} text-white text-[9px] font-black px-2.5 py-0.5 rounded-full shadow-sm uppercase tracking-wider`}>
+                          {badgeText}
+                        </span>
+                      )}
+
+                      {isDiscounted && isLowStock ? (
+                        <span className="bg-[#ff6a00]/95 backdrop-blur-md text-white text-[9px] font-black px-2 py-0.5 rounded-full shadow-sm ring-1 ring-white/30">
+                          ជិតអស់
+                        </span>
+                      ) : null}
                     </div>
 
                     {/* Stock Tag Bottom */}
