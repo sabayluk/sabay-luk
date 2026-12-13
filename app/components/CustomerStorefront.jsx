@@ -429,6 +429,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
   // States សម្រាប់ Filter & Sort (កម្រិតខ្ពស់)
   const [sortBy, setSortBy] = useState('newest'); // 'newest' | 'price_low' | 'price_high' | 'popular'
   const [inStockOnly, setInStockOnly] = useState(false);
+  const [discountOnly, setDiscountOnly] = useState(false);
 
   // States សម្រាប់ Auto-Slide Hero Banner (5 Slides)
   const [slides, setSlides] = useState([
@@ -2484,8 +2485,15 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     
     const stockQty = parseInt(item.stock_qty, 10) || 0;
     const matchesStock = !inStockOnly || stockQty > 0;
+
+    const retailDisc = parseFloat(item.retail_discount) || 0;
+    const wsPrice = parseFloat(item.wholesale_price) || 0;
+    const wsDisc = parseFloat(item.wholesale_discount) || 0;
+    const isDiscountCategory = /បញ្ចុះ|ប្រូម៉ូសិន|discount|sale|promo/i.test(item.category || '');
+    const isItemDiscounted = retailDisc > 0 || (storeSettings.showWholesalePrice !== false && wsPrice > 0 && wsDisc > 0) || isDiscountCategory;
+    const matchesDiscount = !discountOnly || isItemDiscounted;
     
-    return matchesSearch && matchesCategory && matchesStock;
+    return matchesSearch && matchesCategory && matchesStock && matchesDiscount;
   });
 
   const sortedProducts = [...filteredProducts].sort((a, b) => {
@@ -3851,9 +3859,9 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <h2 className="text-xs sm:text-sm md:text-base font-black text-slate-900 dark:text-white whitespace-nowrap tracking-tight">
-                {selectedCategory === 'all' 
-                  ? 'ទំនិញពេញនិយម' 
-                  : selectedCategory}
+                {discountOnly && selectedCategory === 'all'
+                  ? (language === 'km' ? 'ទំនិញបញ្ចុះតម្លៃ' : 'Discounted Items')
+                  : (selectedCategory === 'all' ? 'ទំនិញពេញនិយម' : selectedCategory)}
               </h2>
               <span className="text-[10px] sm:text-xs font-black px-2 py-0.5 rounded-full bg-orange-500/10 text-[#ff6a00] dark:text-orange-400 border border-orange-500/20 shrink-0">
                 {sortedProducts.length}
@@ -3863,6 +3871,21 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
 
           {/* Right: Modern Luxury Pill Filter & Sort Chips */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            {/* Luxury Discount Toggle Pill Chip */}
+            <button
+              type="button"
+              onClick={() => setDiscountOnly(!discountOnly)}
+              className={`px-2 sm:px-3 py-1 sm:py-1.5 rounded-full text-[10px] sm:text-xs font-black transition-all flex items-center gap-1 active:scale-95 cursor-pointer shadow-2xs border whitespace-nowrap ${
+                discountOnly 
+                  ? 'bg-gradient-to-r from-rose-500 to-orange-500 text-white border-rose-500 shadow-rose-500/20' 
+                  : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200/90 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-slate-700/80 hover:text-rose-600 hover:border-rose-200'
+              }`}
+              title={language === 'km' ? 'បង្ហាញទំនិញបញ្ចុះតម្លៃទាំងអស់' : 'Show All Discounted Products'}
+            >
+              <span className="text-[10px] sm:text-xs">{discountOnly ? '✓' : '🏷️'}</span>
+              <span>{language === 'km' ? 'បញ្ចុះតម្លៃ' : 'Discount'}</span>
+            </button>
+
             {/* Luxury In-Stock Toggle Pill Chip */}
             <button
               type="button"

@@ -10222,11 +10222,20 @@ export default function UnifiedAdminDashboard() {
   //⭐️️ State សម្រាប់ដឹងថាប៊ូតុងណាកំពុងត្រូវបានអូស (Drag)⭐️️
   const [draggedSizeIndex, setDraggedSizeIndex] = useState(null);
   const [draggedColorIndex, setDraggedColorIndex] = useState(null);
+  const [draggedSelectedSizeIndex, setDraggedSelectedSizeIndex] = useState(null);
+  const [draggedSelectedColorIndex, setDraggedSelectedColorIndex] = useState(null);
 
-  // មុខងារអូស Size ប្ដូរទីតាំង
-  const handleSizeDragStart = (index) => { setDraggedSizeIndex(index); };
+  // មុខងារអូស Size ប្ដូរទីតាំង (និងតម្រៀប Selected Sizes + Matrix តាមលំដាប់ថ្មី)
+  const handleSizeDragStart = (e, index) => {
+    setDraggedSizeIndex(index);
+    if (e?.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(index));
+    }
+  };
   const handleSizeDragOver = (e, index) => {
     e.preventDefault();
+    if (e?.dataTransfer) e.dataTransfer.dropEffect = 'move';
     if (draggedSizeIndex === null || draggedSizeIndex === index) return;
     const newSizes = [...availableSizes];
     const draggedItem = newSizes[draggedSizeIndex];
@@ -10234,13 +10243,47 @@ export default function UnifiedAdminDashboard() {
     newSizes.splice(index, 0, draggedItem);
     setDraggedSizeIndex(index);
     setAvailableSizes(newSizes);
+    setSelectedSizes(prev => {
+      if (prev.length <= 1) return prev;
+      const inOrder = newSizes.filter(s => prev.includes(s));
+      const extras = prev.filter(s => !newSizes.includes(s));
+      return [...inOrder, ...extras];
+    });
   };
   const handleSizeDragEnd = () => { setDraggedSizeIndex(null); };
 
-  // មុខងារអូស Color ប្ដូរទីតាំង
-  const handleColorDragStart = (index) => { setDraggedColorIndex(index); };
+  // មុខងារអូស Selected Size Chips ប្ដូរទីតាំង
+  const handleSelectedSizeDragStart = (e, index) => {
+    setDraggedSelectedSizeIndex(index);
+    if (e?.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(index));
+    }
+  };
+  const handleSelectedSizeDragOver = (e, index) => {
+    e.preventDefault();
+    if (e?.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    if (draggedSelectedSizeIndex === null || draggedSelectedSizeIndex === index) return;
+    const next = [...selectedSizes];
+    const draggedItem = next[draggedSelectedSizeIndex];
+    next.splice(draggedSelectedSizeIndex, 1);
+    next.splice(index, 0, draggedItem);
+    setDraggedSelectedSizeIndex(index);
+    setSelectedSizes(next);
+  };
+  const handleSelectedSizeDragEnd = () => { setDraggedSelectedSizeIndex(null); };
+
+  // មុខងារអូស Color ប្ដូរទីតាំង (និងតម្រៀប Selected Colors + Matrix តាមលំដាប់ថ្មី)
+  const handleColorDragStart = (e, index) => {
+    setDraggedColorIndex(index);
+    if (e?.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(index));
+    }
+  };
   const handleColorDragOver = (e, index) => {
     e.preventDefault();
+    if (e?.dataTransfer) e.dataTransfer.dropEffect = 'move';
     if (draggedColorIndex === null || draggedColorIndex === index) return;
     const newColors = [...availableColors];
     const draggedItem = newColors[draggedColorIndex];
@@ -10248,8 +10291,38 @@ export default function UnifiedAdminDashboard() {
     newColors.splice(index, 0, draggedItem);
     setDraggedColorIndex(index);
     setAvailableColors(newColors);
+    setSelectedColors(prev => {
+      if (prev.length <= 1) return prev;
+      const inOrder = newColors.filter(c => prev.includes(c));
+      const extras = prev.filter(c => !newColors.includes(c));
+      const next = [...inOrder, ...extras];
+      setColor(next.join(', '));
+      return next;
+    });
   };
   const handleColorDragEnd = () => { setDraggedColorIndex(null); };
+
+  // មុខងារអូស Selected Color Chips ប្ដូរទីតាំង
+  const handleSelectedColorDragStart = (e, index) => {
+    setDraggedSelectedColorIndex(index);
+    if (e?.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(index));
+    }
+  };
+  const handleSelectedColorDragOver = (e, index) => {
+    e.preventDefault();
+    if (e?.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    if (draggedSelectedColorIndex === null || draggedSelectedColorIndex === index) return;
+    const next = [...selectedColors];
+    const draggedItem = next[draggedSelectedColorIndex];
+    next.splice(draggedSelectedColorIndex, 1);
+    next.splice(index, 0, draggedItem);
+    setDraggedSelectedColorIndex(index);
+    setSelectedColors(next);
+    setColor(next.join(', '));
+  };
+  const handleSelectedColorDragEnd = () => { setDraggedSelectedColorIndex(null); };
   
 
   // ⭐ ផ្ទាំង UploadView កម្រិតស្តង់ដារអន្តរជាតិ (MODERN E-COMMERCE PRODUCT STUDIO) ⭐️
@@ -11408,22 +11481,25 @@ export default function UnifiedAdminDashboard() {
                       );
                     }
                     return (
-                      <div className="flex flex-wrap gap-2 mb-3">
+                      <div className="flex flex-wrap gap-2 mb-3" onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
                         {availableSizes.map((sz, idx) => {
                           const isSelected = selectedSizes.includes(sz);
+                          const isDragging = draggedSizeIndex === idx;
                           return (
                             <div 
                               key={sz} 
                               draggable
-                              onDragStart={() => handleSizeDragStart(idx)}
+                              onDragStart={(e) => handleSizeDragStart(e, idx)}
                               onDragOver={(e) => handleSizeDragOver(e, idx)}
+                              onDrop={(e) => e.preventDefault()}
                               onDragEnd={handleSizeDragEnd}
-                              className="relative inline-flex items-center cursor-grab active:cursor-grabbing group"
+                              title="ចុចដើម្បីរើស ឬអូសម៉ៅដើម្បីប្ដូរទីតាំង"
+                              className={`relative inline-flex items-center cursor-grab active:cursor-grabbing group transition-all ${isDragging ? 'opacity-40 scale-95 ring-2 ring-[#ff6a00] rounded-2xl' : ''}`}
                             >
                               <button
                                 type="button"
                                 onClick={() => toggleSize(sz)}
-                                className={`px-3.5 py-2.5 rounded-2xl font-black text-xs transition-all border-2 flex items-center gap-1.5 shadow-2xs cursor-pointer ${
+                                className={`px-3.5 py-2.5 rounded-2xl font-black text-xs transition-all border-2 flex items-center gap-1.5 shadow-2xs cursor-grab active:cursor-grabbing ${
                                   isSelected
                                     ? 'bg-[#ff6a00] text-white border-[#ff6a00] shadow-md shadow-orange-500/20 scale-105'
                                     : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
@@ -11522,16 +11598,21 @@ export default function UnifiedAdminDashboard() {
                     </button>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 mt-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2.5 text-xs" onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
                     <span className="text-slate-400 font-bold">ទំហំបានជ្រើសរើសសម្រាប់ទំនិញនេះ ({selectedSizes.length}):</span>
                     {selectedSizes.length > 0 ? (
-                      selectedSizes.map(sz => (
+                      selectedSizes.map((sz, sIdx) => (
                         <button
                           key={`chip_${sz}`}
                           type="button"
+                          draggable
+                          onDragStart={(e) => handleSelectedSizeDragStart(e, sIdx)}
+                          onDragOver={(e) => handleSelectedSizeDragOver(e, sIdx)}
+                          onDrop={(e) => e.preventDefault()}
+                          onDragEnd={handleSelectedSizeDragEnd}
                           onClick={() => toggleSize(sz)}
-                          title={`ចុចដើម្បីដក Size ${sz} ចេញ`}
-                          className="inline-flex items-center gap-1 font-black text-[#ff6a00] bg-orange-50 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 px-2 py-0.5 rounded-lg border border-orange-200 transition cursor-pointer"
+                          title={`អូសម៉ៅដើម្បីប្ដូរលំដាប់ ឬចុចដើម្បីដក Size ${sz} ចេញ`}
+                          className={`inline-flex items-center gap-1 font-black text-[#ff6a00] bg-orange-50 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 px-2 py-0.5 rounded-lg border border-orange-200 transition cursor-grab active:cursor-grabbing ${draggedSelectedSizeIndex === sIdx ? 'opacity-40 scale-95 ring-2 ring-[#ff6a00]' : ''}`}
                         >
                           <span>{sz}</span>
                           <span className="text-[10px] opacity-70">✕</span>
@@ -11611,22 +11692,25 @@ export default function UnifiedAdminDashboard() {
                     );
                   }
                   return (
-                    <div className="flex flex-wrap gap-2.5 mb-3">
+                    <div className="flex flex-wrap gap-2.5 mb-3" onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
                       {availableColors.map((col, idx) => {
                         const isSelected = selectedColors.includes(col) || color === col;
+                        const isDragging = draggedColorIndex === idx;
                         return (
                           <div 
                             key={col} 
                             draggable
-                            onDragStart={() => handleColorDragStart(idx)}
+                            onDragStart={(e) => handleColorDragStart(e, idx)}
                             onDragOver={(e) => handleColorDragOver(e, idx)}
+                            onDrop={(e) => e.preventDefault()}
                             onDragEnd={handleColorDragEnd}
-                            className="relative inline-flex items-center cursor-grab active:cursor-grabbing group"
+                            title="ចុចដើម្បីរើស ឬអូសម៉ៅដើម្បីប្ដូរទីតាំង"
+                            className={`relative inline-flex items-center cursor-grab active:cursor-grabbing group transition-all ${isDragging ? 'opacity-40 scale-95 ring-2 ring-slate-900 rounded-2xl' : ''}`}
                           >
                             <button
                               type="button"
                               onClick={() => toggleColor(col)}
-                              className={`px-3.5 py-2.5 rounded-2xl text-xs font-bold border-2 transition-all flex items-center gap-2 shadow-2xs cursor-pointer ${
+                              className={`px-3.5 py-2.5 rounded-2xl text-xs font-bold border-2 transition-all flex items-center gap-2 shadow-2xs cursor-grab active:cursor-grabbing ${
                                 isSelected
                                   ? 'bg-slate-900 text-white border-slate-900 shadow-md scale-105'
                                   : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
@@ -11719,16 +11803,21 @@ export default function UnifiedAdminDashboard() {
                   </button>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5 mt-2 text-xs" onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
                   <span className="text-slate-400 font-bold">ពណ៌បានជ្រើសរើសសម្រាប់ទំនិញនេះ ({selectedColors.length}):</span>
                   {selectedColors.length > 0 ? (
-                    selectedColors.map(col => (
+                    selectedColors.map((col, cIdx) => (
                       <button
                         key={`chip_col_${col}`}
                         type="button"
+                        draggable
+                        onDragStart={(e) => handleSelectedColorDragStart(e, cIdx)}
+                        onDragOver={(e) => handleSelectedColorDragOver(e, cIdx)}
+                        onDrop={(e) => e.preventDefault()}
+                        onDragEnd={handleSelectedColorDragEnd}
                         onClick={() => toggleColor(col)}
-                        title={`ចុចដើម្បីដកពណ៌ ${col} ចេញ`}
-                        className="inline-flex items-center gap-1 font-black text-slate-800 bg-slate-100 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 px-2 py-0.5 rounded-lg border border-slate-200 transition cursor-pointer"
+                        title={`អូសម៉ៅដើម្បីប្ដូរលំដាប់ ឬចុចដើម្បីដកពណ៌ ${col} ចេញ`}
+                        className={`inline-flex items-center gap-1 font-black text-slate-800 bg-slate-100 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 px-2 py-0.5 rounded-lg border border-slate-200 transition cursor-grab active:cursor-grabbing ${draggedSelectedColorIndex === cIdx ? 'opacity-40 scale-95 ring-2 ring-slate-900' : ''}`}
                       >
                         <span className={`w-2.5 h-2.5 rounded-full border ${getColorDotClass(col)}`}></span>
                         <span>{col}</span>
