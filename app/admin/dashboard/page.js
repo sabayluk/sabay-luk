@@ -4088,7 +4088,7 @@ export default function UnifiedAdminDashboard() {
     }
     return 'table';
   });
-  const [invSortBy, setInvSortBy] = useState('newest');
+  const [invSortBy, setInvSortBy] = useState('sku_asc');
   const [selectedInvProductIds, setSelectedInvProductIds] = useState([]);
   const [quickStockUpdatingId, setQuickStockUpdatingId] = useState(null);
 
@@ -31081,6 +31081,12 @@ export default function UnifiedAdminDashboard() {
 
     // Sort Logic
     const sortedInventory = [...filteredInventory].sort((a, b) => {
+      if (invSortBy === 'sku_asc') {
+        return String(a.sku || '').localeCompare(String(b.sku || ''), undefined, { numeric: true, sensitivity: 'base' });
+      }
+      if (invSortBy === 'sku_desc') {
+        return String(b.sku || '').localeCompare(String(a.sku || ''), undefined, { numeric: true, sensitivity: 'base' });
+      }
       if (invSortBy === 'stock_asc') return (Number(a.stock_qty) || 0) - (Number(b.stock_qty) || 0);
       if (invSortBy === 'stock_desc') return (Number(b.stock_qty) || 0) - (Number(a.stock_qty) || 0);
       if (invSortBy === 'price_asc') return (Number(a.price) || 0) - (Number(b.price) || 0);
@@ -31604,6 +31610,8 @@ export default function UnifiedAdminDashboard() {
                     onChange={(e) => setInvSortBy(e.target.value)} 
                     className="border border-gray-200 rounded-xl sm:rounded-2xl px-2.5 sm:px-3.5 py-2 sm:py-2.5 text-xs font-bold bg-white focus:border-blue-500 outline-none transition cursor-pointer truncate"
                   >
+                    <option value="sku_asc">🔢 តាមលេខរៀង (SKU 1➔9)</option>
+                    <option value="sku_desc">🔢 តាមលេខរៀង (SKU 9➔1)</option>
                     <option value="newest">⏱️ ទើបបញ្ចូល</option>
                     <option value="stock_asc">📉 ស្តុកតិច➔ច្រើន</option>
                     <option value="stock_desc">📈 ស្តុកច្រើន➔តិច</option>
