@@ -9527,13 +9527,66 @@ export default function UnifiedAdminDashboard() {
     }
   };
 
+  // ⭐️ Helper រក្សាស្តុក Variant មិនឱ្យបាត់ពេលបន្ថែម ឬដក Size / Color ⭐️
+  const remapVariantStockOnChange = (prevStock, prevSizes, nextSizes, prevColors, nextColors) => {
+    const next = { ...(prevStock || {}) };
+    const hadSizes = prevSizes.length > 0;
+    const hasSizes = nextSizes.length > 0;
+    const hadColors = prevColors.length > 0;
+    const hasColors = nextColors.length > 0;
+
+    if (hadSizes && hasSizes) {
+      if (!hadColors && hasColors) {
+        const firstCol = nextColors[0];
+        nextSizes.forEach(sz => {
+          const targetKey = `${sz}__${firstCol}`;
+          if (next[targetKey] === undefined && prevStock?.[sz] !== undefined && prevStock[sz] !== '') {
+            next[targetKey] = prevStock[sz];
+          }
+        });
+      } else if (hadColors && !hasColors) {
+        nextSizes.forEach(sz => {
+          const matchingVals = prevColors
+            .map(col => prevStock?.[`${sz}__${col}`])
+            .filter(v => v !== undefined && v !== '');
+          if (matchingVals.length > 0 && (next[sz] === undefined || next[sz] === '')) {
+            const sum = matchingVals.reduce((acc, v) => acc + (parseInt(v, 10) || 0), 0);
+            next[sz] = sum.toString();
+          }
+        });
+      }
+    } else if (hadColors && hasColors) {
+      if (!hadSizes && hasSizes) {
+        const firstSz = nextSizes[0];
+        nextColors.forEach(col => {
+          const targetKey = `${firstSz}__${col}`;
+          if (next[targetKey] === undefined && prevStock?.[col] !== undefined && prevStock[col] !== '') {
+            next[targetKey] = prevStock[col];
+          }
+        });
+      } else if (hadSizes && !hasSizes) {
+        nextColors.forEach(col => {
+          const matchingVals = prevSizes
+            .map(sz => prevStock?.[`${sz}__${col}`])
+            .filter(v => v !== undefined && v !== '');
+          if (matchingVals.length > 0 && (next[col] === undefined || next[col] === '')) {
+            const sum = matchingVals.reduce((acc, v) => acc + (parseInt(v, 10) || 0), 0);
+            next[col] = sum.toString();
+          }
+        });
+      }
+    }
+    return next;
+  };
+
   // មុខងារជ្រើសរើស/ដោះជ្រើសរើសពណ៌ច្រើន (Multi-Select Colors)
   const toggleColor = (colVal) => {
-    setSelectedColors(prev => {
-      const next = prev.includes(colVal) ? prev.filter(c => c !== colVal) : [...prev, colVal];
-      setColor(next.join(', '));
-      return next;
-    });
+    const nextColors = selectedColors.includes(colVal)
+      ? selectedColors.filter(c => c !== colVal)
+      : [...selectedColors, colVal];
+    setSelectedColors(nextColors);
+    setColor(nextColors.join(', '));
+    setVariantStock(prev => remapVariantStockOnChange(prev, selectedSizes, selectedSizes, selectedColors, nextColors));
   };
 
   // កំណត់ចំនួនរូបភាពអតិបរមាដើម្បីសន្សំ Memory & Storage ហាង
@@ -9670,11 +9723,11 @@ export default function UnifiedAdminDashboard() {
 
   // មុខងារចុចរើស Size លឿនៗ
   const toggleSize = (sizeVal) => {
-    if (selectedSizes.includes(sizeVal)) {
-      setSelectedSizes(selectedSizes.filter(s => s !== sizeVal));
-    } else {
-      setSelectedSizes([...selectedSizes, sizeVal]);
-    }
+    const nextSizes = selectedSizes.includes(sizeVal)
+      ? selectedSizes.filter(s => s !== sizeVal)
+      : [...selectedSizes, sizeVal];
+    setSelectedSizes(nextSizes);
+    setVariantStock(prev => remapVariantStockOnChange(prev, selectedSizes, nextSizes, selectedColors, selectedColors));
   };
 
     const handleSaveProduct = async (e) => {
@@ -9878,30 +9931,92 @@ export default function UnifiedAdminDashboard() {
 
         if (updateError) throw updateError;
 
-        // ⭐️ ធ្វើបច្ចុប្បន្នភាព Variants នៅពេលកែប្រែទំនិញ (Sync Variants on Edit) ⭐️
-        try {
-          if (matrixCombinations.length > 0) {
-            await supabase.from('product_variants').delete().eq('product_id', editingProductId);
-            const vPayload = matrixCombinations.map(c => ({
+        // ⭐️ ធ្វើបច្ចុប្បន្នភាព Variants នៅពេលកែប្រែទំនិញ (Smart In-Place Sync Variants on Edit) ⭐️
+        // រក្សាទុក ID ចាស់ៗ និងសម្អាត Variant ដែលបានដកចេញ កុំឱ្យបាត់ស្តុក ឬជាប់ទំហំចាស់ៗ
+        const { data: existingVars, error: fetchVarErr } = await supabase
+          .from('product_variants')
+          .select('*')
+          .eq('product_id', editingProductId);
+
+        if (fetchVarErr) throw fetchVarErr;
+
+        const normVarKey = (sz, col) => `${String(sz || '').trim().toLowerCase()}__${String(col || '').trim().toLowerCase()}`;
+        const existingPool = new Map();
+        (existingVars || []).forEach(ev => {
+          const k = normVarKey(ev.size, ev.color);
+          if (!existingPool.has(k)) existingPool.set(k, []);
+          existingPool.get(k).push(ev);
+        });
+
+        const matchedIds = new Set();
+        const toInsert = [];
+
+        for (const c of matrixCombinations) {
+          const k = normVarKey(c.size, c.color);
+          const list = existingPool.get(k);
+          const match = list && list.length > 0 ? list.shift() : null;
+          if (match) {
+            matchedIds.add(match.id);
+            const { error: updVarErr } = await supabase
+              .from('product_variants')
+              .update({
+                sku: c.sku,
+                size: c.size,
+                color: c.color,
+                stock_qty: c.stock_qty
+              })
+              .eq('id', match.id);
+            if (updVarErr) throw updVarErr;
+          } else {
+            toInsert.push({
               product_id: editingProductId,
               sku: c.sku,
               size: c.size,
               color: c.color,
               stock_qty: c.stock_qty
-            }));
-            await supabase.from('product_variants').insert(vPayload);
+            });
           }
-        } catch (vSyncErr) {
-          console.error('Error syncing variants on edit:', vSyncErr);
+        }
+
+        // លុប Variants ដែលមិនត្រូវការទៀត (រួមទាំងករណីដក Size/Color ចេញអស់)
+        const removedIds = (existingVars || [])
+          .filter(ev => !matchedIds.has(ev.id))
+          .map(ev => ev.id);
+
+        if (removedIds.length > 0) {
+          const { error: delVarErr } = await supabase
+            .from('product_variants')
+            .delete()
+            .in('id', removedIds);
+          if (delVarErr) {
+            // ប្រសិនបើជាប់ FK ពី stock_movements សូមផ្ដាច់ variant_id ជាមុនសិន រួចលុបម្ដងទៀត
+            await supabase
+              .from('stock_movements')
+              .update({ variant_id: null })
+              .in('variant_id', removedIds);
+            const { error: retryDelErr } = await supabase
+              .from('product_variants')
+              .delete()
+              .in('id', removedIds);
+            if (retryDelErr) throw retryDelErr;
+          }
+        }
+
+        if (toInsert.length > 0) {
+          const { error: insVarErr } = await supabase
+            .from('product_variants')
+            .insert(toInsert);
+          if (insVarErr) throw insVarErr;
         }
 
         setMessage('✅ កែប្រែទំនិញ និងស្តុកជម្រើសជោគជ័យ!');
+        setTimeout(() => setMessage(''), 4000);
         setToastNotification(`🎉 បានកែប្រែទំនិញ "${name}" ដោយជោគជ័យ!`);
         setTimeout(() => setToastNotification(null), 3500);
         setEditingProductId(null);
         editingProductIdRef.current = null;
         restoreNewProductFormSnapshot();
-        fetchProducts();
+        await fetchProducts();
         setActiveTab('inventory');
       } else {
         // ⭐️ ១. បញ្ចូលផលិតផលថ្មីទៅតារាង products
@@ -10226,6 +10341,18 @@ export default function UnifiedAdminDashboard() {
     setEditingProductId(product.id);
     setActiveTab('edit_product');
 
+    // ២.២ សម្អាត State ចាស់ៗ (Sizes, Colors, Variant Stock, Toast) មុននឹង Load ទំនិញថ្មី កុំឱ្យជាប់ទិន្នន័យចាស់ច្រឡំគ្នា
+    setMessage('');
+    setSelectedSizes([]);
+    setSelectedColors([]);
+    setColor('');
+    setCustomTextSize('');
+    setVariantStock({});
+    setDisabledVariants([]);
+    setBulkVariantStockInput('');
+    setDetailImages([]);
+    setDetailImageUrlInput('');
+
     // ៣. បំពេញព័ត៌មានទូទៅ (General Information)
     setName(product.name || '');
     setSku(product.sku || product.barcode || '');
@@ -10247,9 +10374,8 @@ export default function UnifiedAdminDashboard() {
     setWholesalePrice(product.wholesale_price ? product.wholesale_price.toString() : '');
     setWholesaleDiscount(product.wholesale_discount ? product.wholesale_discount.toString() : '');
     setRetailDiscount(product.retail_discount ? product.retail_discount.toString() : '');
-    setStockQty(product.stock_qty ? product.stock_qty.toString() : '0');
+    setStockQty(product.stock_qty !== undefined && product.stock_qty !== null ? product.stock_qty.toString() : '0');
     setLowStockAlert(product.low_stock_alert ? product.low_stock_alert.toString() : '5');
-    setColor(product.color || '');
 
     // ៥. វិចិត្រសាលរូបភាព (Media Gallery) - ប្រមូលគ្រប់រូបភាពទាំងអស់ (image_url, images, detail_images)
     const parsedProd = typeof parseProductMeta === 'function' ? parseProductMeta(product) : product;
@@ -10276,57 +10402,133 @@ export default function UnifiedAdminDashboard() {
     setSelectedCoverIndex(0);
     setFile(null);
 
-    // ៦. ទាញយក និងកំណត់ ទំហំ ពណ៌ និងតារាងស្តុក (Variants & Stock Matrix)
+    // ៦. ទាញយក និងកំណត់ ទំហំ ពណ៌ និងតារាងស្តុក (Variants & Stock Matrix) យ៉ាងត្រឹមត្រូវ ១០០%
+    const distributeStockEvenly = (keys, totalAmount) => {
+      const map = {};
+      const list = Array.isArray(keys) ? keys : [];
+      const total = Math.max(0, parseInt(totalAmount, 10) || 0);
+      if (list.length === 0 || total === 0) return map;
+      const base = Math.floor(total / list.length);
+      let rem = total % list.length;
+      list.forEach(k => {
+        const val = base + (rem > 0 ? 1 : 0);
+        if (rem > 0) rem--;
+        map[k] = val.toString();
+      });
+      return map;
+    };
+
     try {
-      const { data: dbVars } = await supabase
-        .from('product_variants')
-        .select('*')
-        .eq('product_id', product.id);
+      let resolvedVars = [];
+      try {
+        const { data: dbVars, error: dbVarErr } = await supabase
+          .from('product_variants')
+          .select('*')
+          .eq('product_id', product.id);
+        if (!dbVarErr && Array.isArray(dbVars) && dbVars.length > 0) {
+          resolvedVars = dbVars;
+        } else if (Array.isArray(product.product_variants) && product.product_variants.length > 0) {
+          resolvedVars = product.product_variants;
+        }
+      } catch (_) {
+        if (Array.isArray(product.product_variants) && product.product_variants.length > 0) {
+          resolvedVars = product.product_variants;
+        }
+      }
 
-      if (dbVars && dbVars.length > 0) {
-        const extractedSizes = Array.from(new Set(dbVars.map(v => v.size).filter(s => s && s !== 'Free Size' && s !== 'N/A')));
-        const extractedColors = Array.from(new Set(dbVars.map(v => v.color).filter(c => c && c.trim() !== '')));
+      const productColors = product.color
+        ? String(product.color).split(',').map(c => c.trim()).filter(Boolean)
+        : [];
+
+      if (resolvedVars.length > 0) {
+        const extractedSizes = Array.from(new Set(
+          resolvedVars
+            .map(v => String(v.size || '').trim())
+            .filter(s => s && s !== 'Free Size' && s !== 'N/A')
+        ));
+        const extractedColors = Array.from(new Set(
+          resolvedVars
+            .map(v => String(v.color || '').trim())
+            .filter(Boolean)
+        ));
+
+        // ប្រើពណ៌ពី variants ជាគោល; បើ variants គ្មានពណ៌ តែ product.color មាន ១ ពណ៌ រក្សាពណ៌នោះ និងផ្គូផ្គង Key កុំឱ្យបាត់ស្តុក
+        const finalColors = extractedColors.length > 0
+          ? extractedColors
+          : (productColors.length === 1 ? productColors : []);
+
         const loadedStock = {};
+        const addStockToKey = (key, qty) => {
+          const prev = parseInt(loadedStock[key], 10) || 0;
+          const next = prev + (Number(qty) || 0);
+          loadedStock[key] = next.toString();
+        };
 
-        dbVars.forEach(v => {
-          if (v.size && v.color) {
-            loadedStock[`${v.size}__${v.color}`] = v.stock_qty.toString();
-          } else if (v.size) {
-            loadedStock[v.size] = v.stock_qty.toString();
-          } else if (v.color) {
-            loadedStock[v.color] = v.stock_qty.toString();
+        resolvedVars.forEach(v => {
+          const cleanSize = String(v.size || '').trim();
+          const cleanColor = String(v.color || '').trim();
+          const hasValidSize = Boolean(cleanSize && cleanSize !== 'Free Size' && cleanSize !== 'N/A');
+
+          if (extractedSizes.length > 0 && finalColors.length > 0) {
+            if (hasValidSize) {
+              const targetColor = cleanColor || finalColors[0];
+              addStockToKey(`${cleanSize}__${targetColor}`, v.stock_qty);
+            }
+          } else if (extractedSizes.length > 0) {
+            if (hasValidSize) {
+              addStockToKey(cleanSize, v.stock_qty);
+            }
+          } else if (finalColors.length > 0) {
+            const targetColor = cleanColor || finalColors[0];
+            addStockToKey(targetColor, v.stock_qty);
           }
         });
 
-        if (extractedSizes.length > 0) setSelectedSizes(extractedSizes);
-        if (extractedColors.length > 0) {
-          setSelectedColors(extractedColors);
-          setColor(extractedColors.join(', '));
-        }
+        setSelectedSizes(extractedSizes);
+        setSelectedColors(finalColors);
+        setColor(finalColors.join(', '));
         setVariantStock(loadedStock);
+
+        const totalFromVars = resolvedVars.reduce((sum, v) => sum + (Number(v.stock_qty) || 0), 0);
+        setStockQty(totalFromVars.toString());
       } else {
-        if (product.size && product.size !== 'N/A') {
-          if (product.size.includes(':')) {
-            const pairs = product.size.split(', ');
+        setSelectedColors(productColors);
+        setColor(productColors.join(', '));
+
+        const rawSize = product.size ? String(product.size).trim() : '';
+        if (rawSize && rawSize !== 'N/A' && rawSize !== 'Free Size') {
+          if (rawSize.includes(':')) {
+            const pairs = rawSize.split(',').map(p => p.trim()).filter(Boolean);
             const loadedSizes = [];
             const loadedStock = {};
             pairs.forEach(pair => {
               const [sz, qty] = pair.split(':');
-              if (sz) {
-                loadedSizes.push(sz.trim());
-                loadedStock[sz.trim()] = (qty || '0').trim();
+              const cleanSz = (sz || '').trim();
+              if (cleanSz) {
+                if (!loadedSizes.includes(cleanSz)) loadedSizes.push(cleanSz);
+                const key = productColors.length > 0 ? `${cleanSz}__${productColors[0]}` : cleanSz;
+                loadedStock[key] = ((parseInt(qty, 10) || 0)).toString();
               }
             });
             setSelectedSizes(loadedSizes);
             setVariantStock(loadedStock);
           } else {
-            setSelectedSizes(product.size.split(',').map(s => s.trim()).filter(Boolean));
-            setVariantStock({});
+            const loadedSizes = Array.from(new Set(
+              rawSize.split(',').map(s => s.trim()).filter(s => s && s !== 'N/A' && s !== 'Free Size')
+            ));
+            setSelectedSizes(loadedSizes);
+            if (loadedSizes.length > 0 && productColors.length > 0) {
+              const keys = [];
+              loadedSizes.forEach(sz => productColors.forEach(col => keys.push(`${sz}__${col}`)));
+              setVariantStock(distributeStockEvenly(keys, product.stock_qty));
+            } else if (loadedSizes.length > 0) {
+              setVariantStock(distributeStockEvenly(loadedSizes, product.stock_qty));
+            } else if (productColors.length > 0) {
+              setVariantStock(distributeStockEvenly(productColors, product.stock_qty));
+            }
           }
-        }
-        if (product.color) {
-          const colorsList = product.color.split(',').map(c => c.trim()).filter(Boolean);
-          setSelectedColors(colorsList);
+        } else if (productColors.length > 0) {
+          setVariantStock(distributeStockEvenly(productColors, product.stock_qty));
         }
       }
     } catch (_) {}
@@ -10413,6 +10615,10 @@ export default function UnifiedAdminDashboard() {
 
         // ⚡ មុខងាររើស Size តាម Preset (World-Class Category Templates)
     const applySizePreset = (type) => {
+      const updateSelectedSizesSafely = (nextSizes) => {
+        setSelectedSizes(nextSizes);
+        setVariantStock(prev => remapVariantStockOnChange(prev, selectedSizes, nextSizes, selectedColors, selectedColors));
+      };
       if (type === 'men') {
         const menSizes = ['39', '40', '41', '42', '43', '44', '45'];
         setAvailableSizes(prev => {
@@ -10420,7 +10626,7 @@ export default function UnifiedAdminDashboard() {
           menSizes.forEach(s => { if (!next.includes(s)) next.push(s); });
           return next;
         });
-        setSelectedSizes(menSizes);
+        updateSelectedSizesSafely(menSizes);
       } else if (type === 'women') {
         const womenSizes = ['35', '36', '37', '38', '39', '40'];
         setAvailableSizes(prev => {
@@ -10428,7 +10634,7 @@ export default function UnifiedAdminDashboard() {
           womenSizes.forEach(s => { if (!next.includes(s)) next.push(s); });
           return next;
         });
-        setSelectedSizes(womenSizes);
+        updateSelectedSizesSafely(womenSizes);
       } else if (type === 'shoes') {
         const shoeSizes = ['35', '36', '37', '38', '39', '40', '41', '42', '43', '44', '45'];
         setAvailableSizes(prev => {
@@ -10436,7 +10642,7 @@ export default function UnifiedAdminDashboard() {
           shoeSizes.forEach(s => { if (!next.includes(s)) next.push(s); });
           return next;
         });
-        setSelectedSizes(shoeSizes);
+        updateSelectedSizesSafely(shoeSizes);
       } else if (type === 'clothes') {
         const clothSizes = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
         setAvailableSizes(prev => {
@@ -10444,7 +10650,7 @@ export default function UnifiedAdminDashboard() {
           clothSizes.forEach(s => { if (!next.includes(s)) next.push(s); });
           return next;
         });
-        setSelectedSizes(clothSizes);
+        updateSelectedSizesSafely(clothSizes);
       } else if (type === 'drinks') {
         const drinkSizes = ['កែវតូច (S)', 'កែវកណ្តាល (M)', 'កែវធំ (L)'];
         setAvailableSizes(prev => {
@@ -10452,7 +10658,7 @@ export default function UnifiedAdminDashboard() {
           drinkSizes.forEach(s => { if (!next.includes(s)) next.push(s); });
           return next;
         });
-        setSelectedSizes(drinkSizes);
+        updateSelectedSizesSafely(drinkSizes);
       } else if (type === 'weight') {
         const weightSizes = ['100g', '250g', '500g', '1kg'];
         setAvailableSizes(prev => {
@@ -10460,14 +10666,15 @@ export default function UnifiedAdminDashboard() {
           weightSizes.forEach(s => { if (!next.includes(s)) next.push(s); });
           return next;
         });
-        setSelectedSizes(weightSizes);
+        updateSelectedSizesSafely(weightSizes);
       } else if (type === 'freesize') {
         setAvailableSizes(prev => prev.includes('Free Size') ? prev : [...prev, 'Free Size']);
-        setSelectedSizes(prev => prev.includes('Free Size') ? prev : [...prev, 'Free Size']);
+        const nextSizes = selectedSizes.includes('Free Size') ? selectedSizes : [...selectedSizes, 'Free Size'];
+        updateSelectedSizesSafely(nextSizes);
       } else if (type === 'all') {
-        setSelectedSizes([...availableSizes]);
+        updateSelectedSizesSafely([...availableSizes]);
       } else if (type === 'none') {
-        setSelectedSizes([]);
+        updateSelectedSizesSafely([]);
       } else if (type === 'clear_available') {
         showConfirmModal({
           title: 'លុបទំហំទាំងអស់ (Clear All Sizes)',
@@ -10479,7 +10686,7 @@ export default function UnifiedAdminDashboard() {
         }).then((ok) => {
           if (ok) {
             setAvailableSizes([]);
-            setSelectedSizes([]);
+            updateSelectedSizesSafely([]);
           }
         });
       }
@@ -10502,6 +10709,7 @@ export default function UnifiedAdminDashboard() {
           return next;
         });
       } else if (type === 'none') {
+        setVariantStock(prev => remapVariantStockOnChange(prev, selectedSizes, selectedSizes, selectedColors, []));
         setSelectedColors([]);
         setColor('');
       } else if (type === 'clear_available') {
@@ -10514,6 +10722,7 @@ export default function UnifiedAdminDashboard() {
           icon: '⚠️'
         }).then((ok) => {
           if (ok) {
+            setVariantStock(prev => remapVariantStockOnChange(prev, selectedSizes, selectedSizes, selectedColors, []));
             setAvailableColors([]);
             setSelectedColors([]);
             setColor('');
@@ -11181,71 +11390,92 @@ export default function UnifiedAdminDashboard() {
 
                 {/* Available Sizes List & Inline Creator */}
                 <div>
-                  {availableSizes.length === 0 ? (
-                    <div className="border-2 border-dashed border-slate-200 rounded-2xl p-5 text-center bg-slate-50/70 mb-3 space-y-2">
-                      <div className="w-10 h-10 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center mx-auto text-lg shadow-2xs">
-                        📐
-                      </div>
-                      <h5 className="text-xs font-black text-slate-800">
-                        កន្លែងទំនេរស្អាតសម្រាប់ហាងថ្មី (មិនជាប់ Size ពីហាងដើមឡើយ)
-                      </h5>
-                      <p className="text-[11px] text-slate-500 font-medium max-w-lg mx-auto">
-                        ហាងរបស់អ្នកមានសិទ្ធិបង្កើត Size ផ្ទាល់ខ្លួនបានដោយសេរី! អ្នកអាចវាយបញ្ចូល Size ផ្ទាល់ខ្លួនខាងក្រោម (ឧ. S, M, L, XL ឬ 500g) ឬចុចលើគំរូរហ័សខាងលើ។
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap gap-2 mb-3">
-                      {availableSizes.map((sz, idx) => {
-                        const isSelected = selectedSizes.includes(sz);
-                        return (
-                          <div 
-                            key={sz} 
-                            draggable
-                            onDragStart={() => handleSizeDragStart(idx)}
-                            onDragOver={(e) => handleSizeDragOver(e, idx)}
-                            onDragEnd={handleSizeDragEnd}
-                            className="relative inline-flex items-center cursor-grab active:cursor-grabbing group"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => toggleSize(sz)}
-                              className={`px-3.5 py-2.5 rounded-2xl font-black text-xs transition-all border-2 flex items-center gap-1.5 shadow-2xs cursor-pointer ${
-                                isSelected
-                                  ? 'bg-[#ff6a00] text-white border-[#ff6a00] shadow-md shadow-orange-500/20 scale-105'
-                                  : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                              }`}
-                            >
-                              {isSelected && <span>✓</span>}
-                              <span>{sz}</span>
-                            </button>
-                            
-                            <button
-                              type="button"
-                              onClick={async (e) => {
-                                e.stopPropagation();
-                                const ok = await showConfirmModal({
-                                  title: 'លុបទំហំទំនិញ (Delete Size)',
-                                  message: `តើបងពិតជាចង់លុបទំហំ [${sz}] នេះចេញពីហាងមែនទេ?`,
-                                  confirmText: 'យល់ព្រមលុប',
-                                  cancelText: 'បោះបង់',
-                                  type: 'danger',
-                                  icon: '🗑️'
-                                });
-                                if (ok) {
-                                  setAvailableSizes(availableSizes.filter(s => s !== sz));
-                                  setSelectedSizes(selectedSizes.filter(s => s !== sz));
-                                }
-                              }}
-                              className="absolute -top-1.5 -right-1.5 bg-rose-500 hover:bg-rose-600 text-white rounded-full w-4 h-4 text-[10px] flex items-center justify-center shadow-xs opacity-0 group-hover:opacity-100 transition duration-200 z-10 cursor-pointer"
-                              title="លុបទំហំនេះចេញពីហាង"
-                            >
-                              ✕
-                            </button>
+                  {(() => {
+                    const extraProductSizes = selectedSizes.filter(s => !availableSizes.includes(s));
+                    if (availableSizes.length === 0 && extraProductSizes.length === 0) {
+                      return (
+                        <div className="border-2 border-dashed border-slate-200 rounded-2xl p-5 text-center bg-slate-50/70 mb-3 space-y-2">
+                          <div className="w-10 h-10 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center mx-auto text-lg shadow-2xs">
+                            📐
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                          <h5 className="text-xs font-black text-slate-800">
+                            កន្លែងទំនេរស្អាតសម្រាប់ហាងថ្មី (មិនជាប់ Size ពីហាងដើមឡើយ)
+                          </h5>
+                          <p className="text-[11px] text-slate-500 font-medium max-w-lg mx-auto">
+                            ហាងរបស់អ្នកមានសិទ្ធិបង្កើត Size ផ្ទាល់ខ្លួនបានដោយសេរី! អ្នកអាចវាយបញ្ចូល Size ផ្ទាល់ខ្លួនខាងក្រោម (ឧ. S, M, L, XL ឬ 500g) ឬចុចលើគំរូរហ័សខាងលើ។
+                          </p>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="flex flex-wrap gap-2 mb-3">
+                        {availableSizes.map((sz, idx) => {
+                          const isSelected = selectedSizes.includes(sz);
+                          return (
+                            <div 
+                              key={sz} 
+                              draggable
+                              onDragStart={() => handleSizeDragStart(idx)}
+                              onDragOver={(e) => handleSizeDragOver(e, idx)}
+                              onDragEnd={handleSizeDragEnd}
+                              className="relative inline-flex items-center cursor-grab active:cursor-grabbing group"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => toggleSize(sz)}
+                                className={`px-3.5 py-2.5 rounded-2xl font-black text-xs transition-all border-2 flex items-center gap-1.5 shadow-2xs cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-[#ff6a00] text-white border-[#ff6a00] shadow-md shadow-orange-500/20 scale-105'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                                }`}
+                              >
+                                {isSelected && <span>✓</span>}
+                                <span>{sz}</span>
+                              </button>
+                              
+                              <button
+                                type="button"
+                                onClick={async (e) => {
+                                  e.stopPropagation();
+                                  const ok = await showConfirmModal({
+                                    title: 'លុបទំហំទំនិញ (Delete Size)',
+                                    message: `តើបងពិតជាចង់លុបទំហំ [${sz}] នេះចេញពីហាងមែនទេ?`,
+                                    confirmText: 'យល់ព្រមលុប',
+                                    cancelText: 'បោះបង់',
+                                    type: 'danger',
+                                    icon: '🗑️'
+                                  });
+                                  if (ok) {
+                                    const nextSizes = selectedSizes.filter(s => s !== sz);
+                                    setAvailableSizes(availableSizes.filter(s => s !== sz));
+                                    setSelectedSizes(nextSizes);
+                                    setVariantStock(prev => remapVariantStockOnChange(prev, selectedSizes, nextSizes, selectedColors, selectedColors));
+                                  }
+                                }}
+                                className="absolute -top-1.5 -right-1.5 bg-rose-500 hover:bg-rose-600 text-white rounded-full w-4 h-4 text-[10px] flex items-center justify-center shadow-xs opacity-0 group-hover:opacity-100 transition duration-200 z-10 cursor-pointer"
+                                title="លុបទំហំនេះចេញពីហាង"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          );
+                        })}
+                        {extraProductSizes.map((sz) => (
+                          <button
+                            key={`extra_${sz}`}
+                            type="button"
+                            onClick={() => toggleSize(sz)}
+                            title="ទំហំដែលមានស្រាប់លើទំនិញនេះ (ចុចដើម្បីដកចេញ)"
+                            className="px-3.5 py-2.5 rounded-2xl font-black text-xs transition-all border-2 flex items-center gap-1.5 shadow-md bg-amber-500 text-white border-amber-500 hover:bg-rose-500 hover:border-rose-500 cursor-pointer"
+                          >
+                            <span>✓</span>
+                            <span>{sz}</span>
+                            <span className="text-[10px] opacity-85 ml-0.5">✕</span>
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
 
                   {/* Inline Create / Add Size */}
                   <div className="flex items-center gap-2 max-w-md">
@@ -11256,10 +11486,14 @@ export default function UnifiedAdminDashboard() {
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
-                          if (newSizeInput.trim() && !availableSizes.includes(newSizeInput.trim())) {
-                            const val = newSizeInput.trim();
-                            setAvailableSizes(prev => [...prev, val]);
-                            setSelectedSizes(prev => [...prev, val]);
+                          const val = newSizeInput.trim();
+                          if (val) {
+                            if (!availableSizes.includes(val)) setAvailableSizes(prev => [...prev, val]);
+                            if (!selectedSizes.includes(val)) {
+                              const nextSizes = [...selectedSizes, val];
+                              setSelectedSizes(nextSizes);
+                              setVariantStock(prev => remapVariantStockOnChange(prev, selectedSizes, nextSizes, selectedColors, selectedColors));
+                            }
                             setNewSizeInput('');
                           }
                         }
@@ -11270,10 +11504,14 @@ export default function UnifiedAdminDashboard() {
                     <button 
                       type="button"
                       onClick={() => {
-                        if (newSizeInput.trim() && !availableSizes.includes(newSizeInput.trim())) {
-                          const val = newSizeInput.trim();
-                          setAvailableSizes(prev => [...prev, val]);
-                          setSelectedSizes(prev => [...prev, val]);
+                        const val = newSizeInput.trim();
+                        if (val) {
+                          if (!availableSizes.includes(val)) setAvailableSizes(prev => [...prev, val]);
+                          if (!selectedSizes.includes(val)) {
+                            const nextSizes = [...selectedSizes, val];
+                            setSelectedSizes(nextSizes);
+                            setVariantStock(prev => remapVariantStockOnChange(prev, selectedSizes, nextSizes, selectedColors, selectedColors));
+                          }
                           setNewSizeInput('');
                         }
                       }}
@@ -11284,12 +11522,21 @@ export default function UnifiedAdminDashboard() {
                     </button>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 mt-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2.5 text-xs">
                     <span className="text-slate-400 font-bold">ទំហំបានជ្រើសរើសសម្រាប់ទំនិញនេះ ({selectedSizes.length}):</span>
                     {selectedSizes.length > 0 ? (
-                      <span className="font-black text-[#ff6a00] bg-orange-50 px-2.5 py-0.5 rounded-lg border border-orange-100">
-                        {selectedSizes.join(', ')}
-                      </span>
+                      selectedSizes.map(sz => (
+                        <button
+                          key={`chip_${sz}`}
+                          type="button"
+                          onClick={() => toggleSize(sz)}
+                          title={`ចុចដើម្បីដក Size ${sz} ចេញ`}
+                          className="inline-flex items-center gap-1 font-black text-[#ff6a00] bg-orange-50 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 px-2 py-0.5 rounded-lg border border-orange-200 transition cursor-pointer"
+                        >
+                          <span>{sz}</span>
+                          <span className="text-[10px] opacity-70">✕</span>
+                        </button>
+                      ))
                     ) : (
                       <span className="text-slate-400 italic">
                         មិនទាន់បានជ្រើសរើសទំហំ (មុខទំនិញទូទៅ មិនបាច់បែងចែក Size)
@@ -11346,73 +11593,95 @@ export default function UnifiedAdminDashboard() {
                   </div>
                 </div>
 
-                {availableColors.length === 0 ? (
-                  <div className="border-2 border-dashed border-slate-200 rounded-2xl p-5 text-center bg-slate-50/70 mb-3 space-y-2">
-                    <div className="w-10 h-10 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mx-auto text-lg shadow-2xs">
-                      🎨
-                    </div>
-                    <h5 className="text-xs font-black text-slate-800">
-                      កន្លែងទំនេរស្អាតសម្រាប់ហាងថ្មី (មិនជាប់ពណ៌ពីហាងដើមឡើយ)
-                    </h5>
-                    <p className="text-[11px] text-slate-500 font-medium max-w-lg mx-auto">
-                      អ្នកអាចវាយបញ្ចូលពណ៌ផ្ទាល់ខ្លួនខាងក្រោម ឬចុចលើគំរូពណ៌ស្តង់ដារខាងលើ ដើម្បីចាប់ផ្តើម!
-                    </p>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-2.5 mb-3">
-                    {availableColors.map((col, idx) => {
-                      const isSelected = selectedColors.includes(col) || color === col;
-                      return (
-                        <div 
-                          key={col} 
-                          draggable
-                          onDragStart={() => handleColorDragStart(idx)}
-                          onDragOver={(e) => handleColorDragOver(e, idx)}
-                          onDragEnd={handleColorDragEnd}
-                          className="relative inline-flex items-center cursor-grab active:cursor-grabbing group"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => toggleColor(col)}
-                            className={`px-3.5 py-2.5 rounded-2xl text-xs font-bold border-2 transition-all flex items-center gap-2 shadow-2xs cursor-pointer ${
-                              isSelected
-                                ? 'bg-slate-900 text-white border-slate-900 shadow-md scale-105'
-                                : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                            }`}
-                          >
-                            <span className={`w-3.5 h-3.5 rounded-full border ${getColorDotClass(col)}`}></span>
-                            <span>{col}</span>
-                            {isSelected && <span className="text-emerald-400 font-black ml-0.5">✓</span>}
-                          </button>
-                          
-                          <button
-                            type="button"
-                            onClick={async (e) => {
-                              e.stopPropagation();
-                              const ok = await showConfirmModal({
-                                title: 'លុបពណ៌ទំនិញ (Delete Color)',
-                                message: `តើបងពិតជាចង់លុបពណ៌ [${col}] នេះចេញពីហាងមែនទេ?`,
-                                confirmText: 'យល់ព្រមលុប',
-                                cancelText: 'បោះបង់',
-                                type: 'danger',
-                                icon: '🎨'
-                              });
-                              if (ok) {
-                                setAvailableColors(availableColors.filter(c => c !== col));
-                                setSelectedColors(selectedColors.filter(c => c !== col));
-                                if (color === col) setColor('');
-                              }
-                            }}
-                            className="absolute -top-1.5 -right-1.5 bg-rose-500 hover:bg-rose-600 text-white rounded-full w-4 h-4 text-[10px] flex items-center justify-center shadow-xs opacity-0 group-hover:opacity-100 transition duration-200 z-10 cursor-pointer"
-                            title="លុប Color នេះចេញពីហាង"
-                          >
-                            ✕
-                          </button>
+                {(() => {
+                  const extraProductColors = selectedColors.filter(c => !availableColors.includes(c));
+                  if (availableColors.length === 0 && extraProductColors.length === 0) {
+                    return (
+                      <div className="border-2 border-dashed border-slate-200 rounded-2xl p-5 text-center bg-slate-50/70 mb-3 space-y-2">
+                        <div className="w-10 h-10 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mx-auto text-lg shadow-2xs">
+                          🎨
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
+                        <h5 className="text-xs font-black text-slate-800">
+                          កន្លែងទំនេរស្អាតសម្រាប់ហាងថ្មី (មិនជាប់ពណ៌ពីហាងដើមឡើយ)
+                        </h5>
+                        <p className="text-[11px] text-slate-500 font-medium max-w-lg mx-auto">
+                          អ្នកអាចវាយបញ្ចូលពណ៌ផ្ទាល់ខ្លួនខាងក្រោម ឬចុចលើគំរូពណ៌ស្តង់ដារខាងលើ ដើម្បីចាប់ផ្តើម!
+                        </p>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="flex flex-wrap gap-2.5 mb-3">
+                      {availableColors.map((col, idx) => {
+                        const isSelected = selectedColors.includes(col) || color === col;
+                        return (
+                          <div 
+                            key={col} 
+                            draggable
+                            onDragStart={() => handleColorDragStart(idx)}
+                            onDragOver={(e) => handleColorDragOver(e, idx)}
+                            onDragEnd={handleColorDragEnd}
+                            className="relative inline-flex items-center cursor-grab active:cursor-grabbing group"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => toggleColor(col)}
+                              className={`px-3.5 py-2.5 rounded-2xl text-xs font-bold border-2 transition-all flex items-center gap-2 shadow-2xs cursor-pointer ${
+                                isSelected
+                                  ? 'bg-slate-900 text-white border-slate-900 shadow-md scale-105'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                              }`}
+                            >
+                              <span className={`w-3.5 h-3.5 rounded-full border ${getColorDotClass(col)}`}></span>
+                              <span>{col}</span>
+                              {isSelected && <span className="text-emerald-400 font-black ml-0.5">✓</span>}
+                            </button>
+                            
+                            <button
+                              type="button"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                const ok = await showConfirmModal({
+                                  title: 'លុបពណ៌ទំនិញ (Delete Color)',
+                                  message: `តើបងពិតជាចង់លុបពណ៌ [${col}] នេះចេញពីហាងមែនទេ?`,
+                                  confirmText: 'យល់ព្រមលុប',
+                                  cancelText: 'បោះបង់',
+                                  type: 'danger',
+                                  icon: '🎨'
+                                });
+                                if (ok) {
+                                  const nextColors = selectedColors.filter(c => c !== col);
+                                  setAvailableColors(availableColors.filter(c => c !== col));
+                                  setSelectedColors(nextColors);
+                                  setColor(nextColors.join(', '));
+                                  setVariantStock(prev => remapVariantStockOnChange(prev, selectedSizes, selectedSizes, selectedColors, nextColors));
+                                }
+                              }}
+                              className="absolute -top-1.5 -right-1.5 bg-rose-500 hover:bg-rose-600 text-white rounded-full w-4 h-4 text-[10px] flex items-center justify-center shadow-xs opacity-0 group-hover:opacity-100 transition duration-200 z-10 cursor-pointer"
+                              title="លុប Color នេះចេញពីហាង"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        );
+                      })}
+                      {extraProductColors.map((col) => (
+                        <button
+                          key={`extra_col_${col}`}
+                          type="button"
+                          onClick={() => toggleColor(col)}
+                          title="ពណ៌ដែលមានស្រាប់លើទំនិញនេះ (ចុចដើម្បីដកចេញ)"
+                          className="px-3.5 py-2.5 rounded-2xl text-xs font-bold border-2 transition-all flex items-center gap-2 shadow-md cursor-pointer bg-slate-900 text-white border-amber-400 hover:bg-rose-600 hover:border-rose-600"
+                        >
+                          <span className={`w-3.5 h-3.5 rounded-full border ${getColorDotClass(col)}`}></span>
+                          <span>{col}</span>
+                          <span className="text-emerald-400 font-black ml-0.5">✓</span>
+                          <span className="text-[10px] opacity-80">✕</span>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
 
                 {/* Inline Add Color */}
                 <div className="flex items-center gap-2 max-w-sm">
@@ -11423,10 +11692,10 @@ export default function UnifiedAdminDashboard() {
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
-                        if (newColorInput.trim() && !availableColors.includes(newColorInput.trim())) {
-                          const trimmed = newColorInput.trim();
-                          setAvailableColors(prev => [...prev, trimmed]);
-                          toggleColor(trimmed);
+                        const trimmed = newColorInput.trim();
+                        if (trimmed) {
+                          if (!availableColors.includes(trimmed)) setAvailableColors(prev => [...prev, trimmed]);
+                          if (!selectedColors.includes(trimmed)) toggleColor(trimmed);
                           setNewColorInput('');
                         }
                       }
@@ -11437,10 +11706,10 @@ export default function UnifiedAdminDashboard() {
                   <button 
                     type="button"
                     onClick={() => {
-                      if (newColorInput.trim() && !availableColors.includes(newColorInput.trim())) {
-                        const trimmed = newColorInput.trim();
-                        setAvailableColors(prev => [...prev, trimmed]);
-                        toggleColor(trimmed);
+                      const trimmed = newColorInput.trim();
+                      if (trimmed) {
+                        if (!availableColors.includes(trimmed)) setAvailableColors(prev => [...prev, trimmed]);
+                        if (!selectedColors.includes(trimmed)) toggleColor(trimmed);
                         setNewColorInput('');
                       }
                     }}
@@ -11450,12 +11719,22 @@ export default function UnifiedAdminDashboard() {
                   </button>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 mt-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
                   <span className="text-slate-400 font-bold">ពណ៌បានជ្រើសរើសសម្រាប់ទំនិញនេះ ({selectedColors.length}):</span>
                   {selectedColors.length > 0 ? (
-                    <span className="font-black text-slate-800 bg-slate-100 px-2.5 py-0.5 rounded-lg border border-slate-200">
-                      {selectedColors.join(', ')}
-                    </span>
+                    selectedColors.map(col => (
+                      <button
+                        key={`chip_col_${col}`}
+                        type="button"
+                        onClick={() => toggleColor(col)}
+                        title={`ចុចដើម្បីដកពណ៌ ${col} ចេញ`}
+                        className="inline-flex items-center gap-1 font-black text-slate-800 bg-slate-100 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 px-2 py-0.5 rounded-lg border border-slate-200 transition cursor-pointer"
+                      >
+                        <span className={`w-2.5 h-2.5 rounded-full border ${getColorDotClass(col)}`}></span>
+                        <span>{col}</span>
+                        <span className="text-[10px] opacity-70">✕</span>
+                      </button>
+                    ))
                   ) : (
                     <span className="text-slate-400 italic">
                       មិនទាន់បានជ្រើសរើសពណ៌ (ទំនិញគ្មានពណ៌ផ្សេងគ្នា)
@@ -11525,9 +11804,9 @@ export default function UnifiedAdminDashboard() {
                             const restoredTotal = variantMatrix.reduce((sum, itm) => sum + (parseInt(variantStock[itm.key]) || 0), 0);
                             setStockQty(restoredTotal.toString());
                           }}
-                          className="text-xs font-bold text-rose-600 hover:text-rose-700 bg-rose-50 px-3 py-2 rounded-xl border border-rose-200 transition"
+                          className="text-xs font-bold text-rose-600 hover:text-rose-700 bg-rose-50 px-3 py-2 rounded-xl border border-rose-200 transition cursor-pointer"
                         >
-                          ↺ ស្តារជម្រើស (${disabledVariants.length})
+                          {`↺ ស្តារជម្រើស (${disabledVariants.length})`}
                         </button>
                       )}
                     </div>
@@ -11547,58 +11826,69 @@ export default function UnifiedAdminDashboard() {
                     </div>
                   ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                      {visibleMatrix.map(item => (
-                        <div 
-                          key={item.key} 
-                          className="relative group bg-white border-2 border-blue-100 hover:border-blue-400 rounded-2xl p-3 flex flex-col items-center shadow-2xs transition"
-                        >
-                          <button
-                            type="button"
-                            title="លុបបន្សំនេះចោល (ប្រសិនគ្មានស្តុក)"
-                            onClick={() => {
-                              setDisabledVariants(prev => [...prev, item.key]);
-                              setVariantStock(prev => {
-                                const updated = { ...prev };
-                                delete updated[item.key];
-                                const newTotal = visibleMatrix
-                                  .filter(itm => itm.key !== item.key)
-                                  .reduce((sum, itm) => sum + (parseInt(updated[itm.key]) || 0), 0);
-                                setStockQty(newTotal.toString());
-                                return updated;
-                              });
-                            }}
-                            className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-600 text-rose-600 hover:text-white flex items-center justify-center text-xs font-black shadow-xs transition cursor-pointer z-10 border border-rose-200"
+                      {visibleMatrix.map(item => {
+                        const qtyVal = parseInt(variantStock[item.key], 10) || 0;
+                        return (
+                          <div 
+                            key={item.key} 
+                            className={`relative group bg-white border-2 rounded-2xl p-3 flex flex-col items-center shadow-2xs transition ${
+                              qtyVal > 0
+                                ? 'border-emerald-300 hover:border-emerald-500 bg-emerald-50/20'
+                                : 'border-blue-100 hover:border-blue-400'
+                            }`}
                           >
-                            ✕
-                          </button>
+                            <button
+                              type="button"
+                              title="លុបបន្សំនេះចោល (ប្រសិនគ្មានស្តុក)"
+                              onClick={() => {
+                                setDisabledVariants(prev => [...prev, item.key]);
+                                setVariantStock(prev => {
+                                  const updated = { ...prev };
+                                  delete updated[item.key];
+                                  const newTotal = visibleMatrix
+                                    .filter(itm => itm.key !== item.key)
+                                    .reduce((sum, itm) => sum + (parseInt(updated[itm.key]) || 0), 0);
+                                  setStockQty(newTotal.toString());
+                                  return updated;
+                                });
+                              }}
+                              className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-600 text-rose-600 hover:text-white flex items-center justify-center text-xs font-black shadow-xs transition cursor-pointer z-10 border border-rose-200"
+                            >
+                              ✕
+                            </button>
 
-                          <span className="text-xs font-black text-slate-800 text-center line-clamp-1 mb-0.5">
-                            {item.badge}
-                          </span>
-                          {item.sublabel && (
-                            <div className="flex items-center gap-1 text-[10px] text-slate-500 font-bold mb-2">
-                              <span className={`w-2 h-2 rounded-full ${getColorDotClass(item.sublabel)}`}></span>
-                              <span className="truncate max-w-[70px]">{item.sublabel}</span>
-                            </div>
-                          )}
-                          <input 
-                            type="number" 
-                            min="0"
-                            value={variantStock[item.key] || ''}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setVariantStock(prev => {
-                                const updated = { ...prev, [item.key]: val };
-                                const newTotal = visibleMatrix.reduce((sum, itm) => sum + (parseInt(updated[itm.key]) || 0), 0);
-                                setStockQty(newTotal.toString());
-                                return updated;
-                              });
-                            }}
-                            placeholder="0"
-                            className="w-full text-center border-2 border-slate-100 focus:border-[#ff6a00] rounded-xl p-2 text-sm font-black text-blue-700 bg-slate-50 focus:bg-white outline-none transition"
-                          />
-                        </div>
-                      ))}
+                            <span className="text-xs font-black text-slate-800 text-center line-clamp-1 mb-0.5">
+                              {item.badge}
+                            </span>
+                            {item.sublabel && (
+                              <div className="flex items-center gap-1 text-[10px] text-slate-500 font-bold mb-2">
+                                <span className={`w-2 h-2 rounded-full ${getColorDotClass(item.sublabel)}`}></span>
+                                <span className="truncate max-w-[70px]">{item.sublabel}</span>
+                              </div>
+                            )}
+                            <input 
+                              type="number" 
+                              min="0"
+                              value={variantStock[item.key] ?? ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setVariantStock(prev => {
+                                  const updated = { ...prev, [item.key]: val };
+                                  const newTotal = visibleMatrix.reduce((sum, itm) => sum + (parseInt(updated[itm.key]) || 0), 0);
+                                  setStockQty(newTotal.toString());
+                                  return updated;
+                                });
+                              }}
+                              placeholder="0"
+                              className={`w-full text-center border-2 rounded-xl p-2 text-sm font-black outline-none transition ${
+                                qtyVal > 0
+                                  ? 'border-emerald-200 focus:border-emerald-500 text-emerald-700 bg-white'
+                                  : 'border-slate-100 focus:border-[#ff6a00] text-blue-700 bg-slate-50 focus:bg-white'
+                              }`}
+                            />
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </>
@@ -12466,7 +12756,7 @@ export default function UnifiedAdminDashboard() {
               {editingProductId ? (
                 <button 
                   type="button" 
-                  onClick={handleResetProductForm}
+                  onClick={handleCancelEditProduct}
                   className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 py-3 rounded-2xl font-black text-xs transition active:scale-98 cursor-pointer"
                 >
                   ✕ បោះបង់ការកែប្រែ (Cancel Edit)
@@ -12486,8 +12776,8 @@ export default function UnifiedAdminDashboard() {
               <div className="pt-2 text-center">
                 <button
                   type="button"
-                  onClick={() => setActiveTab('inventory')}
-                  className="text-xs font-bold text-slate-400 hover:text-slate-600 hover:underline"
+                  onClick={() => editingProductId ? handleCancelEditProduct() : setActiveTab('inventory')}
+                  className="text-xs font-bold text-slate-400 hover:text-slate-600 hover:underline cursor-pointer"
                 >
                   ← ត្រឡប់ទៅមើលបញ្ជីស្តុកទំនិញ
                 </button>
@@ -33091,17 +33381,7 @@ export default function UnifiedAdminDashboard() {
                     onClick={() => {
                       const p = quickEditProduct;
                       setQuickEditProduct(null);
-                      editingProductIdRef.current = p.id;
-                      setActiveTab('upload');
-                      setEditingProductId(p.id);
-                      setName(p.name || '');
-                      setSku(p.sku || p.barcode || '');
-                      setCategory(p.category || (categories[0] ? categories[0].name : ''));
-                      setSellingPrice(p.price ? p.price.toString() : '');
-                      setCostPrice(p.cost_price ? p.cost_price.toString() : '');
-                      setWholesalePrice(p.wholesale_price ? p.wholesale_price.toString() : '');
-                      setWholesaleDiscount(p.wholesale_discount ? p.wholesale_discount.toString() : '0');
-                      setStock(p.stock_qty ? p.stock_qty.toString() : '0');
+                      handleStartEditProduct(p);
                     }}
                     className="text-xs text-blue-600 hover:text-blue-700 font-bold hover:underline cursor-pointer flex items-center gap-1"
                     title="បើកទម្រង់កែប្រែរូបភាព និងពណ៌/ទំហំពេញលេញ"
