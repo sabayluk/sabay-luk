@@ -8132,20 +8132,25 @@ export default function UnifiedAdminDashboard() {
   // ⭐️ Handler ពេលម៉ាស៊ីនស្កេន ឬកាមេរ៉ាស្កេនបាកូដបានជោគជ័យ (Universal Scanner Hook - Auto Add & Beep) ⭐️
   const handleUniversalBarcodeScan = (scannedCode) => {
     if (!scannedCode) return;
-    const query = scannedCode.trim().toLowerCase();
-    
+    const query = String(scannedCode).trim().toLowerCase();
+    if (!query) return;
+
     // ស្វែងរកទំនិញតាម SKU, Barcode, ID, ឬឈ្មោះ ក្នុងហាងសកម្ម
-    const matchedProduct = currentStoreProducts.find(p => 
-      (p.sku && p.sku.toLowerCase() === query) ||
-      (p.barcode && p.barcode.toLowerCase() === query) ||
-      (p.id && p.id.toLowerCase() === query) ||
-      (p.name && p.name.toLowerCase() === query)
-    ) || products.find(p => p.sku && p.sku.toLowerCase() === query);
+    const matchProduct = (p) =>
+      (p.sku != null && String(p.sku).trim().toLowerCase() === query) ||
+      (p.barcode != null && String(p.barcode).trim().toLowerCase() === query) ||
+      (p.id != null && String(p.id).trim().toLowerCase() === query) ||
+      (p.name != null && String(p.name).trim().toLowerCase() === query);
+
+    const matchedProduct =
+      currentStoreProducts.find(matchProduct) ||
+      products.find(matchProduct);
 
     if (matchedProduct) {
       if (scannerSoundEnabled) playScannerBeep();
-      setToastNotification(`🎯 ស្កេនបាន: ${matchedProduct.name} (${matchedProduct.sku || ''})`);
+      setToastNotification(`🎯 ស្កេនបាន: ${matchedProduct.name} (${matchedProduct.sku || matchedProduct.barcode || ''})`);
       setTimeout(() => setToastNotification(null), 2500);
+      setPosSearch('');
 
       // ប្រសិនបើបើក Option autoAddVariant ហើយទំនិញមានស្តុក ➔ បញ្ចូលកន្ត្រកភ្លាមៗ!
       if (scannerAutoAddVariant && matchedProduct.stock_qty > 0) {
@@ -8161,18 +8166,19 @@ export default function UnifiedAdminDashboard() {
     }
   };
 
-  // ៣. ស្កេនបាកូដ / SKU តាមក្តារចុច ឬកាំភ្លើងស្កេន USB/Bluetooth
+  // ⭐️ Ref ដើម្បីឱ្យ Global Keydown Listener ទទួលបាន state ថ្មីជានិច្ច (ជៀសវាង Stale Closure ពេល products ទើប Load រួច) ⭐️
+  const handleUniversalBarcodeScanRef = useRef(handleUniversalBarcodeScan);
+  handleUniversalBarcodeScanRef.current = handleUniversalBarcodeScan;
+
+  // ៣. ស្កេនបាកូដ / SKU តាមក្តារចុច ឬកាំភ្លើងស្កេន USB/Bluetooth ក្នុងប្រអប់ Search
   const handleBarcodeScan = (e) => {
     if (e.key === 'Enter' && posSearch.trim() !== '') {
-        playScannerBeep();
-      const query = posSearch.trim().toLowerCase();
-      const matchedProduct = products.find(p => p.sku && (p.sku.toLowerCase() === query || p.name.toLowerCase().includes(query)));
-      if (matchedProduct) {
-        handleProductClick(matchedProduct);
-      } else {
-        alert('❌ រកមិនឃើញទំនិញក្នុងប្រព័ន្ធទេ!');
-        setPosSearch('');
-      }
+      e.preventDefault();
+      e.stopPropagation();
+      barcodeGunBufferRef.current = '';
+      const code = posSearch.trim();
+      setPosSearch('');
+      handleUniversalBarcodeScan(code);
     }
   };
 
@@ -8248,12 +8254,12 @@ export default function UnifiedAdminDashboard() {
           if (buffer.length >= 2) {
             e.preventDefault();
             barcodeGunBufferRef.current = '';
-            handleUniversalBarcodeScan(buffer);
+            handleUniversalBarcodeScanRef.current?.(buffer);
             return;
           }
           barcodeGunBufferRef.current = '';
         } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
-          if (timeDiff > 120) {
+          if (timeDiff > 180) {
             barcodeGunBufferRef.current = e.key;
           } else {
             barcodeGunBufferRef.current += e.key;
