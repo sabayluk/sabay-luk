@@ -20405,6 +20405,50 @@ export default function UnifiedAdminDashboard() {
       return '';
     };
 
+    // ⭐️ ត្រួតពិនិត្យការកុម្ម៉ង់ជាន់គ្នាក្នុងថ្ងៃតែ ១ (៣ ចំណុច៖ លេខទូរសព្ទ + ទីតាំង + ម៉ូត/ទំហំ) ⭐️
+    const getDuplicateOrderMatches = (targetOrder) => {
+      if (!targetOrder || targetOrder.status === 'Cancelled' || targetOrder.status === 'Refunded') return [];
+      const targetDate = getOrderDateKey(targetOrder);
+      const normPhone = (ph) => String(ph || '').replace(/[\s\-()+]/g, '').trim();
+      const normAddr = (addr) => String(addr || '').replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+      const tPhone = normPhone(targetOrder.phone || targetOrder.phone_number);
+      const tAddr = normAddr(targetOrder.delivery_address || targetOrder.address);
+      if (!targetDate || !tPhone || tPhone.length < 6 || !tAddr) return [];
+
+      const tItems = (Array.isArray(targetOrder.items) ? targetOrder.items : [])
+        .filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title));
+      if (tItems.length === 0) return [];
+
+      const tId = String(targetOrder.order_id || targetOrder.id);
+
+      return (realOrders || []).filter(other => {
+        if (!other || other.status === 'Cancelled' || other.status === 'Refunded') return false;
+        const oId = String(other.order_id || other.id);
+        if (oId === tId) return false;
+        if (getOrderDateKey(other) !== targetDate) return false;
+
+        const oPhone = normPhone(other.phone || other.phone_number);
+        if (!oPhone || oPhone !== tPhone) return false;
+
+        const oAddr = normAddr(other.delivery_address || other.address);
+        if (!oAddr || oAddr !== tAddr) return false;
+
+        const oItems = (Array.isArray(other.items) ? other.items : [])
+          .filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title));
+
+        return tItems.some(tIt => {
+          const tModel = String(tIt.sku || tIt.id || tIt.name || tIt.title || '').trim().toLowerCase();
+          const tSize = String(tIt.size || '').trim().toLowerCase();
+          return oItems.some(oIt => {
+            const oModel = String(oIt.sku || oIt.id || oIt.name || oIt.title || '').trim().toLowerCase();
+            const oSize = String(oIt.size || '').trim().toLowerCase();
+            return tModel && oModel && tModel === oModel && tSize === oSize;
+          });
+        });
+      });
+    };
+
     // ⭐️ ជំនួយការត្រួតពិនិត្យការលក់ជំពាក់ (Credit Order Helpers with Automatic CRM Cross-Check) ⭐️
     const isCreditOrder = (o) => {
       if (!o) return false;
@@ -21557,10 +21601,22 @@ export default function UnifiedAdminDashboard() {
 
                       const displayId = order.order_id || order.id;
                       const orderItems = (Array.isArray(order.items) ? order.items : []).filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && (it.name || it.title));
+                      const duplicateMatches = getDuplicateOrderMatches(order);
 
                       return (
-                        <tr key={order.id} id={`order-row-${order.id}`} className={`hover:bg-gray-50/80 transition ${isCreditOrder(order) ? 'bg-rose-50/25 border-l-4 border-l-rose-500' : ''} ${highlightedOrderId === order.id ? 'bg-emerald-50 ring-2 ring-emerald-400 ring-inset animate-pulse' : ''}`}>
-                          <td className="px-6 py-4 font-black text-blue-600 text-xs">{displayId}</td>
+                        <tr key={order.id} id={`order-row-${order.id}`} className={`hover:bg-gray-50/80 transition ${duplicateMatches.length > 0 ? 'bg-amber-50/60 border-l-4 border-l-amber-500' : isCreditOrder(order) ? 'bg-rose-50/25 border-l-4 border-l-rose-500' : ''} ${highlightedOrderId === order.id ? 'bg-emerald-50 ring-2 ring-emerald-400 ring-inset animate-pulse' : ''}`}>
+                          <td className="px-6 py-4 font-black text-blue-600 text-xs">
+                            <div>{displayId}</div>
+                            {duplicateMatches.length > 0 && (
+                              <div
+                                title={`ជាន់ជាមួយ៖ ${duplicateMatches.map(d => d.order_id || d.id).join(', ')} (ថ្ងៃតែ១ + លេខទូរសព្ទ + ទីតាំង + ម៉ូត/ទំហំដូចគ្នា)`}
+                                className="mt-1 inline-flex items-center gap-1 bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black px-2 py-0.5 rounded-lg animate-pulse"
+                              >
+                                <span>⚠️</span>
+                                <span>កុម្ម៉ង់ជាន់គ្នា! បញ្ជាក់ម្តងទៀត</span>
+                              </div>
+                            )}
+                          </td>
                           
                           {/* ⭐️ រូបថតទំនិញដែលបានលក់ & Hover Zoom Preview ⭐️ */}
                           <td className="px-6 py-4">
@@ -22098,12 +22154,13 @@ export default function UnifiedAdminDashboard() {
                   const displayId = order.order_id || order.id;
                   const items = (order.items && Array.isArray(order.items) ? order.items : []).filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title));
                   const slipUrl = order.payment_slip_url || order.slip_url || (Array.isArray(order.items) && (order.items[0]?.payment_slip_url || order.items[0]?.slip_url));
+                  const duplicateMatches = getDuplicateOrderMatches(order);
 
                   return (
                     <div 
                       key={`mobile-order-${order.id}`}
                       id={`mobile-order-card-${order.id}`}
-                      className={`p-3.5 space-y-2.5 transition ${isCreditOrder(order) ? 'bg-rose-50/20 border-l-4 border-l-rose-500' : 'bg-white hover:bg-gray-50/60'} ${highlightedOrderId === order.id ? 'bg-emerald-50 ring-2 ring-emerald-400' : ''}`}
+                      className={`p-3.5 space-y-2.5 transition ${duplicateMatches.length > 0 ? 'bg-amber-50/50 border-l-4 border-l-amber-500' : isCreditOrder(order) ? 'bg-rose-50/20 border-l-4 border-l-rose-500' : 'bg-white hover:bg-gray-50/60'} ${highlightedOrderId === order.id ? 'bg-emerald-50 ring-2 ring-emerald-400' : ''}`}
                     >
                       {/* Top: Order ID + Type + Date */}
                       <div className="flex items-center justify-between gap-2">
@@ -22114,6 +22171,15 @@ export default function UnifiedAdminDashboard() {
                           <span className={`text-[9px] font-black px-1.5 py-0.5 rounded ${order.order_type === 'ONLINE' ? 'bg-orange-50 text-orange-600 border border-orange-200' : 'bg-gray-100 text-gray-700'}`}>
                             {order.order_type || 'POS'}
                           </span>
+                          {duplicateMatches.length > 0 && (
+                            <span
+                              title={`ជាន់ជាមួយ៖ ${duplicateMatches.map(d => d.order_id || d.id).join(', ')}`}
+                              className="inline-flex items-center gap-0.5 bg-amber-500 text-white text-[9px] font-black px-1.5 py-0.5 rounded-md shadow-2xs animate-pulse"
+                            >
+                              <span>⚠️</span>
+                              <span>កុម្ម៉ង់ជាន់គ្នា! បញ្ជាក់ម្តងទៀត</span>
+                            </span>
+                          )}
                           {isCreditOrder(order) && (
                             <span className="inline-flex items-center gap-0.5 bg-rose-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded-md shadow-2xs animate-pulse">
                               <span>⚠️</span>

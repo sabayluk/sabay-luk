@@ -2619,6 +2619,74 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     setCheckoutLoading(true);
 
     try {
+      // ⭐️ ពិនិត្យការកុម្ម៉ង់ជាន់គ្នាក្នុងថ្ងៃតែមួយ (៣ ចំណុច៖ លេខទូរសព្ទ + ទីតាំង + ម៉ូត/ទំហំ) ⭐️
+      try {
+        const normalizePhone = (ph) => String(ph || '').replace(/[\s\-()+]/g, '').trim();
+        const normalizeAddr = (addr) => String(addr || '')
+          .replace(/\[[^\]]*\]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .toLowerCase();
+
+        const selectedKhanObjCheck = isPhnomPenh ? PHNOM_PENH_KHANS.find(k => k.id === customerKhan) : null;
+        const khanLabelCheck = selectedKhanObjCheck ? `${selectedKhanObjCheck.nameKm} (${selectedKhanObjCheck.nameEn})` : '';
+        const candidateAddr = normalizeAddr(
+          isPhnomPenh && khanLabelCheck
+            ? `រាជធានីភ្នំពេញ - ${khanLabelCheck} - ${customerAddress.trim()}`
+            : `${customerProvince} - ${customerAddress.trim()}`
+        );
+        const candidatePhone = normalizePhone(customerPhone);
+
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
+
+        const { data: todayOrders } = await supabase
+          .from('orders')
+          .select('id, order_id, phone, phone_number, address, delivery_address, items, status, created_at')
+          .eq('store_id', currentStore?.id || 'store_default_sabayluk')
+          .gte('created_at', startOfToday.toISOString())
+          .neq('status', 'Cancelled');
+
+        if (Array.isArray(todayOrders) && todayOrders.length > 0 && candidatePhone) {
+          const dupOrder = todayOrders.find(existing => {
+            const exPhone = normalizePhone(existing.phone || existing.phone_number);
+            if (!exPhone || exPhone !== candidatePhone) return false;
+
+            const exAddr = normalizeAddr(existing.delivery_address || existing.address);
+            if (!exAddr || !candidateAddr || exAddr !== candidateAddr) return false;
+
+            const exItems = Array.isArray(existing.items)
+              ? existing.items.filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && (it.name || it.title))
+              : [];
+
+            return cart.some(cItem => {
+              const cModel = String(cItem.sku || cItem.id || cItem.name || '').trim().toLowerCase();
+              const cSize = String(cItem.size || '').trim().toLowerCase();
+              return exItems.some(exIt => {
+                const exModel = String(exIt.sku || exIt.id || exIt.name || exIt.title || '').trim().toLowerCase();
+                const exSize = String(exIt.size || '').trim().toLowerCase();
+                return cModel && exModel && cModel === exModel && cSize === exSize;
+              });
+            });
+          });
+
+          if (dupOrder) {
+            const confirmed = window.confirm(
+              `⚠️ ប្រព័ន្ធពិនិត្យឃើញថាមានការកុម្ម៉ង់ជាន់គ្នាក្នុងថ្ងៃនេះរួចហើយ (#${dupOrder.order_id || dupOrder.id})!\n\n` +
+              `• លេខទូរសព្ទ: ${customerPhone.trim()}\n` +
+              `• ទីតាំង និង ម៉ូត/ទំហំទំនិញ: ដូចគ្នា\n\n` +
+              `តើអ្នកប្រាកដថាចង់បញ្ជាទិញម្តងទៀតមែនទេ? (សូមចុច OK ដើម្បីបញ្ជាក់ ឬ Cancel ដើម្បីបោះបង់)`
+            );
+            if (!confirmed) {
+              setCheckoutLoading(false);
+              return;
+            }
+          }
+        }
+      } catch (dupCheckErr) {
+        console.warn('Duplicate order check skipped:', dupCheckErr);
+      }
+
       const generatedOrderId = `ONL-${Date.now().toString().slice(-6)}`;
 
       // ១. កាត់ស្តុកចេញពី product_variants និង products
