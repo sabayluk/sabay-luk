@@ -4097,6 +4097,7 @@ export default function UnifiedAdminDashboard() {
   const [invSortBy, setInvSortBy] = useState('sku_asc');
   const [selectedInvProductIds, setSelectedInvProductIds] = useState([]);
   const [quickStockUpdatingId, setQuickStockUpdatingId] = useState(null);
+  const [hoverImgPreview, setHoverImgPreview] = useState(null);
 
   useEffect(() => {
     fetchProducts();
@@ -31352,6 +31353,22 @@ export default function UnifiedAdminDashboard() {
       setTimeout(() => setToastNotification(null), 2000);
     };
 
+    const showHoverPreview = (e, { src, name, sku, extraLabel }) => {
+      if (!src || typeof window === 'undefined') return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const previewW = 280;
+      const previewH = 316;
+      let left = rect.right + 14;
+      if (left + previewW > window.innerWidth - 16) {
+        left = Math.max(16, rect.left - previewW - 14);
+      }
+      let top = rect.top + rect.height / 2 - previewH / 2;
+      top = Math.max(16, Math.min(top, window.innerHeight - previewH - 16));
+      setHoverImgPreview({ src, name, sku, extraLabel, left, top });
+    };
+
+    const hideHoverPreview = () => setHoverImgPreview(null);
+
     return (
       <div className="animate-in fade-in pb-16 max-w-[1440px] mx-auto relative select-none">
         
@@ -32005,25 +32022,21 @@ export default function UnifiedAdminDashboard() {
                               <td className="px-4 py-4">
                                 <div className="flex items-center gap-3">
                                   {product.image_url ? (
-                                    <div className="relative group/preview shrink-0">
+                                    <div
+                                      className="relative shrink-0"
+                                      onMouseEnter={(e) => showHoverPreview(e, {
+                                        src: product.image_url,
+                                        name: product.name,
+                                        sku: product.sku,
+                                        extraLabel: `ស្តុក: ${product.stock_qty}`
+                                      })}
+                                      onMouseLeave={hideHoverPreview}
+                                    >
                                       <img 
                                         src={product.image_url} 
-                                        className="w-12 h-12 rounded-xl object-cover bg-gray-100 border border-gray-200 shadow-xs cursor-pointer group-hover/preview:scale-105 transition" 
+                                        className="w-12 h-12 rounded-xl object-cover bg-gray-100 border border-gray-200 shadow-xs cursor-pointer hover:scale-105 transition" 
                                         alt={product.name || ''} 
                                       />
-                                      {/* Pop-up Large Preview on Hover */}
-                                      <div className="absolute left-16 top-1/2 -translate-y-1/2 z-50 w-64 p-3 bg-white rounded-3xl shadow-2xl border-2 border-slate-900 opacity-0 invisible group-hover/preview:opacity-100 group-hover/preview:visible transition-all duration-200 pointer-events-none">
-                                        <div className="w-full h-56 bg-gray-50 rounded-2xl overflow-hidden flex items-center justify-center border border-gray-100">
-                                          <img src={product.image_url} className="w-full h-full object-contain" alt="" />
-                                        </div>
-                                        <div className="mt-2.5 px-1">
-                                          <p className="text-xs font-black text-gray-900 truncate">{product.name}</p>
-                                          <div className="flex items-center justify-between mt-1 text-[11px] font-bold">
-                                            <span className="text-blue-600">SKU: {product.sku}</span>
-                                            <span className="text-emerald-600">ស្តុក: {product.stock_qty}</span>
-                                          </div>
-                                        </div>
-                                      </div>
                                     </div>
                                   ) : (
                                     <div className="w-12 h-12 rounded-xl bg-gray-100 border border-dashed border-gray-300 flex items-center justify-center text-[10px] font-bold text-gray-400 shrink-0">
@@ -32313,7 +32326,16 @@ export default function UnifiedAdminDashboard() {
                             />
                             
                             {/* Thumbnail */}
-                            <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-gray-100 shrink-0 border border-gray-200">
+                            <div
+                              className="relative w-14 h-14 rounded-xl overflow-hidden bg-gray-100 shrink-0 border border-gray-200"
+                              onMouseEnter={(e) => product.image_url && showHoverPreview(e, {
+                                src: product.image_url,
+                                name: product.name,
+                                sku: product.sku,
+                                extraLabel: `ស្តុក: ${product.stock_qty}`
+                              })}
+                              onMouseLeave={hideHoverPreview}
+                            >
                               {product.image_url ? (
                                 <img 
                                   src={product.image_url} 
@@ -33100,7 +33122,14 @@ export default function UnifiedAdminDashboard() {
                                 {(log.products?.image_url || prod.image_url || prod.image) ? (
                                   <img
                                     src={log.products?.image_url || prod.image_url || prod.image}
-                                    className="w-10 h-10 rounded-xl object-cover bg-gray-100 border border-gray-200 shrink-0"
+                                    onMouseEnter={(e) => showHoverPreview(e, {
+                                      src: log.products?.image_url || prod.image_url || prod.image,
+                                      name: log.products?.name || prod.name || 'ទំនិញ',
+                                      sku: log.products?.sku || prod.sku || 'N/A',
+                                      extraLabel: `ចូល: +${qty}`
+                                    })}
+                                    onMouseLeave={hideHoverPreview}
+                                    className="w-10 h-10 rounded-xl object-cover bg-gray-100 border border-gray-200 shrink-0 cursor-pointer hover:scale-110 transition"
                                     alt=""
                                   />
                                 ) : (
@@ -33175,7 +33204,14 @@ export default function UnifiedAdminDashboard() {
                             {(log.products?.image_url || prod.image_url || prod.image) ? (
                               <img
                                 src={log.products?.image_url || prod.image_url || prod.image}
-                                className="w-10 h-10 rounded-xl object-cover bg-gray-100 border border-gray-200 shrink-0"
+                                onMouseEnter={(e) => showHoverPreview(e, {
+                                  src: log.products?.image_url || prod.image_url || prod.image,
+                                  name: log.products?.name || prod.name || 'ទំនិញ',
+                                  sku: log.products?.sku || prod.sku || 'N/A',
+                                  extraLabel: `ចូល: +${qty}`
+                                })}
+                                onMouseLeave={hideHoverPreview}
+                                className="w-10 h-10 rounded-xl object-cover bg-gray-100 border border-gray-200 shrink-0 cursor-pointer hover:scale-110 transition"
                                 alt=""
                               />
                             ) : (
@@ -33345,7 +33381,18 @@ export default function UnifiedAdminDashboard() {
                               <td className="px-5 py-4">
                                 <div className="flex items-center gap-2.5">
                                   {log.products?.image_url && (
-                                    <img src={log.products.image_url} className="w-8 h-8 rounded-lg object-cover bg-gray-100 border shrink-0" alt="" />
+                                    <img
+                                      src={log.products.image_url}
+                                      onMouseEnter={(e) => showHoverPreview(e, {
+                                        src: log.products.image_url,
+                                        name: log.products?.name || 'ទំនិញទូទៅ',
+                                        sku: log.products?.sku || 'N/A',
+                                        extraLabel: `ស្តុក: ${log.new_qty}`
+                                      })}
+                                      onMouseLeave={hideHoverPreview}
+                                      className="w-8 h-8 rounded-lg object-cover bg-gray-100 border shrink-0 cursor-pointer hover:scale-110 transition"
+                                      alt=""
+                                    />
                                   )}
                                   <div>
                                     <p className="font-black text-gray-900">{log.products?.name || 'ទំនិញទូទៅ'}</p>
@@ -33391,7 +33438,18 @@ export default function UnifiedAdminDashboard() {
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-2.5">
                               {log.products?.image_url && (
-                                <img src={log.products.image_url} className="w-10 h-10 rounded-xl object-cover bg-gray-100 border shrink-0" alt="" />
+                                <img
+                                  src={log.products.image_url}
+                                  onMouseEnter={(e) => showHoverPreview(e, {
+                                    src: log.products.image_url,
+                                    name: log.products?.name || 'ទំនិញទូទៅ',
+                                    sku: log.products?.sku || 'N/A',
+                                    extraLabel: `ស្តុក: ${log.new_qty}`
+                                  })}
+                                  onMouseLeave={hideHoverPreview}
+                                  className="w-10 h-10 rounded-xl object-cover bg-gray-100 border shrink-0 cursor-pointer hover:scale-110 transition"
+                                  alt=""
+                                />
                               )}
                               <div className="min-w-0">
                                 <p className="font-black text-gray-900 text-xs truncate max-w-[170px]">{log.products?.name || 'ទំនិញទូទៅ'}</p>
@@ -33479,7 +33537,18 @@ export default function UnifiedAdminDashboard() {
                           <td className="px-4 py-3.5">
                             <div className="flex items-center gap-2.5">
                               {item.image_url ? (
-                                <img src={item.image_url} alt={item.name} className="w-10 h-10 rounded-xl object-cover border border-gray-200 shrink-0 opacity-75" />
+                                <img
+                                  src={item.image_url}
+                                  alt={item.name}
+                                  onMouseEnter={(e) => showHoverPreview(e, {
+                                    src: item.image_url,
+                                    name: item.name,
+                                    sku: item.sku,
+                                    extraLabel: `ស្តុក: ${item.stock_qty || 0}`
+                                  })}
+                                  onMouseLeave={hideHoverPreview}
+                                  className="w-10 h-10 rounded-xl object-cover border border-gray-200 shrink-0 opacity-75 cursor-pointer hover:scale-110 transition"
+                                />
                               ) : (
                                 <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center text-gray-400 shrink-0">📦</div>
                               )}
@@ -33589,7 +33658,18 @@ export default function UnifiedAdminDashboard() {
                           <td className="px-4 py-3.5">
                             <div className="flex items-center gap-2.5">
                               {item.image_url ? (
-                                <img src={item.image_url} alt={item.name} className="w-10 h-10 rounded-xl object-cover border border-gray-200 shrink-0" />
+                                <img
+                                  src={item.image_url}
+                                  alt={item.name}
+                                  onMouseEnter={(e) => showHoverPreview(e, {
+                                    src: item.image_url,
+                                    name: item.name,
+                                    sku: item.sku,
+                                    extraLabel: `ស្តុកចាស់: ${item.stock_qty || 0}`
+                                  })}
+                                  onMouseLeave={hideHoverPreview}
+                                  className="w-10 h-10 rounded-xl object-cover border border-gray-200 shrink-0 cursor-pointer hover:scale-110 transition"
+                                />
                               ) : (
                                 <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center text-gray-400 shrink-0">📦</div>
                               )}
@@ -33644,6 +33724,27 @@ export default function UnifiedAdminDashboard() {
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {/* ⭐️ FLOATING LARGE IMAGE PREVIEW ON HOVER (ALL INVENTORY TABS) ⭐️ */}
+        {hoverImgPreview && (
+          <div
+            style={{ left: hoverImgPreview.left, top: hoverImgPreview.top, width: 280 }}
+            className="fixed z-[9999] p-3 bg-white rounded-3xl shadow-2xl border-2 border-slate-900 pointer-events-none animate-in fade-in zoom-in-95 duration-150"
+          >
+            <div className="w-full h-60 bg-gray-50 rounded-2xl overflow-hidden flex items-center justify-center border border-gray-100">
+              <img src={hoverImgPreview.src} className="w-full h-full object-contain" alt="" />
+            </div>
+            <div className="mt-2.5 px-1">
+              <p className="text-xs font-black text-gray-900 truncate">{hoverImgPreview.name || 'ទំនិញ'}</p>
+              <div className="flex items-center justify-between mt-1 text-[11px] font-bold">
+                <span className="text-blue-600 font-mono">SKU: {hoverImgPreview.sku || 'N/A'}</span>
+                {hoverImgPreview.extraLabel && (
+                  <span className="text-emerald-600">{hoverImgPreview.extraLabel}</span>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
