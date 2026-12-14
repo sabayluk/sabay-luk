@@ -4352,6 +4352,7 @@ export default function UnifiedAdminDashboard() {
   const [barcodeShowSize, setBarcodeShowSize] = useState(true);
   const [barcodeShowStoreName, setBarcodeShowStoreName] = useState(true);
   const [barcodeSelectedSize, setBarcodeSelectedSize] = useState('');
+  const [barcodeSelectedColor, setBarcodeSelectedColor] = useState('');
   const [barcodeProductSearch, setBarcodeProductSearch] = useState('');
 
   // Function ទាញយកទិន្នន័យ Orders ពិតពី Supabase (Scoped Per Store + Offline Fallback)
@@ -46816,15 +46817,29 @@ export default function UnifiedAdminDashboard() {
         const currentSku = activeProd.sku || activeProd.id || 'SL-1001';
         const currentPrice = parseFloat(activeProd.price || 0);
 
-        // Extract available sizes from product
+        // Extract available sizes & colors from product
+        const variantsSource = (activeProd.product_variants && Array.isArray(activeProd.product_variants) && activeProd.product_variants.length > 0)
+          ? activeProd.product_variants
+          : (activeProd.variants && Array.isArray(activeProd.variants) && activeProd.variants.length > 0 ? activeProd.variants : []);
+
         let availableSizesList = [];
-        if (activeProd.variants && Array.isArray(activeProd.variants) && activeProd.variants.length > 0) {
-          availableSizesList = activeProd.variants.map(v => v.size).filter(Boolean);
-        } else if (activeProd.size && typeof activeProd.size === 'string') {
-          availableSizesList = activeProd.size.split(',').map(s => s.trim()).filter(Boolean);
+        if (variantsSource.length > 0) {
+          availableSizesList = [...new Set(variantsSource.map(v => v.size).filter(Boolean).map(s => String(s).trim()))];
+        }
+        if (availableSizesList.length === 0 && activeProd.size && typeof activeProd.size === 'string' && activeProd.size !== 'N/A') {
+          availableSizesList = [...new Set(activeProd.size.split(',').map(s => s.trim()).filter(Boolean))];
+        }
+
+        let availableColorsList = [];
+        if (variantsSource.length > 0) {
+          availableColorsList = [...new Set(variantsSource.map(v => v.color).filter(Boolean).map(c => String(c).trim()))];
+        }
+        if (availableColorsList.length === 0 && activeProd.color && typeof activeProd.color === 'string' && activeProd.color !== 'N/A') {
+          availableColorsList = [...new Set(activeProd.color.split(',').map(c => c.trim()).filter(Boolean))];
         }
 
         const effectiveSize = barcodeSelectedSize || (availableSizesList.length > 0 ? availableSizesList[0] : (activeProd.size || '41'));
+        const effectiveColor = barcodeSelectedColor || (availableColorsList.length > 0 ? availableColorsList[0] : (activeProd.color || ''));
 
         // Filter products for quick switcher
         const searchFilteredProds = products.filter(p => {
@@ -46911,7 +46926,8 @@ export default function UnifiedAdminDashboard() {
                         const p = products.find(prod => String(prod.id) === String(e.target.value));
                         if (p) {
                           setBarcodeProduct(p);
-                          setBarcodeSelectedSize(p.size || '');
+                          setBarcodeSelectedSize('');
+                          setBarcodeSelectedColor('');
                         }
                       }}
                       className="bg-white border border-purple-200 text-xs font-bold text-gray-800 rounded-xl px-3 py-1.5 outline-none focus:border-purple-600 w-full md:w-56 truncate cursor-pointer"
@@ -46923,29 +46939,58 @@ export default function UnifiedAdminDashboard() {
                   </div>
                 </div>
 
-                {/* Size / Variant Picker (If product has sizes) */}
-                {availableSizesList.length > 0 && (
-                  <div className="bg-gray-50 p-3.5 rounded-2xl border border-gray-200/80 flex items-center justify-between gap-3 flex-wrap">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-black text-gray-700 uppercase">👟 ជ្រើសរើសទំហំ (Size) ស្លាក:</span>
-                      <span className="text-[11px] text-gray-400 font-bold">ចុចរើស Size ណាមួយដើម្បីដាក់លើ Sticker</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {availableSizesList.map(sz => (
-                        <button
-                          key={sz}
-                          type="button"
-                          onClick={() => setBarcodeSelectedSize(sz)}
-                          className={`px-3 py-1 rounded-xl text-xs font-black transition cursor-pointer active:scale-95 ${
-                            effectiveSize === sz
-                              ? 'bg-purple-600 text-white shadow-xs'
-                              : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-100'
-                          }`}
-                        >
-                          Size {sz}
-                        </button>
-                      ))}
-                    </div>
+                {/* Size & Color / Variant Picker (Full Option) */}
+                {(availableSizesList.length > 0 || availableColorsList.length > 0) && (
+                  <div className="bg-gray-50 p-3.5 rounded-2xl border border-gray-200/80 space-y-3">
+                    {availableSizesList.length > 0 && (
+                      <div className="flex items-center justify-between gap-3 flex-wrap">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-black text-gray-700 uppercase">👟 ជ្រើសរើសទំហំ (Size) ស្លាក:</span>
+                          <span className="text-[11px] text-gray-400 font-bold">ចុចរើស Size ណាមួយដើម្បីដាក់លើ Sticker</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {availableSizesList.map(sz => (
+                            <button
+                              key={sz}
+                              type="button"
+                              onClick={() => setBarcodeSelectedSize(sz)}
+                              className={`px-3 py-1 rounded-xl text-xs font-black transition cursor-pointer active:scale-95 ${
+                                effectiveSize === sz
+                                  ? 'bg-purple-600 text-white shadow-xs'
+                                  : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-100'
+                              }`}
+                            >
+                              Size {sz}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {availableColorsList.length > 0 && (
+                      <div className={`flex items-center justify-between gap-3 flex-wrap ${availableSizesList.length > 0 ? 'pt-2.5 border-t border-gray-200/70' : ''}`}>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-black text-gray-700 uppercase">🎨 ជ្រើសរើសពណ៌ (Color) ស្លាក:</span>
+                          <span className="text-[11px] text-gray-400 font-bold">ចុចរើសពណ៌ដើម្បីដាក់លើ Sticker</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {availableColorsList.map(clr => (
+                            <button
+                              key={clr}
+                              type="button"
+                              onClick={() => setBarcodeSelectedColor(clr)}
+                              className={`px-3 py-1 rounded-xl text-xs font-black transition cursor-pointer active:scale-95 ${
+                                effectiveColor === clr
+                                  ? 'bg-indigo-600 text-white shadow-xs'
+                                  : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-100'
+                              }`}
+                            >
+                              {clr}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -47133,16 +47178,16 @@ export default function UnifiedAdminDashboard() {
                       </p>
 
                       {/* Variant Tag: Size & Color */}
-                      {barcodeShowSize && (effectiveSize || activeProd.color) && (
+                      {barcodeShowSize && (effectiveSize || effectiveColor) && (
                         <div className="flex items-center justify-center gap-1.5 my-1 text-[10px] font-black">
                           {effectiveSize && (
                             <span className="bg-black text-white px-2 py-0.5 rounded text-[10px] font-black tracking-wider">
                               SIZE: {effectiveSize}
                             </span>
                           )}
-                          {activeProd.color && (
+                          {effectiveColor && (
                             <span className="border border-black text-black px-1.5 py-0.5 rounded text-[9px] uppercase font-bold">
-                              {activeProd.color}
+                              {effectiveColor}
                             </span>
                           )}
                         </div>
@@ -47202,13 +47247,13 @@ export default function UnifiedAdminDashboard() {
               {/* Modal Footer Actions */}
               <div className="pt-4 border-t border-gray-100 flex items-center justify-between gap-3 mt-4">
                 <span className="text-xs text-gray-500 font-bold hidden sm:inline">
-                  🖨️ នឹងបោះពុម្ពចំនួន <b>{barcodePrintQty} សន្លឹក</b> ({barcodeLabelFormat}) • Size: <b>{effectiveSize}</b>
+                  🖨️ នឹងបោះពុម្ពចំនួន <b>{barcodePrintQty} សន្លឹក</b> ({barcodeLabelFormat}) • Size: <b>{effectiveSize}</b>{effectiveColor ? <> • Color: <b>{effectiveColor}</b></> : null}
                 </span>
 
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-3 w-full">
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-gray-500 font-bold hidden md:inline">
-                      🖨️ នឹងបោះពុម្ពចំនួន <b>{barcodePrintQty} សន្លឹក</b> ({barcodeLabelFormat}) • Size: <b>{effectiveSize}</b>
+                      🖨️ នឹងបោះពុម្ពចំនួន <b>{barcodePrintQty} សន្លឹក</b> ({barcodeLabelFormat}) • Size: <b>{effectiveSize}</b>{effectiveColor ? <> • Color: <b>{effectiveColor}</b></> : null}
                     </span>
                     <span className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md font-medium">
                       💡 ក្នុង Print Preview សូមដោះធីក (Uncheck) "Headers and footers"
@@ -47234,7 +47279,7 @@ export default function UnifiedAdminDashboard() {
                         const prodNameText = (activeProd.name || 'ស្បែកជើង').trim();
                         const skuText = String(currentSku || activeProd.sku || '000000').trim();
                         const sizeText = String(effectiveSize || activeProd.size || '').trim();
-                        const colorText = String(activeProd.color || '').trim();
+                        const colorText = String(effectiveColor || activeProd.color || '').trim();
                         const khrText = (currentPrice * (exchangeRate || 4100)).toLocaleString();
                         const usdText = Number(currentPrice || 0).toFixed(2);
 
@@ -47519,7 +47564,7 @@ export default function UnifiedAdminDashboard() {
                         const prodNameText = (activeProd.name || 'ស្បែកជើង').trim();
                         const skuText = String(currentSku || activeProd.sku || '000000').trim();
                         const sizeText = String(effectiveSize || activeProd.size || '').trim();
-                        const colorText = String(activeProd.color || '').trim();
+                        const colorText = String(effectiveColor || activeProd.color || '').trim();
                         const khrText = (currentPrice * (exchangeRate || 4100)).toLocaleString();
                         const usdText = Number(currentPrice || 0).toFixed(2);
 
