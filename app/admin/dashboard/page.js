@@ -35233,17 +35233,6 @@ export default function UnifiedAdminDashboard() {
               </button>
             </div>
 
-            {/* ⭐️ ម៉ាស៊ីនស្កេនទំនិញតាម CAMERA (BARCODE CAMERA SCANNER) ⭐️ */}
-            <button
-              type="button"
-              onClick={() => setIsCameraScannerOpen(true)}
-              className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-2.5 py-1.5 rounded-xl text-[11px] font-black shadow-xs flex items-center gap-1.5 cursor-pointer transition active:scale-95 shrink-0"
-              title="បើកកាមេរ៉ាទូរស័ព្ទ / ថេប្លេត / កុំព្យូទ័រ ដើម្បីស្កេនបាកូដទំនិញ"
-            >
-              <span>📷</span>
-              <span>Camera</span>
-            </button>
-
             {/* ⭐️ ការកំណត់ម៉ាស៊ីនស្កេន FULL OPTION (USB / WIRELESS / BLUETOOTH SCANNER GUN) ⭐️ */}
             <button
               type="button"
