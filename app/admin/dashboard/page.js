@@ -8581,7 +8581,8 @@ export default function UnifiedAdminDashboard() {
     // ⭐️ មុខងារបញ្ជាក់ការលក់ និងរក្សាទុកប្រវត្តិ History Full Option ⭐️
   const processPayment = async () => {
     if (guardDemoAction("កាត់ស្តុក ឬលក់ជាក់ស្តែង")) return;
-    if (paymentMethod === 'Cash' && changeAmount < 0) {
+    const effectiveTendered = amountTendered === '' ? posTotal : Number(amountTendered);
+    if (paymentMethod === 'Cash' && (Number.isNaN(effectiveTendered) || effectiveTendered + 0.001 < posTotal)) {
       return showAlertModal ? showAlertModal({
         title: 'ទឹកប្រាក់ទទួលមិនគ្រប់គ្រាន់!',
         message: 'ចំនួនទឹកប្រាក់ដែលទទួលបានពីអតិថិជនមិនទាន់គ្រប់គ្រាន់តាមតម្លៃវិក្កយបត្រទេ។',
@@ -36658,6 +36659,44 @@ export default function UnifiedAdminDashboard() {
                   </button>
                 ))}
               </div>
+
+              {/* Cash Received Input & Quick Change Calculator */}
+              {paymentMethod === 'Cash' && (
+                <div className="p-3.5 bg-blue-50/70 rounded-2xl border border-blue-200 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-black text-blue-950">💵 ប្រាក់ទទួលពីភ្ញៀវ (Cash Received)</label>
+                    <button
+                      type="button"
+                      onClick={() => setAmountTendered(posTotal.toFixed(2))}
+                      className="text-[11px] font-black px-2.5 py-1 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition cursor-pointer"
+                    >
+                      គ្រប់ចំនួន (${posTotal.toFixed(2)})
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-black text-gray-500">$</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={amountTendered}
+                      onChange={(e) => setAmountTendered(e.target.value)}
+                      placeholder={posTotal.toFixed(2)}
+                      className="w-full pl-8 pr-4 py-2 rounded-xl border border-blue-300 bg-white font-black text-base text-gray-900 outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-xs font-bold pt-0.5">
+                    <span className="text-gray-600">ប្រាក់អាប់ (Change):</span>
+                    <span className={`font-black text-sm ${
+                      (amountTendered === '' ? 0 : Number(amountTendered) - posTotal) >= -0.001
+                        ? 'text-emerald-600'
+                        : 'text-rose-600'
+                    }`}>
+                      ${Math.max(0, (amountTendered === '' ? posTotal : Number(amountTendered)) - posTotal).toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {/* KHQR Info Banner */}
               {paymentMethod === 'ABA Pay / KHQR' && (
