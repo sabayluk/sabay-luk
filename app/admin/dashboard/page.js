@@ -10144,6 +10144,7 @@ export default function UnifiedAdminDashboard() {
         setSelectedCoverIndex(0);
         setDetailImages([]);
         setDetailImageUrlInput('');
+        setVideoUrl('');
 
         // ⭐️ រក្សាទុក Draft ថ្មីដែលមាន SKU បន្ទាប់ និងព័ត៌មានដដែលក្នុង LocalStorage ⭐️
         if (typeof window !== 'undefined') {
@@ -31143,6 +31144,29 @@ export default function UnifiedAdminDashboard() {
       }
     };
 
+    // ⭐️ បិទ ឬ បើកលក់ផលិតផល (ឈប់លក់ផលិតផល ដោយមិនលុបចេញពីប្រព័ន្ធ) ⭐️
+    const handleToggleProductActive = async (product) => {
+      if (guardDemoAction("បិទ/បើកលក់ផលិតផល")) return;
+      const nextActive = product.is_active === false ? true : false;
+      setProducts(prev => prev.map(p => p.id === product.id ? { ...p, is_active: nextActive } : p));
+      try {
+        const { error } = await supabase
+          .from('products')
+          .update({ is_active: nextActive })
+          .eq('id', product.id);
+        if (error) throw error;
+        setToastNotification(
+          nextActive
+            ? `✅ បានបើកលក់ផលិតផល "${product.name}" ឡើងវិញរួចរាល់!`
+            : `🚫 បានបិទឈប់លក់ផលិតផល "${product.name}" រួចរាល់!`
+        );
+        setTimeout(() => setToastNotification(null), 3000);
+      } catch (err) {
+        setProducts(prev => prev.map(p => p.id === product.id ? { ...p, is_active: !nextActive } : p));
+        alert('❌ មិនអាចប្តូរស្ថានភាពផលិតផលបានទេ: ' + err.message);
+      }
+    };
+
     // Bulk selection handlers
     const handleToggleSelectAll = () => {
       if (selectedInvProductIds.length === sortedInventory.length && sortedInventory.length > 0) {
@@ -32033,6 +32057,21 @@ export default function UnifiedAdminDashboard() {
                                   >
                                     <span>✏️</span>
                                     <span>កែប្រែ</span>
+                                  </button>
+
+                                  {/* Toggle Active / Discontinue Product */}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleProductActive(product)}
+                                    className={`font-black text-xs px-2.5 py-1.5 rounded-xl border transition cursor-pointer flex items-center gap-1 shadow-2xs ${
+                                      product.is_active === false
+                                        ? 'bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border-emerald-200 hover:border-emerald-600'
+                                        : 'bg-amber-50 hover:bg-amber-600 text-amber-700 hover:text-white border-amber-200 hover:border-amber-600'
+                                    }`}
+                                    title={product.is_active === false ? 'បើកលក់ផលិតផលនេះឡើងវិញ' : 'ឈប់លក់ផលិតផល (បិទទំនិញនេះ មិនលុបចេញពីប្រព័ន្ធទេ)'}
+                                  >
+                                    <span>{product.is_active === false ? '✅' : '🚫'}</span>
+                                    <span>{product.is_active === false ? 'បើកលក់វិញ' : 'ឈប់លក់ផលិតផល'}</span>
                                   </button>
 
                                   {/* Delete Product */}
@@ -34515,6 +34554,7 @@ export default function UnifiedAdminDashboard() {
     const { frozenProductIds: posFrozenIds } = getFrozenResourceIds(activeStore, currentStoreProducts, staffList);
     const filteredProducts = currentStoreProducts.filter(p => {
       if (posFrozenIds.has(p.id)) return false;
+      if (p.is_active === false) return false;
       const pCats = (p.category || '').split(',').map(c => c.trim().toLowerCase()).filter(Boolean);
       const posCatLower = (posCategory || '').trim().toLowerCase();
       const matchCat =
