@@ -8316,6 +8316,13 @@ export default function UnifiedAdminDashboard() {
   const posTotalKHR = Math.round(posTotal * exchangeRate);
   const changeAmount = paymentMethod === 'Credit / ជំពាក់' ? 0 : (Number(amountTendered) - posTotal);
 
+  // ⭐️ កំណត់ទឹកប្រាក់ទទួលពីភ្ញៀវឱ្យស្មើតម្លៃសរុបដោយស្វ័យប្រវត្តិរាល់ពេលបើកផ្ទាំងគិតលុយ ⭐️
+  useEffect(() => {
+    if (paymentModalOpen) {
+      setAmountTendered(posTotal.toFixed(2));
+    }
+  }, [paymentModalOpen, posTotal]);
+
   // ⭐️ KEYBOARD SHORTCUT KEYS (HOTKEYS) សម្រាប់អ្នកកាន់បេឡា (Cashier Speed) ⭐️
   useEffect(() => {
     if (typeof window === 'undefined') return;
