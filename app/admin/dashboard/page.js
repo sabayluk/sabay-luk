@@ -8152,10 +8152,21 @@ export default function UnifiedAdminDashboard() {
       setTimeout(() => setToastNotification(null), 2500);
       setPosSearch('');
 
-      // ប្រសិនបើបើក Option autoAddVariant ហើយទំនិញមានស្តុក ➔ បញ្ចូលកន្ត្រកភ្លាមៗ!
-      if (scannerAutoAddVariant && matchedProduct.stock_qty > 0) {
-        // បើគ្មាន Variant ច្រើន ឬជាទំនិញធម្មតា ➔ Add ចូលកន្ត្រកភ្លាមៗ
-        addItemToPosCart(matchedProduct, null);
+      const variantsList = Array.isArray(matchedProduct.product_variants) ? matchedProduct.product_variants : [];
+      const sizeParts = matchedProduct.size && matchedProduct.size !== 'N/A'
+        ? String(matchedProduct.size).split(',').map(s => s.trim()).filter(Boolean)
+        : [];
+      const colorParts = matchedProduct.color && matchedProduct.color !== 'N/A'
+        ? String(matchedProduct.color).split(',').map(c => c.trim()).filter(Boolean)
+        : [];
+      const hasMultipleVariants = variantsList.length > 1 || sizeParts.length > 1 || colorParts.length > 1;
+
+      // ប្រសិនបើទំនិញមាន Size ឬ ពណ៌ច្រើន ➔ បើកផ្ទាំងឱ្យរើសទំហំ/ពណ៌ជាមុនសិន ដើម្បីកាត់ស្តុកត្រូវលេខ
+      if (hasMultipleVariants) {
+        handleProductClick(matchedProduct);
+      } else if (scannerAutoAddVariant && matchedProduct.stock_qty > 0) {
+        // បើមានតែ ១ ទំហំ/ពណ៌ ឬជាទំនិញធម្មតា ➔ Add ចូលកន្ត្រកភ្លាមៗ
+        addItemToPosCart(matchedProduct, variantsList.length === 1 ? variantsList[0] : null);
       } else {
         handleProductClick(matchedProduct);
       }
