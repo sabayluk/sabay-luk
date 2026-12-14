@@ -534,6 +534,8 @@ const parseProductMeta = (p) => {
   let video_url = p.video_url || '';
   let retail_discount = p.retail_discount != null ? parseFloat(p.retail_discount) : 0;
   let wholesale_discount = p.wholesale_discount != null ? parseFloat(p.wholesale_discount) : 0;
+  let is_active = p.is_active !== false && p.status !== 'Discontinued';
+  let discontinued_at = p.discontinued_at || null;
 
   if (p.category_name) {
     try {
@@ -548,6 +550,8 @@ const parseProductMeta = (p) => {
         if (meta.video_url && !video_url) video_url = meta.video_url;
         if (meta.retail_discount != null && !retail_discount) retail_discount = parseFloat(meta.retail_discount);
         if (meta.wholesale_discount != null && !wholesale_discount) wholesale_discount = parseFloat(meta.wholesale_discount);
+        if (meta.is_active === false) is_active = false;
+        if (meta.discontinued_at && !discontinued_at) discontinued_at = meta.discontinued_at;
       } else if (typeof p.category_name === 'string' && p.category_name.startsWith('[') && images.length === 0) {
         const parsed = JSON.parse(p.category_name);
         if (Array.isArray(parsed) && parsed.length > 0) images = parsed;
@@ -563,7 +567,9 @@ const parseProductMeta = (p) => {
     detail_images,
     video_url,
     retail_discount: retail_discount || 0,
-    wholesale_discount: wholesale_discount || 0
+    wholesale_discount: wholesale_discount || 0,
+    is_active,
+    discontinued_at
   };
 };
 
@@ -7165,7 +7171,7 @@ export default function UnifiedAdminDashboard() {
   // ⭐️ មុខងារត្រួតពិនិត្យ និងផ្ញើ Telegram Low Stock Alert ដោយផ្ទាល់ដៃ (Manual Trigger) ⭐️
   const handleManualStockAlertCheck = async () => {
     const threshold = parseInt(storeSettings.lowStockThreshold, 10) || 5;
-    const lowItems = products.filter(p => p.stock_qty <= (p.low_stock_alert || threshold));
+    const lowItems = products.filter(p => p.is_active !== false && p.stock_qty <= (p.low_stock_alert || threshold));
 
     if (lowItems.length === 0) {
       alert(`🎉 អបអរសាទរ! មិនមានទំនិញណាមួយសល់ក្រោម ឬស្មើ ${threshold} ឬអស់ពីស្តុកឡើយ!`);
@@ -9871,6 +9877,9 @@ export default function UnifiedAdminDashboard() {
         finalStockQty = parseInt(stockQty, 10) || 0;
       }
 
+      const existingEditingProd = editingProductId ? products.find(p => p.id === editingProductId) : null;
+      const keepActive = existingEditingProd ? existingEditingProd.is_active !== false : true;
+
       // រៀបចំ JSON metadata រក្សាទុករូបភាព និងការបញ្ចុះតម្លៃធានា ១០០% មិនបាត់
       const metaJson = JSON.stringify({
         images: uploadedImageUrls,
@@ -9878,7 +9887,9 @@ export default function UnifiedAdminDashboard() {
         video_url: videoUrl ? videoUrl.trim() : undefined,
         description: description ? description.trim() : undefined,
         retail_discount: parseFloat(retailDiscount) || 0,
-        wholesale_discount: parseFloat(wholesaleDiscount) || 0
+        wholesale_discount: parseFloat(wholesaleDiscount) || 0,
+        is_active: keepActive,
+        ...(keepActive ? {} : { discontinued_at: existingEditingProd?.discontinued_at || new Date().toISOString() })
       });
 
       const productData = {
@@ -9900,7 +9911,7 @@ export default function UnifiedAdminDashboard() {
         image_url: publicUrl,
         images: uploadedImageUrls,
         detail_images: uploadedDetailImageUrls,
-        status: finalStockQty > 0 ? 'In Stock' : 'Out of Stock'
+        status: !keepActive ? 'Discontinued' : (finalStockQty > 0 ? 'In Stock' : 'Out of Stock')
       };
 
       if (editingProductId) {
@@ -10910,6 +10921,11 @@ export default function UnifiedAdminDashboard() {
               ) : (
                 <span className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 font-black text-xs px-3 py-1.5 rounded-xl border border-blue-200">
                   <span>✨</span> ទម្រង់បញ្ចូលទំនិញថ្មី
+                </span>
+              )}
+              {editingProductId && products.find(p => p.id === editingProductId)?.is_active === false && (
+                <span className="inline-flex items-center gap-1.5 bg-rose-100 text-rose-800 font-black text-xs px-3 py-1.5 rounded-xl border border-rose-300">
+                  <span>🚫</span> ផលិតផលនេះកំពុងបិទឈប់លក់ (មិនបង្ហាញលើ Website & POS)
                 </span>
               )}
             </div>
@@ -30934,13 +30950,16 @@ export default function UnifiedAdminDashboard() {
   const InventoryView = () => {
     const storeProducts = currentStoreProducts;
     const totalItems = storeProducts.length;
+    const discontinuedProducts = storeProducts.filter(p => p.is_active === false);
+    const discontinuedCount = discontinuedProducts.length;
+    const activeStoreProducts = storeProducts.filter(p => p.is_active !== false);
 
     // ⭐️ ១. សរុបទំនិញក្នុងស្តុក (Total Units in Stock) ⭐️
     const totalUnits = storeProducts.reduce((sum, p) => sum + (Number(p.stock_qty || p.stock || 0)), 0);
-    const lowStockCount = storeProducts.filter(p => (Number(p.stock_qty || 0) > 0) && (Number(p.stock_qty || 0) <= (p.low_stock_alert || 5))).length;
-    const outOfStockCount = storeProducts.filter(p => Number(p.stock_qty || 0) <= 0).length;
-    const inStockCount = storeProducts.filter(p => Number(p.stock_qty || 0) > (p.low_stock_alert || 5)).length;
-    const inStockRate = totalItems > 0 ? Math.round((inStockCount / totalItems) * 100) : 100;
+    const lowStockCount = activeStoreProducts.filter(p => (Number(p.stock_qty || 0) > 0) && (Number(p.stock_qty || 0) <= (p.low_stock_alert || 5))).length;
+    const outOfStockCount = activeStoreProducts.filter(p => Number(p.stock_qty || 0) <= 0).length;
+    const inStockCount = activeStoreProducts.filter(p => Number(p.stock_qty || 0) > (p.low_stock_alert || 5)).length;
+    const inStockRate = activeStoreProducts.length > 0 ? Math.round((inStockCount / activeStoreProducts.length) * 100) : 100;
 
     // ⭐️ ២. សរុបដើមទុន (Total Capital / Cost Valuation) ⭐️
     const totalCostValue = storeProducts.reduce((sum, p) => {
@@ -31073,9 +31092,15 @@ export default function UnifiedAdminDashboard() {
       const matchesSearch = p.name.toLowerCase().includes(invSearch.toLowerCase()) || (p.sku && p.sku.toLowerCase().includes(invSearch.toLowerCase()));
       
       let matchesStatus = true;
-      if (filterStatus === 'low') matchesStatus = p.stock_qty > 0 && p.stock_qty <= (p.low_stock_alert || 5);
-      if (filterStatus === 'out') matchesStatus = p.stock_qty <= 0;
-      if (filterStatus === 'normal') matchesStatus = p.stock_qty > (p.low_stock_alert || 5);
+      if (filterStatus === 'discontinued') {
+        matchesStatus = p.is_active === false;
+      } else if (filterStatus === 'low') {
+        matchesStatus = p.is_active !== false && p.stock_qty > 0 && p.stock_qty <= (p.low_stock_alert || 5);
+      } else if (filterStatus === 'out') {
+        matchesStatus = p.is_active !== false && p.stock_qty <= 0;
+      } else if (filterStatus === 'normal') {
+        matchesStatus = p.is_active !== false && p.stock_qty > (p.low_stock_alert || 5);
+      }
 
       return matchesCategory && matchesSearch && matchesStatus;
     });
@@ -31144,26 +31169,127 @@ export default function UnifiedAdminDashboard() {
       }
     };
 
+    // Helper: បង្កើត payload រក្សាទុកស្ថានភាព បិទ/បើកលក់ ធានា ១០០% មិន Error ទោះគ្មាន column is_active ក្នុង DB ក៏ដោយ
+    const buildProductActiveUpdate = (prod, nextActive, timestampIso) => {
+      let metaObj = {};
+      if (typeof prod.category_name === 'string' && prod.category_name.trim().startsWith('{')) {
+        try { metaObj = JSON.parse(prod.category_name) || {}; } catch (_) { metaObj = {}; }
+      } else {
+        metaObj = {
+          images: Array.isArray(prod.images) ? prod.images : [],
+          detail_images: Array.isArray(prod.detail_images) ? prod.detail_images : [],
+          video_url: prod.video_url || undefined,
+          retail_discount: Number(prod.retail_discount) || 0,
+          wholesale_discount: Number(prod.wholesale_discount) || 0
+        };
+      }
+      metaObj.is_active = nextActive;
+      if (nextActive) {
+        delete metaObj.discontinued_at;
+      } else {
+        metaObj.discontinued_at = timestampIso;
+      }
+      const nextStatus = nextActive
+        ? ((Number(prod.stock_qty) || 0) > 0 ? 'In Stock' : 'Out of Stock')
+        : 'Discontinued';
+      return {
+        category_name: JSON.stringify(metaObj),
+        status: nextStatus,
+        is_active: nextActive,
+        discontinued_at: nextActive ? null : timestampIso
+      };
+    };
+
+    const persistProductActiveState = async (prod, nextActive, timestampIso) => {
+      const payload = buildProductActiveUpdate(prod, nextActive, timestampIso);
+      let { error } = await supabase.from('products').update(payload).eq('id', prod.id);
+      if (error && (error.code === 'PGRST204' || error.message?.includes('is_active') || error.message?.includes('discontinued_at'))) {
+        const fallbackPayload = { category_name: payload.category_name, status: payload.status };
+        const retry = await supabase.from('products').update(fallbackPayload).eq('id', prod.id);
+        error = retry.error;
+      }
+      if (error) throw error;
+      return payload;
+    };
+
     // ⭐️ បិទ ឬ បើកលក់ផលិតផល (ឈប់លក់ផលិតផល ដោយមិនលុបចេញពីប្រព័ន្ធ) ⭐️
     const handleToggleProductActive = async (product) => {
       if (guardDemoAction("បិទ/បើកលក់ផលិតផល")) return;
       const nextActive = product.is_active === false ? true : false;
-      setProducts(prev => prev.map(p => p.id === product.id ? { ...p, is_active: nextActive } : p));
+      const nowIso = new Date().toISOString();
+      const prevSnapshot = { ...product };
+      setProducts(prev => prev.map(p => p.id === product.id ? {
+        ...p,
+        is_active: nextActive,
+        discontinued_at: nextActive ? null : nowIso,
+        status: nextActive ? ((Number(p.stock_qty) || 0) > 0 ? 'In Stock' : 'Out of Stock') : 'Discontinued'
+      } : p));
       try {
-        const { error } = await supabase
-          .from('products')
-          .update({ is_active: nextActive })
-          .eq('id', product.id);
-        if (error) throw error;
+        const updatedFields = await persistProductActiveState(product, nextActive, nowIso);
+        setProducts(prev => prev.map(p => p.id === product.id ? {
+          ...p,
+          category_name: updatedFields.category_name,
+          status: updatedFields.status,
+          is_active: nextActive,
+          discontinued_at: nextActive ? null : nowIso
+        } : p));
+        logStaffActivity({
+          action_type: 'PRODUCT_STATUS_CHANGE',
+          title: nextActive ? `បើកលក់ផលិតផលវិញ "${product.name}"` : `បិទឈប់លក់ផលិតផល "${product.name}"`,
+          details: `SKU: ${product.sku || 'N/A'}`,
+          target_id: product.id
+        });
         setToastNotification(
           nextActive
             ? `✅ បានបើកលក់ផលិតផល "${product.name}" ឡើងវិញរួចរាល់!`
-            : `🚫 បានបិទឈប់លក់ផលិតផល "${product.name}" រួចរាល់!`
+            : `🚫 បានបិទឈប់លក់ផលិតផល "${product.name}" រួចរាល់ (មិនបានលុបចេញពីប្រព័ន្ធទេ)!`
         );
-        setTimeout(() => setToastNotification(null), 3000);
+        setTimeout(() => setToastNotification(null), 3500);
       } catch (err) {
-        setProducts(prev => prev.map(p => p.id === product.id ? { ...p, is_active: !nextActive } : p));
+        setProducts(prev => prev.map(p => p.id === product.id ? prevSnapshot : p));
         alert('❌ មិនអាចប្តូរស្ថានភាពផលិតផលបានទេ: ' + err.message);
+      }
+    };
+
+    const handleBulkToggleActive = async (nextActive) => {
+      if (guardDemoAction("បិទ/បើកលក់ផលិតផលជាបណ្តុំ")) return;
+      if (selectedInvProductIds.length === 0) return;
+      const ok = await showConfirmModal({
+        title: nextActive ? 'បើកលក់ផលិតផលឡើងវិញ (Bulk Enable)' : 'បិទឈប់លក់ផលិតផល (Bulk Discontinue)',
+        message: nextActive
+          ? `តើបងពិតជាចង់បើកលក់ទំនិញទាំង ${selectedInvProductIds.length} មុខនេះឡើងវិញមែនទេ?`
+          : `តើបងពិតជាចង់បិទឈប់លក់ទំនិញទាំង ${selectedInvProductIds.length} មុខនេះមែនទេ? (ទិន្នន័យទំនិញមិនត្រូវបានលុបទេ គ្រាន់តែលាក់ពី POS និង Website)`,
+        confirmText: nextActive ? '✅ បើកលក់ទាំងអស់' : '🚫 បិទឈប់លក់ទាំងអស់',
+        cancelText: 'បោះបង់',
+        type: nextActive ? 'success' : 'warning',
+        icon: nextActive ? '✅' : '🚫'
+      });
+      if (!ok) return;
+
+      const nowIso = new Date().toISOString();
+      const targetProducts = products.filter(p => selectedInvProductIds.includes(p.id));
+      try {
+        await Promise.all(targetProducts.map(prod => persistProductActiveState(prod, nextActive, nowIso)));
+        setProducts(prev => prev.map(p => {
+          if (!selectedInvProductIds.includes(p.id)) return p;
+          const updated = buildProductActiveUpdate(p, nextActive, nowIso);
+          return {
+            ...p,
+            category_name: updated.category_name,
+            status: updated.status,
+            is_active: nextActive,
+            discontinued_at: nextActive ? null : nowIso
+          };
+        }));
+        setToastNotification(
+          nextActive
+            ? `✅ បានបើកលក់ទំនិញ ${targetProducts.length} មុខឡើងវិញរួចរាល់!`
+            : `🚫 បានបិទឈប់លក់ទំនិញ ${targetProducts.length} មុខរួចរាល់!`
+        );
+        setTimeout(() => setToastNotification(null), 3500);
+        setSelectedInvProductIds([]);
+      } catch (err) {
+        alert('❌ បរាជ័យក្នុងការប្តូរស្ថានភាពជាបណ្តុំ: ' + err.message);
       }
     };
 
@@ -31348,6 +31474,9 @@ export default function UnifiedAdminDashboard() {
                 <span className="text-emerald-600 font-black">🟢 {inStockCount}</span>
                 <span className="text-amber-600 font-black">🟡 {lowStockCount}</span>
                 <span className="text-rose-600 font-black">🔴 {outOfStockCount}</span>
+                {discontinuedCount > 0 && (
+                  <span className="text-slate-600 font-black" title="ទំនិញបានបិទឈប់លក់">🚫 {discontinuedCount}</span>
+                )}
               </div>
             </div>
           </div>
@@ -31491,6 +31620,26 @@ export default function UnifiedAdminDashboard() {
               <span>📋</span>
               <span className="hidden sm:inline">កំណត់ត្រាចលនាស្តុក (Audit Log)</span>
               <span className="sm:hidden">ចលនាស្តុក</span>
+            </button>
+
+            <button 
+              type="button"
+              onClick={() => setInventorySubTab('discontinued')} 
+              className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl sm:rounded-2xl font-black text-xs transition cursor-pointer flex items-center gap-1.5 sm:gap-2 shrink-0 ${
+                inventorySubTab === 'discontinued' 
+                  ? 'bg-amber-600 text-white shadow-md shadow-amber-600/20' 
+                  : 'bg-white text-amber-800 hover:bg-amber-50 border border-amber-200'
+              }`}
+              title="មើល និងបើកលក់ទំនិញដែលបានបិទឈប់លក់ឡើងវិញ"
+            >
+              <span>🚫</span>
+              <span className="hidden sm:inline">ឈប់លក់ (Discontinued)</span>
+              <span className="sm:hidden">ឈប់លក់</span>
+              <span className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-black ${
+                inventorySubTab === 'discontinued' ? 'bg-white text-amber-800' : 'bg-amber-100 text-amber-900'
+              }`}>
+                {discontinuedCount}
+              </span>
             </button>
 
             <button 
@@ -31696,6 +31845,18 @@ export default function UnifiedAdminDashboard() {
                   >
                     <span>🔴 អស់ ({outOfStockCount})</span>
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setFilterStatus('discontinued')}
+                    className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center gap-1 shrink-0 ${
+                      filterStatus === 'discontinued'
+                        ? 'bg-slate-800 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-300'
+                    }`}
+                  >
+                    <span>🚫 ឈប់លក់ ({discontinuedCount})</span>
+                  </button>
                 </div>
 
                 <div className="text-[11px] sm:text-xs font-bold text-gray-500 self-end sm:self-auto">
@@ -31730,6 +31891,24 @@ export default function UnifiedAdminDashboard() {
                     className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 shadow-xs"
                   >
                     <span>🏷️</span> ព្រីន Barcode
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleBulkToggleActive(false)}
+                    className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                    title="បិទឈប់លក់ទំនិញដែលបានជ្រើសរើសទាំងអស់ (មិនលុបទេ)"
+                  >
+                    <span>🚫</span> ឈប់លក់
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleBulkToggleActive(true)}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                    title="បើកលក់ទំនិញដែលបានជ្រើសរើសឡើងវិញ"
+                  >
+                    <span>✅</span> បើកលក់វិញ
                   </button>
 
                   <button
@@ -31786,6 +31965,7 @@ export default function UnifiedAdminDashboard() {
                         sortedInventory.map(product => {
                           const isSelected = selectedInvProductIds.includes(product.id);
                           const isFrozenProduct = frozenProductIds.has(product.id);
+                          const isDiscontinued = product.is_active === false;
                           const isLow = product.stock_qty > 0 && product.stock_qty <= (product.low_stock_alert || 5);
                           const isOut = product.stock_qty <= 0;
                           const isUpdating = quickStockUpdatingId === product.id;
@@ -31795,7 +31975,7 @@ export default function UnifiedAdminDashboard() {
                               key={product.id} 
                               id={`product-row-${product.id}`}
                               className={`transition-colors duration-150 ${
-                                isFrozenProduct ? 'bg-sky-50/50 opacity-75' : isSelected ? 'bg-blue-50/50' : 'hover:bg-gray-50/80'
+                                isDiscontinued ? 'bg-slate-100/80 opacity-65' : isFrozenProduct ? 'bg-sky-50/50 opacity-75' : isSelected ? 'bg-blue-50/50' : 'hover:bg-gray-50/80'
                               }`}
                             >
                               {/* Checkbox */}
@@ -31853,7 +32033,12 @@ export default function UnifiedAdminDashboard() {
 
                                   <div className="min-w-0">
                                     <p className="font-black text-gray-900 text-xs truncate max-w-xs flex items-center gap-1.5" title={product.name}>
-                                      <span className="truncate">{product.name}</span>
+                                      <span className={`truncate ${isDiscontinued ? 'line-through text-gray-500' : ''}`}>{product.name}</span>
+                                      {isDiscontinued && (
+                                        <span className="shrink-0 text-[9px] font-black px-1.5 py-0.5 rounded bg-slate-800 text-white">
+                                          🚫 ឈប់លក់
+                                        </span>
+                                      )}
                                       {isFrozenProduct && (
                                         <span className="shrink-0 text-[9px] font-black px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 border border-sky-300">
                                           ❄️ បង្កក
@@ -32107,6 +32292,7 @@ export default function UnifiedAdminDashboard() {
                   ) : (
                     sortedInventory.map(product => {
                       const isSelected = selectedInvProductIds.includes(product.id);
+                      const isDiscontinued = product.is_active === false;
                       const isLow = product.stock_qty > 0 && product.stock_qty <= (product.low_stock_alert || 5);
                       const isOut = product.stock_qty <= 0;
                       const isUpdating = quickStockUpdatingId === product.id;
@@ -32115,7 +32301,7 @@ export default function UnifiedAdminDashboard() {
                       return (
                         <div 
                           key={product.id}
-                          className={`p-3.5 transition-colors ${isSelected ? 'bg-blue-50/60' : 'bg-white hover:bg-gray-50/80'}`}
+                          className={`p-3.5 transition-colors ${isDiscontinued ? 'bg-slate-100/80 opacity-70' : isSelected ? 'bg-blue-50/60' : 'bg-white hover:bg-gray-50/80'}`}
                         >
                           {/* Top row: Checkbox, Image, Title & SKU, Status Badge */}
                           <div className="flex items-start gap-2.5">
@@ -32150,7 +32336,11 @@ export default function UnifiedAdminDashboard() {
                                 </span>
                                 
                                 {/* Status Badge */}
-                                {isOut ? (
+                                {isDiscontinued ? (
+                                  <span className="bg-slate-800 text-white text-[9px] font-black px-2 py-0.5 rounded-full shrink-0">
+                                    🚫 ឈប់លក់
+                                  </span>
+                                ) : isOut ? (
                                   <span className="bg-rose-100 text-rose-700 text-[9px] font-black px-2 py-0.5 rounded-full shrink-0">
                                     🔴 ដាច់ស្តុក
                                   </span>
@@ -32327,6 +32517,20 @@ export default function UnifiedAdminDashboard() {
                                 <span>✏️</span>
                               </button>
 
+                              <button
+                                type="button"
+                                onClick={() => handleToggleProductActive(product)}
+                                className={`font-black text-[11px] px-2 py-1.5 rounded-xl border transition cursor-pointer flex items-center gap-1 active:scale-95 ${
+                                  product.is_active === false
+                                    ? 'bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border-emerald-200'
+                                    : 'bg-amber-50 hover:bg-amber-600 text-amber-700 hover:text-white border-amber-200'
+                                }`}
+                                title={product.is_active === false ? 'បើកលក់ផលិតផលវិញ' : 'ឈប់លក់ផលិតផល (បិទមិនលុប)'}
+                              >
+                                <span>{product.is_active === false ? '✅' : '🚫'}</span>
+                                <span>{product.is_active === false ? 'បើកលក់វិញ' : 'ឈប់លក់'}</span>
+                              </button>
+
                               <button 
                                 type="button"
                                 onClick={() => {
@@ -32357,6 +32561,7 @@ export default function UnifiedAdminDashboard() {
                 ) : (
                   sortedInventory.map(product => {
                     const isSelected = selectedInvProductIds.includes(product.id);
+                    const isDiscontinued = product.is_active === false;
                     const isLow = product.stock_qty > 0 && product.stock_qty <= (product.low_stock_alert || 5);
                     const isOut = product.stock_qty <= 0;
                     const isUpdating = quickStockUpdatingId === product.id;
@@ -32366,7 +32571,7 @@ export default function UnifiedAdminDashboard() {
                         key={product.id}
                         id={`product-card-${product.id}`}
                         className={`bg-white rounded-3xl overflow-hidden border transition-all duration-200 flex flex-col group hover:shadow-xl hover:-translate-y-1 ${
-                          isSelected ? 'border-blue-500 ring-2 ring-blue-300 shadow-md' : 'border-gray-200 shadow-xs'
+                          isDiscontinued ? 'opacity-70 border-slate-300 bg-slate-50/70' : isSelected ? 'border-blue-500 ring-2 ring-blue-300 shadow-md' : 'border-gray-200 shadow-xs'
                         }`}
                       >
                         {/* Card Image Area with Floating Badges */}
@@ -32401,7 +32606,11 @@ export default function UnifiedAdminDashboard() {
 
                           {/* Floating Top Right: Status Badge */}
                           <div className="absolute top-3 right-3 z-10">
-                            {isOut ? (
+                            {isDiscontinued ? (
+                              <span className="bg-slate-900 text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-md">
+                                🚫 ឈប់លក់
+                              </span>
+                            ) : isOut ? (
                               <span className="bg-rose-500 text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-md animate-pulse">
                                 🔴 ដាច់ស្តុក
                               </span>
@@ -32560,6 +32769,19 @@ export default function UnifiedAdminDashboard() {
                               >
                                 <span>✏️</span>
                                 <span>កែប្រែ</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleProductActive(product)}
+                                className={`px-2.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer shadow-2xs flex items-center gap-1 border ${
+                                  isDiscontinued
+                                    ? 'bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border-emerald-200'
+                                    : 'bg-amber-50 hover:bg-amber-600 text-amber-700 hover:text-white border-amber-200'
+                                }`}
+                                title={isDiscontinued ? 'បើកលក់ផលិតផលឡើងវិញ' : 'ឈប់លក់ផលិតផល (បិទមិនលុប)'}
+                              >
+                                <span>{isDiscontinued ? '✅' : '🚫'}</span>
+                                <span>{isDiscontinued ? 'បើកលក់' : 'ឈប់លក់'}</span>
                               </button>
                               <button 
                                 type="button"
@@ -33206,6 +33428,116 @@ export default function UnifiedAdminDashboard() {
                 </div>
               );
             })()}
+          </div>
+        ) : inventorySubTab === 'discontinued' ? (
+          /* ⭐️ ផ្ទាំងទំនិញបានបិទឈប់លក់ (DISCONTINUED / CLOSED PRODUCTS) ⭐️ */
+          <div className="space-y-4 animate-in fade-in">
+            <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-xs border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center text-xl shrink-0">
+                  🚫
+                </div>
+                <div>
+                  <h3 className="font-black text-gray-900 text-sm sm:text-base">
+                    បញ្ជីទំនិញដែលបានបិទឈប់លក់ (Discontinued Products)
+                  </h3>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    ទំនិញទាំងនេះត្រូវបានបិទលក់បណ្តោះអាសន្ន/អចិន្ត្រៃយ៍ (មិនបង្ហាញលើ Website និង POS ទេ ហើយទិន្នន័យស្តុកមិនត្រូវបានលុបឡើយ)
+                  </p>
+                </div>
+              </div>
+              <span className="text-xs font-black bg-amber-50 text-amber-800 px-3 py-1.5 rounded-xl border border-amber-200 self-start sm:self-center">
+                សរុប: {discontinuedProducts.length} មុខ
+              </span>
+            </div>
+
+            {discontinuedProducts.length === 0 ? (
+              <div className="bg-white rounded-3xl border border-gray-200 p-12 text-center text-gray-400">
+                <span className="text-4xl block mb-2">✨</span>
+                <p className="font-bold text-sm">មិនមានទំនិញដែលបានបិទឈប់លក់ទេ</p>
+              </div>
+            ) : (
+              <div className="bg-white rounded-3xl border border-gray-200 shadow-xs overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-gray-50 border-b border-gray-200 text-[11px] font-black text-gray-500 uppercase">
+                        <th className="px-4 py-3.5">SKU / កូដ</th>
+                        <th className="px-4 py-3.5">ទំនិញ</th>
+                        <th className="px-4 py-3.5">ប្រភេទ</th>
+                        <th className="px-4 py-3.5">តម្លៃ & ស្តុក</th>
+                        <th className="px-4 py-3.5">ថ្ងៃបិទឈប់លក់</th>
+                        <th className="px-4 py-3.5 text-right">សកម្មភាព</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 text-xs">
+                      {discontinuedProducts.map((item) => (
+                        <tr key={item.id} className="hover:bg-amber-50/30 transition">
+                          <td className="px-4 py-3.5 font-mono font-black text-slate-700 whitespace-nowrap">
+                            {item.sku || 'N/A'}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center gap-2.5">
+                              {item.image_url ? (
+                                <img src={item.image_url} alt={item.name} className="w-10 h-10 rounded-xl object-cover border border-gray-200 shrink-0 opacity-75" />
+                              ) : (
+                                <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center text-gray-400 shrink-0">📦</div>
+                              )}
+                              <div>
+                                <p className="font-black text-gray-700 line-through">{item.name}</p>
+                                <span className="inline-block text-[9px] font-black px-1.5 py-0.5 rounded bg-slate-800 text-white mt-0.5">
+                                  🚫 ឈប់លក់
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 font-bold text-gray-600">
+                            {item.category || 'ទូទៅ'}
+                          </td>
+                          <td className="px-4 py-3.5 whitespace-nowrap">
+                            <span className="font-black text-emerald-700">${Number(item.price || 0).toFixed(2)}</span>
+                            <span className="block text-[10px] text-gray-500 font-bold">ស្តុក: {item.stock_qty || 0} គូ</span>
+                          </td>
+                          <td className="px-4 py-3.5 whitespace-nowrap font-mono text-[11px] text-gray-600">
+                            {item.discontinued_at ? new Date(item.discontinued_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }) : 'បានបិទ'}
+                          </td>
+                          <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleProductActive(item)}
+                                className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 font-black text-xs transition cursor-pointer"
+                              >
+                                ✅ បើកលក់វិញ
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleStartEditProduct(item)}
+                                className="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 font-black text-xs transition cursor-pointer"
+                                title="កែប្រែ"
+                              >
+                                ✏️
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setProductToDelete(item);
+                                  setDeleteModalOpen(true);
+                                }}
+                                className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-black text-xs transition cursor-pointer"
+                                title="លុបចោល"
+                              >
+                                🗑️
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           /* ⭐️ ផ្ទាំងទំនិញបានលុប & ស្ដារឡើងវិញ (DELETED PRODUCTS ARCHIVE / TRASH) ⭐️ */

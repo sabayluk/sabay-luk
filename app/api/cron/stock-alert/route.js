@@ -44,7 +44,7 @@ export async function GET(request) {
       // Fetch store's products
       const { data: products } = await supabase
         .from('products')
-        .select('id, name, sku, price, stock_qty, low_stock_alert, category, store_id')
+        .select('id, name, sku, price, stock_qty, low_stock_alert, category, store_id, status, category_name')
         .eq('store_id', store.id);
 
       if (!products || products.length === 0) continue;

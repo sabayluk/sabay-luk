@@ -33,6 +33,7 @@ const parseProductMeta = (p) => {
   let wholesale_discount = p.wholesale_discount != null ? parseFloat(p.wholesale_discount) : 0;
   let video_url = p.video_url || '';
   let description = p.description || '';
+  let is_active = p.is_active !== false && p.status !== 'Discontinued';
 
   if (p.category_name) {
     try {
@@ -48,6 +49,7 @@ const parseProductMeta = (p) => {
         if (meta.wholesale_discount != null && !wholesale_discount) wholesale_discount = parseFloat(meta.wholesale_discount);
         if (meta.video_url && !video_url) video_url = meta.video_url;
         if (meta.description && !description) description = meta.description;
+        if (meta.is_active === false) is_active = false;
       } else if (typeof p.category_name === 'string' && p.category_name.startsWith('[') && images.length === 0) {
         const parsed = JSON.parse(p.category_name);
         if (Array.isArray(parsed) && parsed.length > 0) images = parsed;
@@ -64,7 +66,8 @@ const parseProductMeta = (p) => {
     retail_discount: retail_discount || 0,
     wholesale_discount: wholesale_discount || 0,
     video_url: video_url || '',
-    description: description || ''
+    description: description || '',
+    is_active
   };
 };
 
@@ -1635,8 +1638,11 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       }
       const { data: prodData } = await query.order('id', { ascending: false });
       if (prodData) {
-        const scoped = prodData.filter(p => isItemBelongsToStore(p, targetStoreId));
-        setProducts(scoped.map(parseProductMeta));
+        const scoped = prodData
+          .filter(p => isItemBelongsToStore(p, targetStoreId))
+          .map(parseProductMeta)
+          .filter(p => p.is_active !== false);
+        setProducts(scoped);
       } else {
         setProducts([]);
       }
