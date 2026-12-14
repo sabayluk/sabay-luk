@@ -4353,6 +4353,7 @@ export default function UnifiedAdminDashboard() {
   const [barcodeShowStoreName, setBarcodeShowStoreName] = useState(true);
   const [barcodeSelectedSize, setBarcodeSelectedSize] = useState('');
   const [barcodeSelectedColor, setBarcodeSelectedColor] = useState('');
+  const [barcodeEncodeVariant, setBarcodeEncodeVariant] = useState(true);
   const [barcodeProductSearch, setBarcodeProductSearch] = useState('');
 
   // Function ទាញយកទិន្នន័យ Orders ពិតពី Supabase (Scoped Per Store + Offline Fallback)
@@ -8091,7 +8092,11 @@ export default function UnifiedAdminDashboard() {
   // ២. បន្ថែមទំនិញចូលកន្រ្តក
   const addItemToPosCart = (product, variant) => {
     const activePrice = getProductPosPrice(product, posPriceMode);
-    const cartItemId = variant ? `${product.id}_${variant.id}_${posPriceMode}` : `${product.id}_base_${posPriceMode}`;
+    const cartItemId = variant
+      ? (variant.id != null
+          ? `${product.id}_${variant.id}_${posPriceMode}`
+          : `${product.id}_${variant.size || 'nosize'}_${variant.color || 'nocolor'}_${posPriceMode}`)
+      : `${product.id}_base_${posPriceMode}`;
     const maxStock = variant ? variant.stock_qty : product.stock_qty;
 
     if (maxStock <= 0) {
@@ -8112,9 +8117,9 @@ export default function UnifiedAdminDashboard() {
       return [...prev, {
         cartItemId,
         id: product.id,
-        variantId: variant ? variant.id : null,
+        variantId: variant && variant.id != null ? variant.id : null,
         name: product.name,
-        sku: variant ? variant.sku : product.sku,
+        sku: (variant && variant.sku) || product.sku,
         size: variant ? variant.size : product.size,
         color: variant ? variant.color : product.color,
         price: activePrice,
@@ -8137,21 +8142,90 @@ export default function UnifiedAdminDashboard() {
     if (!query) return;
 
     // ស្វែងរកទំនិញតាម SKU, Barcode, ID, ឬឈ្មោះ ក្នុងហាងសកម្ម
-    const matchProduct = (p) =>
-      (p.sku != null && String(p.sku).trim().toLowerCase() === query) ||
-      (p.barcode != null && String(p.barcode).trim().toLowerCase() === query) ||
-      (p.id != null && String(p.id).trim().toLowerCase() === query) ||
-      (p.name != null && String(p.name).trim().toLowerCase() === query);
+    const matchByCode = (p, target) =>
+      (p.sku != null && String(p.sku).trim().toLowerCase() === target) ||
+      (p.barcode != null && String(p.barcode).trim().toLowerCase() === target) ||
+      (p.id != null && String(p.id).trim().toLowerCase() === target) ||
+      (p.name != null && String(p.name).trim().toLowerCase() === target);
 
-    const matchedProduct =
-      currentStoreProducts.find(matchProduct) ||
-      products.find(matchProduct);
+    let matchedProduct =
+      currentStoreProducts.find(p => matchByCode(p, query)) ||
+      products.find(p => matchByCode(p, query));
+
+    // ⭐️ ពិនិត្យបាកូដដាច់ដោយឡែកតាម Size & Color (ទម្រង់: SKU--SIZE--COLOR_INDEX) ⭐️
+    let parsedVariantSize = null;
+    let parsedVariantColor = null;
+    if (!matchedProduct && query.includes('--')) {
+      const parts = query.split('--');
+      const baseCode = (parts[0] || '').trim();
+      const sizeToken = (parts[1] || '').trim();
+      const colorToken = (parts[2] || '').trim();
+      if (baseCode) {
+        matchedProduct =
+          currentStoreProducts.find(p => matchByCode(p, baseCode)) ||
+          products.find(p => matchByCode(p, baseCode));
+
+        if (matchedProduct) {
+          const pVars = Array.isArray(matchedProduct.product_variants) ? matchedProduct.product_variants : [];
+          const pSizes = pVars.length > 0
+            ? [...new Set(pVars.map(v => v.size).filter(Boolean).map(s => String(s).trim()))]
+            : (matchedProduct.size && matchedProduct.size !== 'N/A'
+                ? [...new Set(String(matchedProduct.size).split(',').map(s => s.trim()).filter(Boolean))]
+                : []);
+          const pColors = pVars.length > 0
+            ? [...new Set(pVars.map(v => v.color).filter(Boolean).map(c => String(c).trim()))]
+            : (matchedProduct.color && matchedProduct.color !== 'N/A'
+                ? [...new Set(String(matchedProduct.color).split(',').map(c => c.trim()).filter(Boolean))]
+                : []);
+
+          if (sizeToken) {
+            if (/^s\d+$/.test(sizeToken)) {
+              const sIdx = parseInt(sizeToken.slice(1), 10) - 1;
+              parsedVariantSize = pSizes[sIdx] || sizeToken;
+            } else {
+              parsedVariantSize = pSizes.find(s => s.toLowerCase() === sizeToken) || sizeToken;
+            }
+          }
+          if (colorToken) {
+            const cIdx = parseInt(colorToken, 10) - 1;
+            if (!Number.isNaN(cIdx) && cIdx >= 0 && pColors[cIdx]) {
+              parsedVariantColor = pColors[cIdx];
+            }
+          }
+        }
+      }
+    }
 
     if (matchedProduct) {
       if (scannerSoundEnabled) playScannerBeep();
+      setPosSearch('');
+
+      // បើស្កេនបាកូដដែលមាន Size/Color ជាក់លាក់រួចហើយ ➔ បាញ់ចូលកន្ត្រកត្រង់ៗភ្លាមៗ!
+      if (parsedVariantSize || parsedVariantColor) {
+        const pVars = Array.isArray(matchedProduct.product_variants) ? matchedProduct.product_variants : [];
+        const exactVar = pVars.find(v =>
+          (!parsedVariantSize || String(v.size || '').trim().toLowerCase() === String(parsedVariantSize).trim().toLowerCase()) &&
+          (!parsedVariantColor || String(v.color || '').trim().toLowerCase() === String(parsedVariantColor).trim().toLowerCase())
+        ) || pVars.find(v =>
+          !parsedVariantSize || String(v.size || '').trim().toLowerCase() === String(parsedVariantSize).trim().toLowerCase()
+        );
+
+        const resolvedVar = exactVar || {
+          id: null,
+          sku: matchedProduct.sku,
+          size: parsedVariantSize || matchedProduct.size || 'N/A',
+          color: parsedVariantColor || matchedProduct.color || 'N/A',
+          stock_qty: matchedProduct.stock_qty
+        };
+
+        setToastNotification(`🎯 ស្កេនបាន: ${matchedProduct.name} (${resolvedVar.size || ''}${resolvedVar.color ? ' • ' + resolvedVar.color : ''})`);
+        setTimeout(() => setToastNotification(null), 2500);
+        addItemToPosCart(matchedProduct, resolvedVar);
+        return;
+      }
+
       setToastNotification(`🎯 ស្កេនបាន: ${matchedProduct.name} (${matchedProduct.sku || matchedProduct.barcode || ''})`);
       setTimeout(() => setToastNotification(null), 2500);
-      setPosSearch('');
 
       const variantsList = Array.isArray(matchedProduct.product_variants) ? matchedProduct.product_variants : [];
       const sizeParts = matchedProduct.size && matchedProduct.size !== 'N/A'
@@ -46841,6 +46915,17 @@ export default function UnifiedAdminDashboard() {
         const effectiveSize = barcodeSelectedSize || (availableSizesList.length > 0 ? availableSizesList[0] : (activeProd.size || '41'));
         const effectiveColor = barcodeSelectedColor || (availableColorsList.length > 0 ? availableColorsList[0] : (activeProd.color || ''));
 
+        // ⭐️ បង្កើតកូដបាកូដដាច់ដោយឡែកតាម Size & Color (ASCII Code-128 Safe: SKU--SIZE--COLOR_IDX) ⭐️
+        const sizeIdx = availableSizesList.findIndex(s => s === effectiveSize);
+        const colorIdx = availableColorsList.findIndex(c => c === effectiveColor);
+        const rawSizeToken = effectiveSize && /^[\x20-\x7E]+$/.test(effectiveSize) && !effectiveSize.includes('--')
+          ? effectiveSize.trim()
+          : (sizeIdx >= 0 ? `S${sizeIdx + 1}` : '');
+        const hasVariantDimensions = availableSizesList.length > 1 || availableColorsList.length > 1 || (availableSizesList.length === 1 && rawSizeToken) || colorIdx >= 0;
+        const scannableBarcodeCode = (barcodeEncodeVariant && hasVariantDimensions && (rawSizeToken || colorIdx >= 0))
+          ? `${currentSku}--${rawSizeToken || '0'}${colorIdx >= 0 ? `--${colorIdx + 1}` : ''}`
+          : String(currentSku);
+
         // Filter products for quick switcher
         const searchFilteredProds = products.filter(p => {
           if (!barcodeProductSearch) return true;
@@ -47127,7 +47212,8 @@ export default function UnifiedAdminDashboard() {
                         {[
                           { state: barcodeShowStoreName, set: setBarcodeShowStoreName, label: 'ឈ្មោះហាង' },
                           { state: barcodeShowPrice, set: setBarcodeShowPrice, label: 'តម្លៃ ($ & ៛)' },
-                          { state: barcodeShowSize, set: setBarcodeShowSize, label: 'ទំហំ & ពណ៌' }
+                          { state: barcodeShowSize, set: setBarcodeShowSize, label: 'ទំហំ & ពណ៌' },
+                          { state: barcodeEncodeVariant, set: setBarcodeEncodeVariant, label: 'បាកូដដាច់ដោយឡែក (Size/Color)' }
                         ].map((tg, idx) => (
                           <button
                             key={idx}
@@ -47199,7 +47285,7 @@ export default function UnifiedAdminDashboard() {
                           <div 
                             className="w-full flex justify-center py-0.5 overflow-hidden"
                             dangerouslySetInnerHTML={{
-                              __html: generateCode128SvgString(currentSku, { 
+                              __html: generateCode128SvgString(scannableBarcodeCode, { 
                                 height: barcodeLabelFormat === '60x40' ? 36 : (barcodeLabelFormat === '40x30' ? 24 : 28), 
                                 barWidth: barcodeLabelFormat === '40x30' ? 1.2 : 1.5,
                                 quietZone: 6
@@ -47209,7 +47295,7 @@ export default function UnifiedAdminDashboard() {
                         ) : (
                           <div className="p-1 bg-white border border-gray-300 rounded-lg">
                             <img 
-                              src={`https://api.qrserver.com/v1/create-qr-code/?size=90x90&data=${encodeURIComponent(currentSku)}`}
+                              src={`https://api.qrserver.com/v1/create-qr-code/?size=90x90&data=${encodeURIComponent(scannableBarcodeCode)}`}
                               alt="QR" 
                               className="w-16 h-16 object-contain"
                             />
@@ -47217,8 +47303,8 @@ export default function UnifiedAdminDashboard() {
                         )}
                         
                         {/* SKU Digits text */}
-                        <span className="font-mono font-black text-[11px] tracking-[2px] mt-0.5 text-black">
-                          {currentSku}
+                        <span className="font-mono font-black text-[11px] tracking-[1.5px] mt-0.5 text-black">
+                          {scannableBarcodeCode}
                         </span>
                       </div>
 
@@ -47277,7 +47363,7 @@ export default function UnifiedAdminDashboard() {
                         const copies = Math.min(200, Math.max(1, parseInt(barcodePrintQty) || 1));
                         const storeNameText = (storeSettings.storeName || activeStore?.name || 'SABAY LUK').trim();
                         const prodNameText = (activeProd.name || 'ស្បែកជើង').trim();
-                        const skuText = String(currentSku || activeProd.sku || '000000').trim();
+                        const skuText = String(scannableBarcodeCode || currentSku || activeProd.sku || '000000').trim();
                         const sizeText = String(effectiveSize || activeProd.size || '').trim();
                         const colorText = String(effectiveColor || activeProd.color || '').trim();
                         const khrText = (currentPrice * (exchangeRate || 4100)).toLocaleString();
@@ -47562,7 +47648,7 @@ export default function UnifiedAdminDashboard() {
                         const copies = Math.min(200, Math.max(1, parseInt(barcodePrintQty) || 1));
                         const storeNameText = (storeSettings.storeName || activeStore?.name || 'SABAY LUK').trim();
                         const prodNameText = (activeProd.name || 'ស្បែកជើង').trim();
-                        const skuText = String(currentSku || activeProd.sku || '000000').trim();
+                        const skuText = String(scannableBarcodeCode || currentSku || activeProd.sku || '000000').trim();
                         const sizeText = String(effectiveSize || activeProd.size || '').trim();
                         const colorText = String(effectiveColor || activeProd.color || '').trim();
                         const khrText = (currentPrice * (exchangeRate || 4100)).toLocaleString();
