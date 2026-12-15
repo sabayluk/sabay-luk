@@ -133,6 +133,29 @@ async function saveOrderToSupabase(orderPayload) {
   return { ok: false, reason: 'Exceeded column fallback retries' };
 }
 
+function isLikelyQuestionOrGreeting(text = '') {
+  if (!text) return false;
+  return /[?？]|jeny|ជេនី|អូន|សួរ|តម្លៃ|ប៉ុន្មាន|ស្តុក|ម៉ូត|ទំនិញ|កុម្ម៉ង់|ដឹក|ផ្ញើ|មានអត់|នៅអត់|ជួយ|សួស្តី|ជំរាបសួរ|\b(hi|hello|hey|price|stock|how much|order)\b/i.test(
+    text
+  );
+}
+
+async function reactToMessage(chatId, messageId, emoji = '👀') {
+  try {
+    await fetch(`https://api.telegram.org/bot${token}/setMessageReaction`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        message_id: messageId,
+        reaction: [{ type: 'emoji', emoji }],
+      }),
+    });
+  } catch {
+    // Ignore if group doesn't allow reactions or Bot API rejects it
+  }
+}
+
 async function getFileBase64(fileId) {
   const fileLink = await bot.getFileLink(fileId);
   const res = await fetch(fileLink);
@@ -194,8 +217,8 @@ ${catalogText || '(មិនទាន់មានបញ្ជីទំនិញ)
 ប្រភេទ (type)៖
 1. "order" : ពេលម៉ូយទម្លាក់ការកុម្ម៉ង់ (មានលេខទូរស័ព្ទ, Size, ឬទីតាំង) — ទោះស្គាល់ឬមិនស្គាល់ម៉ូតក្នុងវេបសាយក៏ដោយ!
 2. "payment" : ពេលម៉ូយទម្លាក់រូបវិក្កយបត្រវេរលុយ (ABA, ACLEDA, Wing, KHQR...)
-3. "question" : ពេលម៉ូយសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ផ្ញើរូបសួររកម៉ូត ឬសួរ/និយាយជាមួយ Jeny (ឧ. "Hi", "នៅអត់", "មេឈ្មោះអី")
-4. "ignore" : ពេលជាសារជជែកគ្នាឯងមិនពាក់ព័ន្ធនឹងហាង Sticker ឬលេខរៀង
+3. "question" : ពេលម៉ូយសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ការដឹកជញ្ជូន ផ្ញើរូបសួររកម៉ូត ឬសួរ/និយាយជាមួយ Jeny (ឧ. "Hi", "សួស្តី", "នៅអត់", "មានអត់", "ប៉ុន្មាន", "មេឈ្មោះអី", ឬសារដែលមានសញ្ញាសួរ ?) — **សំខាន់៖ កុំឱ្យ Jeny នៅស្ងាត់ពេលមានគេសួរ! បើមិនប្រាកដថាជាការជជែកគ្នាឯងទេ សូមជ្រើស "question" ហើយឆ្លើយតបដោយសុភាពជានិច្ច។**
+4. "ignore" : លុះត្រាតែជាសារជជែកគ្នាឯងច្បាស់លាស់ដែលមិនពាក់ព័ន្ធនឹងហាង/Jeny ឬជា Sticker/លេខរៀងទទេៗ
 
 ទម្រង់ JSON៖
 {
@@ -254,7 +277,9 @@ ${catalogText || '(មិនទាន់មានបញ្ជីទំនិញ)
     }
   }
 
-  const raw = response.text.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+  const rawText = (response.text || '').trim();
+  const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+  const raw = (jsonMatch ? jsonMatch[0] : rawText).replace(/^```json\s*/i, '').replace(/```$/, '').trim();
   return JSON.parse(raw);
 }
 
@@ -275,8 +300,16 @@ bot.on('message', async (msg) => {
 
   console.log(`📩 [${msg.chat.type}] ${chatTitle} | ${senderName}: "${text}" (photo: ${hasPhoto}, voice: ${hasVoice})`);
 
-  // Show "typing..." indicator in Telegram while Jeny is thinking
+  const shouldSignalImmediately = hasPhoto || hasVoice || isLikelyQuestionOrGreeting(text);
+
+  // Give an immediate visual signal (reaction + continuous typing...) while Jeny is thinking
+  if (shouldSignalImmediately) {
+    reactToMessage(chatId, msg.message_id, '👀');
+  }
   bot.sendChatAction(chatId, 'typing').catch(() => {});
+  const typingInterval = setInterval(() => {
+    bot.sendChatAction(chatId, 'typing').catch(() => {});
+  }, 4000);
 
   try {
     let photoBase64 = null;
@@ -397,8 +430,11 @@ bot.on('message', async (msg) => {
       await bot.sendMessage(chatId, reply, {
         reply_to_message_id: msg.message_id,
       });
-    } else if (result.type === 'question' && result.reply_khmer) {
-      await bot.sendMessage(chatId, result.reply_khmer, {
+    } else if (result.type === 'question') {
+      const replyText =
+        (result.reply_khmer || '').trim() ||
+        'ចាសបង! អូននៅទីនេះជួយបងជានិច្ច តើបងចង់សួរព័ត៌មានអំពីទំនិញណាមួយដែរទេបង? 😊';
+      await bot.sendMessage(chatId, replyText, {
         reply_to_message_id: msg.message_id,
       });
 
@@ -416,5 +452,14 @@ bot.on('message', async (msg) => {
     }
   } catch (err) {
     console.error('❌ Error processing message:', err.message);
+    if (shouldSignalImmediately) {
+      await bot
+        .sendMessage(chatId, 'ចាសបង! ប្រព័ន្ធអូនរាងយឺតបន្តិច សូមបងរង់ចាំបន្តិច ឬផ្ញើសារម្ដងទៀតណា៎បង 🙏', {
+          reply_to_message_id: msg.message_id,
+        })
+        .catch(() => {});
+    }
+  } finally {
+    clearInterval(typingInterval);
   }
 });
