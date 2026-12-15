@@ -663,7 +663,9 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
   if (botConfig.enabled === false) return;
 
+  const defaultBankIds = storeId === DEFAULT_STORE_ID ? ['-1004406718968', '-1002259080843', '-1005896092746'] : [];
   const bankGroupIds = new Set([
+    ...defaultBankIds,
     ...String(botConfig.bankNotifyGroupId || '')
       .split(/[\s,]+/)
       .map((s) => s.trim())
@@ -676,9 +678,12 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
   // Record bank notification messages from configured bankNotifyGroupId(s) silently
   if (isBankNotifyGroup) {
     if (text) {
-      const amtMatch = text.match(/(?:\$|USD\s*)([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*(?:USD|\$)/i);
-      const refMatch = text.match(/(?:trx|ref|id|reference)[:\s#]*([A-Z0-9-]{5,})/i);
-      const parsedAmt = amtMatch ? parseFloat((amtMatch[1] || amtMatch[2] || '0').replace(/,/g, '')) : 0;
+      const usdMatch = text.match(/(?:\$|USD\s*)([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*(?:USD|\$)/i);
+      const khrMatch = text.match(/(?:៛|KHR\s*)([\d,]+)|([\d,]+)\s*(?:KHR|៛|រៀល)/i);
+      const refMatch = text.match(/(?:trx\.?\s*id|ref|reference|id)[:\s#]*([A-Z0-9-]{5,})/i);
+      const parsedUsd = usdMatch ? parseFloat((usdMatch[1] || usdMatch[2] || '0').replace(/,/g, '')) : 0;
+      const parsedKhr = khrMatch ? parseFloat((khrMatch[1] || khrMatch[2] || '0').replace(/,/g, '')) : 0;
+      const parsedAmt = parsedUsd > 0 ? parsedUsd : parsedKhr > 0 ? parsedKhr / 4100 : 0;
       const parsedRef = refMatch ? refMatch[1].trim() : null;
       if (parsedAmt > 0 || parsedRef) {
         const db = loadOrders();
