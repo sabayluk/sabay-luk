@@ -20298,6 +20298,110 @@ export default function UnifiedAdminDashboard() {
   const [searchOrder, setSearchOrder] = useState('');
   const [viewingSlipUrl, setViewingSlipUrl] = useState(null);
 
+  // ⭐️ States សម្រាប់ Modal កែប្រែការកុម្ម៉ង់ និងផលិតផល (FULL-OPTION EDIT ORDER MODAL) ⭐️
+  const [editingOrderModal, setEditingOrderModal] = useState(null);
+  const [editOrderForm, setEditOrderForm] = useState({
+    customer_name: '',
+    phone: '',
+    address: '',
+    payment_method: 'TELEGRAM_GROUP',
+    status: 'Pending',
+    total_amount: 0,
+    items: [],
+  });
+  const [editProductSearch, setEditProductSearch] = useState('');
+  const [isSavingOrderEdit, setIsSavingOrderEdit] = useState(false);
+
+  const openEditOrderModal = (order) => {
+    let parsedItems = [];
+    if (Array.isArray(order.items)) parsedItems = order.items;
+    else if (typeof order.items === 'string') {
+      try {
+        const p = JSON.parse(order.items);
+        if (Array.isArray(p)) parsedItems = p;
+      } catch {}
+    }
+    if (parsedItems.length === 0) {
+      parsedItems = [{ name: 'ទំនិញពី Telegram', sku: '', size: '', qty: 1, price: Number(order.total_amount || 0), image: '' }];
+    }
+    setEditOrderForm({
+      customer_name: order.customer_name || '',
+      phone: order.phone || order.phone_number || '',
+      address: order.address || order.delivery_address || '',
+      payment_method: order.payment_method || 'TELEGRAM_GROUP',
+      status: order.status || 'Pending',
+      total_amount: Number(order.total_amount || order.total || 0),
+      items: parsedItems.map((it) => ({
+        name: it.name || '',
+        sku: it.sku || '',
+        size: it.size || '',
+        qty: Number(it.qty || 1),
+        price: Number(it.price || 0),
+        image: it.image || it.image_url || '',
+      })),
+    });
+    setEditProductSearch('');
+    setEditingOrderModal(order);
+  };
+
+  const handleSaveOrderEdit = async () => {
+    if (!editingOrderModal) return;
+    setIsSavingOrderEdit(true);
+    try {
+      const cleanItems = editOrderForm.items.map((it) => ({
+        ...it,
+        qty: Math.max(1, Number(it.qty) || 1),
+        price: Math.max(0, Number(it.price) || 0),
+        image_url: it.image || '',
+      }));
+      const totalAmt = Number(editOrderForm.total_amount) || 0;
+      const updatePayload = {
+        customer_name: editOrderForm.customer_name,
+        phone: editOrderForm.phone,
+        phone_number: editOrderForm.phone,
+        address: editOrderForm.address,
+        delivery_address: editOrderForm.address,
+        payment_method: editOrderForm.payment_method,
+        status: editOrderForm.status,
+        total_amount: totalAmt,
+        subtotal: totalAmt,
+        items: cleanItems,
+      };
+
+      const payload = { ...updatePayload };
+      let saveErr = null;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const { error } = await supabase
+          .from('orders')
+          .update(payload)
+          .eq('id', editingOrderModal.id);
+        if (!error) {
+          saveErr = null;
+          break;
+        }
+        saveErr = error;
+        const m = error.message?.match(/Could not find the '([^']+)' column/);
+        if (m && m[1]) {
+          delete payload[m[1]];
+          continue;
+        }
+        break;
+      }
+
+      if (saveErr) throw saveErr;
+
+      setRealOrders((prev) =>
+        prev.map((o) => (o.id === editingOrderModal.id ? { ...o, ...updatePayload } : o))
+      );
+      setToastNotification('✅ បានកែសម្រួលការកុម្ម៉ង់ និងផលិតផលជោគជ័យ!');
+      setEditingOrderModal(null);
+    } catch (err) {
+      alert('❌ មិនអាចរក្សាទុកបានទេ៖ ' + (err?.message || 'Error'));
+    } finally {
+      setIsSavingOrderEdit(false);
+    }
+  };
+
   // ⭐️ States សម្រាប់ Modal កត់ត្រាការសងបំណុលលើ Order ផ្ទាល់ (SETTLE CREDIT ORDER) ⭐️
   const [settleCreditOrderModal, setSettleCreditOrderModal] = useState(null);
   const [settleCreditPaymentMethod, setSettleCreditPaymentMethod] = useState('Cash');
@@ -21995,6 +22099,16 @@ export default function UnifiedAdminDashboard() {
                             >
                               <span>👁️</span>
                               <span>មើលលម្អិត</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => openEditOrderModal(order)}
+                              className="bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs px-2.5 py-1.5 rounded-xl border border-amber-300 transition cursor-pointer inline-flex items-center gap-1 shadow-2xs"
+                              title="កែសម្រួលផលិតផល Size តម្លៃ និងព័ត៌មានអតិថិជន"
+                            >
+                              <span>✏️</span>
+                              <span>កែទំនិញ</span>
                             </button>
 
                             {order.status === 'Refunded' ? (
@@ -52079,6 +52193,281 @@ export default function UnifiedAdminDashboard() {
           }
         }}
       />
+
+      {/* ⭐️ MODAL កែប្រែការកុម្ម៉ង់ និងផលិតផល (FULL-OPTION EDIT ORDER MODAL) ⭐️ */}
+      {editingOrderModal && (
+        <div className="fixed inset-0 z-[9998] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5 text-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 mb-4">
+              <div>
+                <h3 className="text-base font-black text-slate-900">
+                  ✏️ កែសម្រួលការកុម្ម៉ង់ & ផលិតផល (Full Option)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Order ID: {editingOrderModal.order_id || editingOrderModal.id}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingOrderModal(null)}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* 1. Quick Pick Product from Store */}
+            <div className="mb-4 bg-blue-50/70 border border-blue-200 rounded-xl p-3">
+              <div className="text-xs font-black text-blue-900 mb-1.5">
+                🔍 ជ្រើសរើសទំនិញពីហាងមកដាក់ជំនួស (ងាយស្រួលពេល Jeny អត់ស្គាល់ម៉ូត)
+              </div>
+              <input
+                type="text"
+                value={editProductSearch}
+                onChange={(e) => setEditProductSearch(e.target.value)}
+                placeholder="វាយឈ្មោះ ឬកូដ SKU (ឧ. B-189, B-210)..."
+                className="w-full px-3 py-1.5 rounded-lg border border-blue-300 bg-white text-xs mb-2"
+              />
+              {editProductSearch.trim() && (
+                <div className="max-h-36 overflow-y-auto space-y-1">
+                  {products
+                    .filter((p) => {
+                      const q = editProductSearch.trim().toLowerCase();
+                      return (
+                        (p.name || '').toLowerCase().includes(q) ||
+                        (p.sku || '').toLowerCase().includes(q)
+                      );
+                    })
+                    .slice(0, 8)
+                    .map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          const newItem = {
+                            name: p.sku ? `${p.name} (${p.sku})` : p.name,
+                            sku: p.sku || '',
+                            size: editOrderForm.items[0]?.size || p.size || '',
+                            qty: editOrderForm.items[0]?.qty || 1,
+                            price: Number(p.price || 0),
+                            image: p.image_url || '',
+                          };
+                          const updatedItems = [newItem, ...editOrderForm.items.slice(1)];
+                          const newTotal = updatedItems.reduce(
+                            (sum, it) => sum + (Number(it.price) || 0) * (Number(it.qty) || 1),
+                            0
+                          );
+                          setEditOrderForm((prev) => ({
+                            ...prev,
+                            items: updatedItems,
+                            total_amount: newTotal,
+                          }));
+                          setEditProductSearch('');
+                        }}
+                        className="w-full flex items-center gap-2 p-1.5 rounded-lg bg-white hover:bg-blue-100 border border-slate-200 text-left text-xs cursor-pointer"
+                      >
+                        {p.image_url && (
+                          <img src={p.image_url} alt="" className="w-8 h-8 rounded object-cover shrink-0" />
+                        )}
+                        <div className="flex-1 truncate font-bold">
+                          {p.name} {p.sku ? `(${p.sku})` : ''}
+                        </div>
+                        <div className="font-black text-blue-700">${p.price ?? 0}</div>
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
+
+            {/* 2. Items Editor */}
+            <div className="mb-4">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-black text-slate-700">📦 មុខទំនិញក្នុងការកុម្ម៉ង់</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditOrderForm((prev) => ({
+                      ...prev,
+                      items: [...prev.items, { name: '', sku: '', size: '', qty: 1, price: 0, image: '' }],
+                    }))
+                  }
+                  className="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                >
+                  + បន្ថែមមុខទំនិញ
+                </button>
+              </div>
+              <div className="space-y-2">
+                {editOrderForm.items.map((it, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded-xl border border-slate-200">
+                    <div className="col-span-5">
+                      <label className="text-[10px] font-bold text-slate-500">ឈ្មោះទំនិញ</label>
+                      <input
+                        type="text"
+                        value={it.name}
+                        onChange={(e) => {
+                          const items = [...editOrderForm.items];
+                          items[idx] = { ...items[idx], name: e.target.value };
+                          setEditOrderForm((prev) => ({ ...prev, items }));
+                        }}
+                        className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs"
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <label className="text-[10px] font-bold text-slate-500">Size</label>
+                      <input
+                        type="text"
+                        value={it.size}
+                        onChange={(e) => {
+                          const items = [...editOrderForm.items];
+                          items[idx] = { ...items[idx], size: e.target.value };
+                          setEditOrderForm((prev) => ({ ...prev, items }));
+                        }}
+                        className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs"
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <label className="text-[10px] font-bold text-slate-500">ចំនួន</label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={it.qty}
+                        onChange={(e) => {
+                          const items = [...editOrderForm.items];
+                          items[idx] = { ...items[idx], qty: Number(e.target.value) || 1 };
+                          const total_amount = items.reduce((s, x) => s + (Number(x.price) || 0) * (Number(x.qty) || 1), 0);
+                          setEditOrderForm((prev) => ({ ...prev, items, total_amount }));
+                        }}
+                        className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs"
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <label className="text-[10px] font-bold text-slate-500">តម្លៃ ($)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={it.price}
+                        onChange={(e) => {
+                          const items = [...editOrderForm.items];
+                          items[idx] = { ...items[idx], price: Number(e.target.value) || 0 };
+                          const total_amount = items.reduce((s, x) => s + (Number(x.price) || 0) * (Number(x.qty) || 1), 0);
+                          setEditOrderForm((prev) => ({ ...prev, items, total_amount }));
+                        }}
+                        className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs"
+                      />
+                    </div>
+                    <div className="col-span-1 text-right pt-4">
+                      {editOrderForm.items.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const items = editOrderForm.items.filter((_, i) => i !== idx);
+                            const total_amount = items.reduce((s, x) => s + (Number(x.price) || 0) * (Number(x.qty) || 1), 0);
+                            setEditOrderForm((prev) => ({ ...prev, items, total_amount }));
+                          }}
+                          className="text-rose-600 hover:text-rose-800 text-xs font-bold cursor-pointer"
+                          title="លុប"
+                        >
+                          🗑️
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 3. Customer, Payment, Status & Total */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
+              <div>
+                <label className="text-xs font-bold text-slate-600">👤 ឈ្មោះអតិថិជន / Group</label>
+                <input
+                  type="text"
+                  value={editOrderForm.customer_name}
+                  onChange={(e) => setEditOrderForm((prev) => ({ ...prev, customer_name: e.target.value }))}
+                  className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-600">📞 លេខទូរស័ព្ទ</label>
+                <input
+                  type="text"
+                  value={editOrderForm.phone}
+                  onChange={(e) => setEditOrderForm((prev) => ({ ...prev, phone: e.target.value }))}
+                  className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold text-slate-600">📍 ទីតាំងដឹកជញ្ជូន</label>
+                <input
+                  type="text"
+                  value={editOrderForm.address}
+                  onChange={(e) => setEditOrderForm((prev) => ({ ...prev, address: e.target.value }))}
+                  className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-600">💳 វិធីទូទាត់</label>
+                <select
+                  value={editOrderForm.payment_method}
+                  onChange={(e) => setEditOrderForm((prev) => ({ ...prev, payment_method: e.target.value }))}
+                  className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                >
+                  <option value="TELEGRAM_GROUP">TELEGRAM_GROUP</option>
+                  <option value="ABA_PAY">ABA_PAY</option>
+                  <option value="KHQR">KHQR</option>
+                  <option value="Cash">Cash</option>
+                  <option value="COD">COD</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-600">📌 ស្ថានភាព</label>
+                <select
+                  value={editOrderForm.status}
+                  onChange={(e) => setEditOrderForm((prev) => ({ ...prev, status: e.target.value }))}
+                  className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                >
+                  <option value="Pending">រង់ចាំបញ្ជាក់ (Pending)</option>
+                  <option value="Preparing">កំពុងរៀបចំ (Preparing)</option>
+                  <option value="Shipping">កំពុងដឹក (Shipping)</option>
+                  <option value="Paid">បង់រួច (Paid)</option>
+                  <option value="Delivered">ជោគជ័យ (Delivered)</option>
+                  <option value="Cancelled">បានបោះបង់ (Cancelled)</option>
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold text-slate-600">💰 តម្លៃសរុប ($)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={editOrderForm.total_amount}
+                  onChange={(e) => setEditOrderForm((prev) => ({ ...prev, total_amount: Number(e.target.value) || 0 }))}
+                  className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 text-sm font-black text-blue-700"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-3">
+              <button
+                type="button"
+                onClick={() => setEditingOrderModal(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer"
+              >
+                បោះបង់
+              </button>
+              <button
+                type="button"
+                disabled={isSavingOrderEdit}
+                onClick={handleSaveOrderEdit}
+                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-black shadow cursor-pointer"
+              >
+                {isSavingOrderEdit ? '⏳ កំពុងរក្សាទុក...' : '💾 រក្សាទុកការកែប្រែ'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ⭐️ GLOBAL TOAST NOTIFICATION ⭐️ */}
       {toastNotification && (
