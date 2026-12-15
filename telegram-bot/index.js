@@ -1083,7 +1083,21 @@ function attachBotInstance(botToken, fixedStoreId = null, isCentral = false) {
   bot.on('polling_error', (err) => {
     console.error(`⚠️ [Polling Error ${fixedStoreId || 'central'}]:`, err.message);
   });
-  bot.on('message', (msg) => handleIncomingMessage({ bot, botToken, fixedStoreId, msg }));
+const chatQueues = new Map(); // chatId -> Promise
+
+function enqueueChatTask(chatId, fn) {
+  const key = String(chatId);
+  const prev = chatQueues.get(key) || Promise.resolve();
+  const next = prev.then(fn, fn).finally(() => {
+    if (chatQueues.get(key) === next) {
+      chatQueues.delete(key);
+    }
+  });
+  chatQueues.set(key, next);
+  return next;
+}
+
+  bot.on('message', (msg) => enqueueChatTask(msg.chat.id, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg })));
   activeBotInstances.set(botToken, { bot, storeId: fixedStoreId, isCentral });
   console.log(
     isCentral
