@@ -910,6 +910,19 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         reply += `\n⚠️ ខ្វះព័ត៌មាន៖ ${result.missing_info.join(', ')}`;
       }
 
+      if (botConfig.prioritizeWholesale) {
+        const codFmt = codPrice.toFixed(2).replace(/\.00$/, '');
+        const wholesaleFmt = totalPrice.toFixed(2).replace(/\.00$/, '');
+        reply =
+          `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់` +
+          (codPrice !== totalPrice ? ` (តម្លៃលើកញ្ចប់ **$${codFmt}**)` : '') +
+          `។\n💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចាស!\n` +
+          (result.sku || result.product_name ? `📦 ម៉ូត៖ ${productName}\n` : '') +
+          (result.phone ? `📞 លេខទូរស័ព្ទ៖ ${result.phone}\n` : '') +
+          (result.size ? `👟 Size៖ ${result.size}${result.color ? ` | ពណ៌៖ ${result.color}` : ''}\n` : '') +
+          (result.location ? `📍 ទីតាំង៖ ${result.location}\n` : '');
+      }
+
       await bot.sendMessage(chatId, reply, {
         reply_to_message_id: msg.message_id,
         parse_mode: 'Markdown',
@@ -986,6 +999,19 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           savedAt: new Date().toISOString(),
         };
         saveOrders(db);
+      }
+
+      if (botConfig.prioritizeWholesale) {
+        const codFmt = codPrice.toFixed(2).replace(/\.00$/, '');
+        const wholesaleFmt = totalPrice.toFixed(2).replace(/\.00$/, '');
+        reply =
+          `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់` +
+          (codPrice !== totalPrice ? ` (តម្លៃលើកញ្ចប់ **$${codFmt}**)` : '') +
+          `។\n💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចាស!\n` +
+          (result.sku || result.product_name ? `📦 ម៉ូត៖ ${productName}\n` : '') +
+          (result.phone ? `📞 លេខទូរស័ព្ទ៖ ${result.phone}\n` : '') +
+          (result.size ? `👟 Size៖ ${result.size}${result.color ? ` | ពណ៌៖ ${result.color}` : ''}\n` : '') +
+          (result.location ? `📍 ទីតាំង៖ ${result.location}\n` : '');
       }
 
       await bot.sendMessage(chatId, reply, { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' });
