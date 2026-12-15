@@ -164,7 +164,13 @@ async function analyzeWithGemini(text, photoBase64, products, botConfig) {
 បញ្ជីទំនិញ៖
 ${productLines || '(គ្មាន)'}
 
-វិភាគសារ/រូបភាព ហើយឆ្លើយតបជា JSON សុទ្ធ៖
+ច្បាប់បែងចែក type៖
+1. "order" : ពេលម៉ូយទម្លាក់ព័ត៌មានកុម្ម៉ង់ទំនិញ (SKU, លេខទូរស័ព្ទ, ទីតាំង, Size...)
+2. "payment" : ពេលម៉ូយទម្លាក់រូបវិក្កយបត្រវេរលុយ (ABA, ACLEDA, Wing, KHQR...)
+3. "question" : ពេលម៉ូយសួស្តី (Hi, Hello, សួស្តី...) ឬសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ឬនិយាយជាមួយ ${botConfig.botName || 'Jeny'}
+4. "ignore" : លុះត្រាតែជាសារជជែកគ្នាឯងច្បាស់លាស់ដែលមិនពាក់ព័ន្ធនឹងហាង
+
+ឆ្លើយតបជា JSON សុទ្ធ៖
 {
   "type": "order" | "payment" | "question" | "ignore",
   "sku": "SKU ឬ null",
@@ -191,21 +197,25 @@ ${productLines || '(គ្មាន)'}
     parts.push({ inline_data: { mime_type: 'image/jpeg', data: photoBase64 } });
   }
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${GEMINI_API_KEY}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts }] }),
+  const modelsToTry = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  for (const model of modelsToTry) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts }] }),
+      }
+    );
+    const data = await res.json();
+    const textOut = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (res.ok && textOut) {
+      const raw = textOut.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+      return JSON.parse(raw);
     }
-  );
-  const data = await res.json();
-  const raw = (data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}')
-    .trim()
-    .replace(/^```json\s*/i, '')
-    .replace(/```$/, '')
-    .trim();
-  return JSON.parse(raw);
+    console.warn(`Gemini ${model} failed:`, data?.error?.message || res.status);
+  }
+  return { type: 'ignore' };
 }
 
 export async function GET() {
@@ -276,6 +286,15 @@ export async function POST(request) {
         text: `📊 **របាយការណ៍ប្រចាំគ្រុប "${chatTitle}"**\n\n${reportText}`,
         reply_to_message_id: msg.message_id,
         parse_mode: 'Markdown',
+      });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (!hasPhoto && /^(hi|hello|hey|សួស្តី|ជំរាបសួរ)[!?. ]*$/i.test(text.trim())) {
+      await tgCall(BOT_TOKEN, 'sendMessage', {
+        chat_id: chatId,
+        text: botConfig.greetingReply,
+        reply_to_message_id: msg.message_id,
       });
       return NextResponse.json({ ok: true });
     }
