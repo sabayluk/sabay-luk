@@ -379,7 +379,7 @@ bot.on('message', async (msg) => {
       if (result.phone) reply += `📞 លេខទូរស័ព្ទ៖ ${result.phone}\n`;
       if (result.size) reply += `👟 Size៖ ${result.size}\n`;
       if (result.location) reply += `📍 ទីតាំង៖ ${result.location}\n`;
-      if (supaRes.ok) reply += `🌐 បានបញ្ជូនចូលវេបសាយ Sabay Luk រួចរាល់!\n`;
+      if (supaRes.ok) reply += `🌐 បានបញ្ជូនចូលប្រពន្ធ័រួចរាល់!\n`;
 
       if (result.missing_info && result.missing_info.length > 0) {
         reply += `\n⚠️ ខ្វះព័ត៌មាន៖ ${result.missing_info.join(', ')}`;
