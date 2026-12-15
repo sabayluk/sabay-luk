@@ -157,7 +157,7 @@ async function buildGroupReport(storeId, chatId, chatTitle) {
 
 async function fetchImageBase64(url) {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(2500) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(1800) });
     if (!res.ok) return null;
     const buf = Buffer.from(await res.arrayBuffer());
     return buf.toString('base64');
@@ -209,7 +209,7 @@ ${productLines || '(គ្មាន)'}
 
   const contents = [];
   if (photoBase64) {
-    const refProds = products.filter((p) => p.image_url).slice(0, 12);
+    const refProds = products.filter((p) => p.image_url).slice(0, 6);
     const refImgs = await Promise.all(refProds.map((p) => fetchImageBase64(p.image_url)));
     refProds.forEach((p, idx) => {
       if (refImgs[idx]) {
@@ -222,15 +222,25 @@ ${productLines || '(គ្មាន)'}
   }
   contents.push({ text: prompt });
 
+  const callWithTimeout = (model, ms) =>
+    Promise.race([
+      aiClient.models.generateContent({ model, contents }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error(`${model} timeout`)), ms)),
+    ]);
+
   try {
-    const response = await aiClient.models.generateContent({
-      model: 'gemini-3.5-flash',
-      contents,
-    });
+    const response = await callWithTimeout('gemini-3.5-flash', 5500);
     const raw = (response.text || '{}').trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
     return JSON.parse(raw);
   } catch (e) {
-    console.warn('Gemini SDK error:', e?.message || e);
+    console.warn('Gemini 3.5-flash error/timeout:', e?.message || e);
+    try {
+      const response = await callWithTimeout('gemini-3.5-flash-lite', 2500);
+      const raw = (response.text || '{}').trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+      return JSON.parse(raw);
+    } catch (e2) {
+      console.warn('Gemini fallback error:', e2?.message || e2);
+    }
   }
 
   if (photoBase64 || /order|កុម្ម៉ង់|ទិញ|តម្លៃ|ប៉ុន្មាន|សួរ|ជួយ|\?|\b0\d{8,9}\b/i.test(text || '')) {
