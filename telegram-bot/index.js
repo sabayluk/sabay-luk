@@ -150,7 +150,7 @@ async function analyzeWithGemini(text, photoBase64 = null, products = [], voiceD
     });
 
     for (const p of products) {
-      const label = `SKU: ${p.sku || 'N/A'} | ឈ្មោះ: ${p.name} | តម្លៃ: $${p.price ?? 0} | Size: ${p.size || 'N/A'} | ស្តុក: ${p.stock_qty ?? 'N/A'}`;
+      const label = `SKU: ${p.sku || 'N/A'} | ឈ្មោះ: ${p.name} | តម្លៃរាយ: $${p.price ?? 0} | តម្លៃបោះដុំ: $${p.wholesale_price ?? p.price ?? 0} | Size: ${p.size || 'N/A'} | ស្តុក: ${p.stock_qty ?? 'N/A'}`;
       contents.push({ text: label });
       if (p._base64) {
         contents.push({
@@ -163,7 +163,7 @@ async function analyzeWithGemini(text, photoBase64 = null, products = [], voiceD
   const catalogText = products
     .map(
       (p) =>
-        `- SKU: ${p.sku || 'N/A'} | ${p.name} | តម្លៃ: $${p.price ?? 0} | Size: ${p.size || 'N/A'} | ស្តុក: ${p.stock_qty ?? 'N/A'}`
+        `- SKU: ${p.sku || 'N/A'} | ${p.name} | តម្លៃរាយ: $${p.price ?? 0} | តម្លៃបោះដុំ: $${p.wholesale_price ?? p.price ?? 0} | Size: ${p.size || 'N/A'} | ស្តុក: ${p.stock_qty ?? 'N/A'}`
     )
     .join('\n');
 
