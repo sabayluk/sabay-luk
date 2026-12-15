@@ -198,7 +198,8 @@ ${productLines || '(គ្មាន)'}
     parts.push({ inline_data: { mime_type: 'image/jpeg', data: photoBase64 } });
   }
 
-  const modelsToTry = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+  let lastErr = '';
   for (const model of modelsToTry) {
     try {
       const res = await fetch(
@@ -206,7 +207,10 @@ ${productLines || '(គ្មាន)'}
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts }] }),
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: { responseMimeType: 'application/json' },
+          }),
           signal: AbortSignal.timeout(8000),
         }
       );
@@ -216,15 +220,17 @@ ${productLines || '(គ្មាន)'}
         const raw = textOut.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
         return JSON.parse(raw);
       }
-      console.warn(`Gemini ${model} failed:`, data?.error?.message || res.status);
+      lastErr = data?.error?.message || `HTTP ${res.status}`;
+      console.warn(`Gemini ${model} failed:`, lastErr);
     } catch (e) {
-      console.warn(`Gemini ${model} timeout/error:`, e?.message || e);
+      lastErr = e?.message || String(e);
+      console.warn(`Gemini ${model} timeout/error:`, lastErr);
     }
   }
-  if (photoBase64 || /order|កុម្ម៉ង់|ទិញ|តម្លៃ|ប៉ុន្មាន|សួរ|ជួយ|\?/i.test(text || '')) {
+  if (photoBase64 || /order|កុម្ម៉ង់|ទិញ|តម្លៃ|ប៉ុន្មាន|សួរ|ជួយ|\?|\b0\d{8,9}\b/i.test(text || '')) {
     return {
       type: 'question',
-      reply_khmer: 'ចាសបង! អូនទទួលបានសារ/រូបភាពរបស់បងហើយ តើបងចង់កុម្ម៉ង់ម៉ូតណាដែរ? (សូមផ្ញើកូដទំនិញ លេខទូរស័ព្ទ និងទីតាំងមកអូនណា៎បង 😊)',
+      reply_khmer: `ចាសបង! អូនទទួលបានសារ/រូបភាពរបស់បងហើយ តើបងចង់កុម្ម៉ង់ម៉ូតណាដែរ? (សូមផ្ញើកូដទំនិញ លេខទូរស័ព្ទ និងទីតាំងមកអូនណា៎បង 😊)`,
     };
   }
   return { type: 'ignore' };
