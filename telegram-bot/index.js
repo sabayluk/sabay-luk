@@ -5,81 +5,65 @@ import TelegramBot from 'node-telegram-bot-api';
 import { GoogleGenAI } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
 
-const token = process.env.TELEGRAM_BOT_TOKEN;
-const geminiKey = process.env.GEMINI_API_KEY;
+const defaultToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+const defaultGeminiKey = (process.env.GEMINI_API_KEY || '').trim();
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_ANON_KEY;
-const STORE_ID = process.env.STORE_ID || 'store_default_sabayluk';
+const DEFAULT_STORE_ID = process.env.STORE_ID || 'store_default_sabayluk';
 
-if (!token || token === 'YOUR_TELEGRAM_BOT_TOKEN_HERE') {
+if (!defaultToken || defaultToken === 'YOUR_TELEGRAM_BOT_TOKEN_HERE') {
   console.error('❌ សូមដាក់ TELEGRAM_BOT_TOKEN ក្នុង File .env ជាមុនសិន!');
   process.exit(1);
 }
 
-if (!geminiKey) {
+if (!defaultGeminiKey) {
   console.error('❌ សូមដាក់ GEMINI_API_KEY ក្នុង File .env ជាមុនសិន!');
   process.exit(1);
 }
 
-const bot = new TelegramBot(token, { polling: true });
-const ai = new GoogleGenAI({ apiKey: geminiKey });
+const defaultAi = new GoogleGenAI({ apiKey: defaultGeminiKey });
 const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
 const ORDERS_FILE = path.join(process.cwd(), 'orders.json');
 const POLICY_FILE = path.join(process.cwd(), 'store-policy.txt');
 
-function loadStorePolicy() {
+function loadLocalStorePolicy() {
   if (!fs.existsSync(POLICY_FILE)) return '';
   return fs.readFileSync(POLICY_FILE, 'utf8').trim();
 }
 
-// Live Jeny Bot Config synced from Sabay Luk Website (stores.settings.jeny_bot_config)
-let cachedBotConfig = null;
-let lastBotConfigFetch = 0;
+// Per-store caches (strictly isolated by storeId!)
+const storeProductCache = new Map(); // storeId -> { products, fetchedAt }
+const imageBase64Cache = new Map();  // imageUrl -> base64
+const lastPhotoByChat = new Map();   // `${storeId}:${chatId}` -> { base64, time }
 
-async function fetchJenyBotConfig() {
-  const now = Date.now();
-  if (cachedBotConfig && now - lastBotConfigFetch < 60 * 1000) {
-    return cachedBotConfig;
-  }
-  const defaults = {
+// Multi-tenant store registry synced from Supabase
+const storeConfigsById = new Map();      // storeId -> merged config
+const groupToStoreIdMap = new Map();     // chatId string -> storeId
+const activeBotInstances = new Map();    // botToken -> { bot, storeId, isCentral }
+
+function getDefaultConfig(storeId, storeName = 'SABAY LUK', ownerName = 'បង SNA') {
+  return {
+    storeId,
+    storeName,
     enabled: true,
     botName: 'Jeny',
-    ownerName: 'បង SNA',
-    greetingReply:
-      'ចាសបង! អូនឈ្មោះ Jeny ជាជំនួយការប្រចាំហាង តើបងចង់កុម្ម៉ង់ទំនិញ ឬមានរឿងអីឱ្យអូនជួយទេបង?',
+    ownerName,
+    telegramBotToken: '',
+    allowedGroupIds: '',
+    geminiApiKey: '',
+    greetingReply: `ចាសបង! អូនឈ្មោះ Jeny ជាជំនួយការប្រចាំហាង ${storeName} តើបងចង់កុម្ម៉ង់ទំនិញ ឬមានរឿងអីឱ្យអូនជួយទេបង?`,
     unknownPhotoReply: 'រូបនេះអូនអត់ស្គាល់ទេ សូមចាំបន្តិច អូនប្រាប់មេអូនសិន។',
     maxPhotosToSend: 4,
     autoDeductStock: true,
     prioritizeWholesale: true,
-    storePolicy: loadStorePolicy(),
+    enableVoiceSupport: true,
+    enablePaymentSlipCheck: true,
+    enableSalesReport: true,
+    storePolicy: storeId === DEFAULT_STORE_ID ? loadLocalStorePolicy() : '',
     trainingExamples: [],
   };
-
-  if (!supabase) return defaults;
-  try {
-    const { data } = await supabase
-      .from('stores')
-      .select('settings')
-      .eq('id', STORE_ID)
-      .maybeSingle();
-
-    const cloudCfg = data?.settings?.jeny_bot_config;
-    cachedBotConfig = cloudCfg ? { ...defaults, ...cloudCfg } : defaults;
-    lastBotConfigFetch = now;
-    return cachedBotConfig;
-  } catch {
-    return cachedBotConfig || defaults;
-  }
 }
-
-// Cache for product catalog + images (refreshed every 5 minutes)
-let cachedProducts = [];
-let lastProductFetch = 0;
-const imageBase64Cache = new Map();
-
-// Remember the most recent photo sent in each chat (for follow-up text like "ចុះមួយនេះវិញ")
-const lastPhotoByChat = new Map();
 
 function loadOrders() {
   if (!fs.existsSync(ORDERS_FILE)) {
@@ -107,46 +91,48 @@ async function urlToBase64(url) {
   }
 }
 
-// Fetch live product catalog + images from Sabay Luk Supabase
-async function fetchStoreProducts() {
-  if (!supabase) return [];
+// Fetch live products STRICTLY for a single storeId (no cross-store fallback!)
+async function fetchStoreProducts(storeId) {
+  if (!supabase || !storeId) return [];
   const now = Date.now();
-  if (cachedProducts.length > 0 && now - lastProductFetch < 5 * 60 * 1000) {
-    return cachedProducts;
+  const cached = storeProductCache.get(storeId);
+  if (cached && now - cached.fetchedAt < 5 * 60 * 1000) {
+    return cached.products;
   }
 
   try {
     let { data, error } = await supabase
       .from('products')
-      .select('id, name, sku, price, wholesale_price, stock_qty, size, color, image_url')
-      .eq('store_id', STORE_ID)
+      .select('id, name, sku, price, wholesale_price, stock_qty, size, color, image_url, store_id')
+      .eq('store_id', storeId)
       .eq('is_active', true)
       .limit(200);
 
-    if (error || !data || data.length === 0) {
-      const fallback = await supabase
+    if (error) {
+      // Retry without is_active filter in case column differs, but ALWAYS keep store_id filter!
+      const retry = await supabase
         .from('products')
-        .select('id, name, sku, price, wholesale_price, stock_qty, size, color, image_url')
+        .select('id, name, sku, price, wholesale_price, stock_qty, size, color, image_url, store_id')
+        .eq('store_id', storeId)
         .limit(200);
-      data = fallback.data || [];
+      data = retry.data || [];
     }
 
-    // Pre-fetch product images in parallel
+    const list = Array.isArray(data) ? data : [];
     await Promise.all(
-      data.map(async (p) => {
+      list.map(async (p) => {
         if (p.image_url) {
           p._base64 = await urlToBase64(p.image_url);
         }
       })
     );
 
-    cachedProducts = data;
-    lastProductFetch = now;
-    console.log(`📦 បានទាញទំនិញ ${data.length} មុខពី Sabay Luk (មានរូបភាព ${data.filter((p) => p._base64).length} មុខ)`);
-    return data;
+    storeProductCache.set(storeId, { products: list, fetchedAt: now });
+    console.log(`📦 [${storeId}] បានទាញទំនិញ ${list.length} មុខ (រូបភាព ${list.filter((p) => p._base64).length} មុខ)`);
+    return list;
   } catch (err) {
-    console.warn('⚠️ ទាញទំនិញពី Supabase មិនបាន:', err.message);
-    return cachedProducts;
+    console.warn(`⚠️ [${storeId}] ទាញទំនិញមិនបាន:`, err.message);
+    return cached?.products || [];
   }
 }
 
@@ -191,11 +177,11 @@ function toPhnomPenhDateKey(isoOrDate) {
   }).format(d);
 }
 
-async function buildSalesSummary(chatId, chatTitle) {
+// Build sales summary STRICTLY for this storeId
+async function buildSalesSummary(storeId, chatId, chatTitle) {
   const todayKey = toPhnomPenhDateKey(new Date());
   const monthKey = todayKey.slice(0, 7);
 
-  // 1) Local Telegram orders.json
   const db = loadOrders();
   const localOrders = Array.isArray(db.orders) ? db.orders : [];
 
@@ -204,6 +190,8 @@ async function buildSalesSummary(chatId, chatTitle) {
   const allLocalMonthOrders = [];
 
   for (const o of localOrders) {
+    const oStoreId = o.storeId || DEFAULT_STORE_ID;
+    if (oStoreId !== storeId) continue;
     if (String(o.status || '').toLowerCase() === 'cancelled') continue;
     const dKey = toPhnomPenhDateKey(o.createdAt);
     if (!dKey) continue;
@@ -211,65 +199,48 @@ async function buildSalesSummary(chatId, chatTitle) {
       allLocalMonthOrders.push(o);
       if (String(o.chatId) === String(chatId)) {
         groupMonthOrders.push(o);
-        if (dKey === todayKey) {
-          groupTodayOrders.push(o);
-        }
+        if (dKey === todayKey) groupTodayOrders.push(o);
       }
     }
   }
 
-  // 2) Supabase orders for this month (all channels: web, POS, telegram)
   let supaOrders = [];
   let supaOk = false;
   if (supabase) {
     try {
-      // Start of month in Phnom Penh (UTC+7) converted to ISO
       const monthStartIso = new Date(`${monthKey}-01T00:00:00+07:00`).toISOString();
-      let { data, error } = await supabase
+      const { data, error } = await supabase
         .from('orders')
         .select('id, order_id, customer_name, total_amount, status, order_type, payment_method, items, created_at, store_id')
-        .eq('store_id', STORE_ID)
+        .eq('store_id', storeId)
         .gte('created_at', monthStartIso)
         .order('created_at', { ascending: false })
         .limit(500);
 
-      if (error) {
-        const fallback = await supabase
-          .from('orders')
-          .select('id, order_id, customer_name, total_amount, status, order_type, payment_method, items, created_at')
-          .gte('created_at', monthStartIso)
-          .order('created_at', { ascending: false })
-          .limit(500);
-        data = fallback.data;
-        error = fallback.error;
-      }
-
       if (!error && Array.isArray(data)) {
-        supaOrders = data.filter((o) => String(o.status || '').toLowerCase() !== 'cancelled');
+        supaOrders = data;
         supaOk = true;
-      } else if (error) {
-        console.warn('⚠️ ទាញទិន្នន័យ orders ពី Supabase មិនបាន:', error.message);
       }
-    } catch (err) {
-      console.warn('⚠️ ទាញទិន្នន័យ orders ពី Supabase មិនបាន:', err.message);
+    } catch {
+      supaOk = false;
     }
   }
 
-  // Deduplicate by order_id / orderId when merging Supabase + local orders.json
   const mergedMonthMap = new Map();
   for (const o of supaOrders) {
-    const key = o.order_id || `supa-${o.id}`;
+    if (String(o.status || '').toLowerCase() === 'cancelled') continue;
+    const key = String(o.order_id || o.id);
     mergedMonthMap.set(key, {
       orderId: key,
       amount: Number(o.total_amount) || 0,
       status: o.status || 'Pending',
-      source: o.order_type || o.payment_method || 'web',
+      source: o.order_type || o.payment_method || 'POS',
       dateKey: toPhnomPenhDateKey(o.created_at),
       customer: o.customer_name || '',
     });
   }
   for (const o of allLocalMonthOrders) {
-    const key = o.orderId || `tg-${o.chatId}-${o.orderNumber}-${o.createdAt}`;
+    const key = String(o.orderId || `${o.chatId}-${o.orderNumber}-${o.createdAt}`);
     if (!mergedMonthMap.has(key)) {
       mergedMonthMap.set(key, {
         orderId: key,
@@ -299,7 +270,6 @@ async function buildSalesSummary(chatId, chatTitle) {
     )
     .join('\n');
 
-  // Breakdown by source for today (store-wide)
   const bySourceToday = {};
   for (const o of mergedTodayOrders) {
     const src = String(o.source || 'other').toLowerCase();
@@ -317,7 +287,7 @@ async function buildSalesSummary(chatId, chatTitle) {
     `  - ថ្ងៃនេះ (${todayKey}): ${groupTodayOrders.length} កុម្ម៉ង់ | សរុប $${groupTodayTotal.toFixed(2)}`,
     groupTodayLines ? `  - បញ្ជីកុម្ម៉ង់ថ្ងៃនេះក្នុងគ្រុបនេះ:\n${groupTodayLines}` : `  - បញ្ជីកុម្ម៉ង់ថ្ងៃនេះក្នុងគ្រុបនេះ: (មិនទាន់មានកុម្ម៉ង់)`,
     `  - ប្រចាំខែនេះ (${monthKey}): ${groupMonthOrders.length} កុម្ម៉ង់ | សរុប $${groupMonthTotal.toFixed(2)}`,
-    `🏪 ទិន្នន័យសរុបហាងទាំងមូល (${supaOk ? 'Supabase + Telegram' : 'Telegram Local'}):`,
+    `🏪 ទិន្នន័យសរុបហាងនេះ (${supaOk ? 'Supabase + Telegram' : 'Telegram Local'}):`,
     `  - ថ្ងៃនេះ (${todayKey}): ${mergedTodayOrders.length} កុម្ម៉ង់ | ចំណូលសរុប $${storeTodayTotal.toFixed(2)}`,
     sourceLinesToday ? `  - បំបែកតាមប្រភពថ្ងៃនេះ:\n${sourceLinesToday}` : '',
     `  - ប្រចាំខែនេះ (${monthKey}): ${mergedMonthOrders.length} កុម្ម៉ង់ | ចំណូលសរុប $${storeMonthTotal.toFixed(2)}`,
@@ -326,9 +296,9 @@ async function buildSalesSummary(chatId, chatTitle) {
     .join('\n');
 }
 
-async function reactToMessage(chatId, messageId, emoji = '👀') {
+async function reactToMessage(botToken, chatId, messageId, emoji = '👀') {
   try {
-    await fetch(`https://api.telegram.org/bot${token}/setMessageReaction`, {
+    await fetch(`https://api.telegram.org/bot${botToken}/setMessageReaction`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -337,20 +307,16 @@ async function reactToMessage(chatId, messageId, emoji = '👀') {
         reaction: [{ type: 'emoji', emoji }],
       }),
     });
-  } catch {
-    // Ignore if group doesn't allow reactions or Bot API rejects it
-  }
+  } catch {}
 }
 
-// Deduct stock in Supabase 'product_variants' (by size & color) and 'products' (by sku)
-async function deductStockInSupabase({ product, size, color, qty = 1 }) {
+// Deduct stock STRICTLY for this storeId
+async function deductStockInSupabase({ storeId, product, size, color, qty = 1 }) {
   if (!supabase || !product?.id) return { ok: false, reason: 'No matching product' };
   const deductQty = Math.max(1, Number(qty) || 1);
 
   try {
     let variantInfo = null;
-
-    // 1. Try matching variant in product_variants by size (and color if provided)
     const { data: variants } = await supabase
       .from('product_variants')
       .select('id, size, color, stock_qty')
@@ -360,7 +326,7 @@ async function deductStockInSupabase({ product, size, color, qty = 1 }) {
       const normSize = String(size || '').trim().toLowerCase();
       const normColor = String(color || '').trim().toLowerCase();
 
-      let matchedVariant = variants.find((v) => {
+      const matchedVariant = variants.find((v) => {
         const vSize = String(v.size || '').trim().toLowerCase();
         const vColor = String(v.color || '').trim().toLowerCase();
         if (normSize && normColor) return vSize === normSize && vColor === normColor;
@@ -375,19 +341,15 @@ async function deductStockInSupabase({ product, size, color, qty = 1 }) {
           .from('product_variants')
           .update({ stock_qty: newVQty })
           .eq('id', matchedVariant.id);
-        variantInfo = {
-          size: matchedVariant.size,
-          color: matchedVariant.color,
-          remaining: newVQty,
-        };
+        variantInfo = { size: matchedVariant.size, color: matchedVariant.color, remaining: newVQty };
       }
     }
 
-    // 2. Deduct total stock_qty on products table
     const { data: pData } = await supabase
       .from('products')
       .select('stock_qty')
       .eq('id', product.id)
+      .eq('store_id', storeId)
       .single();
 
     let remainingProductQty = null;
@@ -399,23 +361,19 @@ async function deductStockInSupabase({ product, size, color, qty = 1 }) {
           stock_qty: remainingProductQty,
           status: remainingProductQty > 0 ? 'In Stock' : 'Out of Stock',
         })
-        .eq('id', product.id);
+        .eq('id', product.id)
+        .eq('store_id', storeId);
     }
 
-    // Force product cache refresh on next message
-    lastProductFetch = 0;
-
-    return {
-      ok: true,
-      variantInfo,
-      remainingProductQty,
-    };
+    // Clear cache only for this store
+    storeProductCache.delete(storeId);
+    return { ok: true, variantInfo, remainingProductQty };
   } catch (err) {
     return { ok: false, reason: err.message };
   }
 }
 
-async function getFileBase64(fileId) {
+async function getFileBase64(bot, fileId) {
   const fileLink = await bot.getFileLink(fileId);
   const res = await fetch(fileLink);
   const arrayBuffer = await res.arrayBuffer();
@@ -425,19 +383,16 @@ async function getFileBase64(fileId) {
 async function analyzeWithGemini(text, photoBase64 = null, products = [], voiceData = null, salesSummary = '', botConfig = {}) {
   const contents = [];
 
-  // Attach reference product images + info so Gemini can VISUALLY match the shoe style!
   if (photoBase64 && products.length > 0) {
     contents.push({
-      text: 'ខាងក្រោមនេះជារូបភាពគំរូ និងព័ត៌មានទំនិញពិតនៅលើវេបសាយ Sabay Luk សម្រាប់ប្រៀបធៀប៖',
+      text: `ខាងក្រោមនេះជារូបភាពគំរូ និងព័ត៌មានទំនិញពិតរបស់ហាង "${botConfig.storeName || ''}" សម្រាប់ប្រៀបធៀប៖`,
     });
 
     for (const p of products) {
       const label = `SKU: ${p.sku || 'N/A'} | ឈ្មោះ: ${p.name} | តម្លៃរាយ: $${p.price ?? 0} | តម្លៃបោះដុំ: $${p.wholesale_price ?? p.price ?? 0} | Size: ${p.size || 'N/A'} | ស្តុក: ${p.stock_qty ?? 'N/A'}`;
       contents.push({ text: label });
       if (p._base64) {
-        contents.push({
-          inlineData: { mimeType: 'image/jpeg', data: p._base64 },
-        });
+        contents.push({ inlineData: { mimeType: 'image/jpeg', data: p._base64 } });
       }
     }
   }
@@ -449,7 +404,7 @@ async function analyzeWithGemini(text, photoBase64 = null, products = [], voiceD
     )
     .join('\n');
 
-  const storePolicy = (botConfig.storePolicy || '').trim() || loadStorePolicy();
+  const storePolicy = (botConfig.storePolicy || '').trim();
   const botName = botConfig.botName || 'Jeny';
   const ownerName = botConfig.ownerName || 'បង SNA';
   const greetingReply =
@@ -467,7 +422,7 @@ async function analyzeWithGemini(text, photoBase64 = null, products = [], voiceD
       : '';
 
   const prompt = `
-អ្នកគឺជាជំនួយការ AI ឈ្មោះ "${botName}" (ជាមនុស្សស្រី និយាយសុភាពរួសរាយ ប្រើពាក្យ "ចាស") ប្រចាំហាងក្នុង Telegram Group។
+អ្នកគឺជាជំនួយការ AI ឈ្មោះ "${botName}" (ជាមនុស្សស្រី និយាយសុភាពរួសរាយ ប្រើពាក្យ "ចាស") ប្រចាំហាង "${botConfig.storeName || ''}" ក្នុង Telegram Group។
 **ច្បាប់សព្វនាមសំខាន់បំផុត៖ ហាមប្រើពាក្យ "ខ្ញុំ" ដាច់ខាត! រាល់ពេល ${botName} និយាយជាមួយគេ ត្រូវហៅខ្លួនឯងថា "អូន" ជានិច្ច ហើយហៅអតិថិជនថា "បង"។**
 ម្ចាស់ហាង (មេរបស់អូន) ឈ្មោះ **"${ownerName}"**។ បើមានអ្នកណាសួរថាមេរបស់អូនឈ្មោះអី ត្រូវឆ្លើយថា **"មេអូនឈ្មោះ ${ownerName}"**។
 បើមានអ្នកណាសួរថាអូនឈ្មោះអី ឬសួរសុខទុក្ខ ត្រូវឆ្លើយថា៖ **"${greetingReply}"**
@@ -477,14 +432,17 @@ ${botConfig.prioritizeWholesale ? '- បើម៉ូយក្នុងគ្រ�
 ${storePolicy || '(មិនទាន់មានគោលការណ៍)'}
 ${examplesBlock ? `\nឧទាហរណ៍បង្វឹកបន្ថែមពីម្ចាស់ហាង (Few-Shot Examples)៖\n${examplesBlock}` : ''}
 
-បញ្ជីទំនិញពិតនៅលើវេបសាយ៖
-${catalogText || '(មិនទាន់មានបញ្ជីទំនិញ)'}
+បញ្ជីទំនិញពិតរបស់ហាងនេះ៖
+${catalogText || '(មិនទាន់មានទំនិញក្នុងហាងនេះ)'}
 
-ទិន្នន័យការលក់ និងការកុម្ម៉ង់ជាក់ស្ដែង (ប្រចាំថ្ងៃ និងប្រចាំខែ)៖
-${salesSummary || '(មិនទាន់មានទិន្នន័យ)'}
+${
+  botConfig.enableSalesReport !== false
+    ? `ទិន្នន័យការលក់ និងការកុម្ម៉ង់ជាក់ស្ដែងរបស់ហាងនេះ (ប្រចាំថ្ងៃ និងប្រចាំខែ)៖\n${salesSummary}`
+    : ''
+}
 
 ច្បាប់សំខាន់បំផុត៖
-- បើមានគេសួររករបាយការណ៍លក់ប្រចាំថ្ងៃ ប្រចាំខែ ចំនួនកុម្ម៉ង់ក្នុងគ្រុបនេះ ឬសរុបចំណូល/ការលក់៖ អូន **អាចមើល និងបូកសរុបបានដោយផ្ទាល់** ដោយប្រើ "ទិន្នន័យការលក់ និងការកុម្ម៉ង់ជាក់ស្ដែង" ខាងលើ! សូមសរសេររបាយការណ៍ឱ្យច្បាស់លាស់ (ដាក់ចំនួនកុម្ម៉ង់ និងទឹកប្រាក់សរុបទាំងក្នុងគ្រុបនេះ និងសរុបហាងទាំងមូលបើមាន) ហើយហាមស្មានតួលេខខុសពីទិន្នន័យពិត។
+- ${botConfig.enableSalesReport !== false ? 'បើមានគេសួររករបាយការណ៍លក់ប្រចាំថ្ងៃ ប្រចាំខែ ចំនួនកុម្ម៉ង់ក្នុងគ្រុបនេះ ឬសរុបចំណូល/ការលក់៖ អូនអាចមើល និងបូកសរុបបានដោយផ្ទាល់ពីទិន្នន័យខាងលើ ហើយហាមស្មានតួលេខខុសពីទិន្នន័យពិត។' : 'បើមានគេសួររបាយការណ៍ចំណូល សូមប្រាប់ថាត្រូវចូលមើលក្នុង Dashboard ហាង។'}
 - សរសេរជាភាសាខ្មែរសុទ្ធ (ហាមប្រើអក្សរភាសាផ្សេង ដូចជាវៀតណាម)។
 - ពេលម៉ូយផ្ញើរូបទំនិញមក សូមប្រៀបធៀបរូបទំនិញរបស់ម៉ូយជាមួយរូបភាពគំរូខាងលើ។
 - **ហាមស្មាន SKU ផ្ដេសផ្ដាស!** បើរូបភាពមិនត្រូវនឹងម៉ូតណាមួយក្នុងបញ្ជី ឬអូនមិនស្គាល់រូបនោះទេ៖
@@ -495,10 +453,10 @@ ${salesSummary || '(មិនទាន់មានទិន្នន័យ)'}
 សូមវិភាគសារ និងរូបភាពរបស់ម៉ូយខាងក្រោម ហើយឆ្លើយជា JSON តែប៉ុណ្ណោះ (កុំដាក់ markdown \`\`\`json)។
 
 ប្រភេទ (type)៖
-1. "order" : ពេលម៉ូយទម្លាក់ការកុម្ម៉ង់ (មានលេខទូរស័ព្ទ, Size, ឬទីតាំង) — ទោះស្គាល់ឬមិនស្គាល់ម៉ូតក្នុងវេបសាយក៏ដោយ!
+1. "order" : ពេលម៉ូយទម្លាក់ការកុម្ម៉ង់ (មានលេខទូរស័ព្ទ, Size, ឬទីតាំង)
 2. "payment" : ពេលម៉ូយទម្លាក់រូបវិក្កយបត្រវេរលុយ (ABA, ACLEDA, Wing, KHQR...)
-3. "question" : ពេលម៉ូយសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ការដឹកជញ្ជូន ផ្ញើរូបសួររកម៉ូត ឬសួរ/និយាយជាមួយ Jeny (ឧ. "Hi", "សួស្តី", "នៅអត់", "មានអត់", "ប៉ុន្មាន", "មេឈ្មោះអី", ឬសារដែលមានសញ្ញាសួរ ?) — **សំខាន់៖ កុំឱ្យ Jeny នៅស្ងាត់ពេលមានគេសួរ! បើមិនប្រាកដថាជាការជជែកគ្នាឯងទេ សូមជ្រើស "question" ហើយឆ្លើយតបដោយសុភាពជានិច្ច។**
-4. "ignore" : លុះត្រាតែជាសារជជែកគ្នាឯងច្បាស់លាស់ដែលមិនពាក់ព័ន្ធនឹងហាង/Jeny ឬជា Sticker/លេខរៀងទទេៗ
+3. "question" : ពេលម៉ូយសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ការដឹកជញ្ជូន ផ្ញើរូបសួររកម៉ូត ឬសួរ/និយាយជាមួយ ${botName}
+4. "ignore" : លុះត្រាតែជាសារជជែកគ្នាឯងច្បាស់លាស់ដែលមិនពាក់ព័ន្ធនឹងហាង/${botName} ឬជា Sticker/លេខរៀងទទេៗ
 
 ទម្រង់ JSON៖
 {
@@ -514,7 +472,7 @@ ${salesSummary || '(មិនទាន់មានទិន្នន័យ)'}
   "amount": "ចំនួនទឹកប្រាក់បើជា payment ឬ null",
   "reference": "លេខ Ref បើជា payment ឬ null",
   "missing_info": ["បញ្ជីព័ត៌មានដែលខ្វះ"],
-  "send_product_skus": ["បញ្ជី SKU (យ៉ាងច្រើន 4) បើម៉ូយសុំមើលរូបភាពទំនិញ ឬសួរថាមានម៉ូតអីខ្លះ"],
+  "send_product_skus": ["បញ្ជី SKU (យ៉ាងច្រើន ${maxPhotos}) បើម៉ូយសុំមើលរូបភាពទំនិញ ឬសួរថាមានម៉ូតអីខ្លះ"],
   "reply_khmer": "សារឆ្លើយតបខ្លីៗជាភាសាខ្មែរសម្រាប់ប្រាប់ម៉ូយ"
 }
 
@@ -524,27 +482,22 @@ ${salesSummary || '(មិនទាន់មានទិន្នន័យ)'}
   contents.push({ text: prompt });
   if (photoBase64) {
     contents.push({ text: 'នេះជារូបភាពដែលម៉ូយទើបផ្ញើមក៖' });
-    contents.push({
-      inlineData: {
-        mimeType: 'image/jpeg',
-        data: photoBase64,
-      },
-    });
+    contents.push({ inlineData: { mimeType: 'image/jpeg', data: photoBase64 } });
   }
   if (voiceData) {
     contents.push({ text: 'នេះជាសារសំឡេង (Voice) ដែលម៉ូយទើបផ្ញើមក សូមស្ដាប់ និងយល់អត្ថន័យជាភាសាខ្មែរ៖' });
-    contents.push({
-      inlineData: {
-        mimeType: voiceData.mimeType,
-        data: voiceData.base64,
-      },
-    });
+    contents.push({ inlineData: { mimeType: voiceData.mimeType, data: voiceData.base64 } });
   }
+
+  const aiClient =
+    botConfig.geminiApiKey && botConfig.geminiApiKey.trim()
+      ? new GoogleGenAI({ apiKey: botConfig.geminiApiKey.trim() })
+      : defaultAi;
 
   let response;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      response = await ai.models.generateContent({
+      response = await aiClient.models.generateContent({
         model: 'gemini-3.5-flash-lite',
         contents,
       });
@@ -559,16 +512,12 @@ ${salesSummary || '(មិនទាន់មានទិន្នន័យ)'}
     }
   }
 
-  const rawText = (response.text || '').trim();
-  const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-  const raw = (jsonMatch ? jsonMatch[0] : rawText).replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+  const raw = response.text.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
   return JSON.parse(raw);
 }
 
-console.log('🤖 Sabay Luk AI Bot (ភ្ជាប់ Supabase + Visual Matching) កំពុងដំណើរការ...');
-fetchStoreProducts(); // Warm up product & image cache on startup
-
-bot.on('message', async (msg) => {
+// Core message handler scoped strictly to resolved storeId
+async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
   if (msg.from?.is_bot && msg.from?.username !== 'GroupAnonymousBot') return;
 
   const chatId = msg.chat.id;
@@ -580,48 +529,68 @@ bot.on('message', async (msg) => {
 
   if (!text && !hasPhoto && !hasVoice) return;
 
-  // Quick command for owner/admin to set the current order counter in a group (e.g. /setnum 15 -> next is #16)
+  // Quick /groupid helper command so any store owner can get their Telegram Group ID
+  if (/^\/groupid\b/i.test(text.trim())) {
+    await bot.sendMessage(
+      chatId,
+      `🆔 លេខ Group ID នេះគឺ៖ \`${chatId}\`\nសូម Copy លេខនេះទៅដាក់ក្នុងផ្ទាំង **គ្រប់គ្រង AI Bot** នៃហាងបងលើវេបសាយ!`,
+      { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }
+    );
+    return;
+  }
+
+  // Resolve storeId strictly: dedicated bot uses fixedStoreId; central bot checks allowedGroupIds map first
+  const storeId = fixedStoreId || groupToStoreIdMap.get(String(chatId)) || DEFAULT_STORE_ID;
+  const botConfig = storeConfigsById.get(storeId) || getDefaultConfig(storeId);
+
+  if (botConfig.enabled === false) return;
+
+  // Quick /setnum <N> command isolated by `${storeId}:${chatId}`
   const setNumMatch = text.trim().match(/^\/setnum\s+(\d+)/i);
   if (setNumMatch) {
     const newCount = parseInt(setNumMatch[1], 10);
     const db = loadOrders();
-    db.counters[chatId] = newCount;
+    const counterKey = `${storeId}:${chatId}`;
+    db.counters[counterKey] = newCount;
     saveOrders(db);
-    await bot.sendMessage(chatId, `ចាសបង! អូនកំណត់លេខរៀងត្រឹម #${newCount} ហើយ ការកុម្ម៉ង់លើកក្រោយនឹងរាប់ចាប់ពី #${newCount + 1} ទៅចាស!`, {
-      reply_to_message_id: msg.message_id,
-    });
+    await bot.sendMessage(
+      chatId,
+      `ចាសបង! អូនកំណត់លេខរៀងហាង ${botConfig.storeName} ត្រឹម #${newCount} ហើយ ការកុម្ម៉ង់លើកក្រោយនឹងរាប់ចាប់ពី #${newCount + 1} ទៅចាស!`,
+      { reply_to_message_id: msg.message_id }
+    );
     return;
   }
 
-  console.log(`📩 [${msg.chat.type}] ${chatTitle} | ${senderName}: "${text}" (photo: ${hasPhoto}, voice: ${hasVoice})`);
+  console.log(`📩 [${storeId}] [${msg.chat.type}] ${chatTitle} | ${senderName}: "${text}" (photo: ${hasPhoto}, voice: ${hasVoice})`);
 
-  const shouldSignalImmediately = hasPhoto || hasVoice || isLikelyQuestionOrGreeting(text);
-
-  // Give an immediate visual signal (reaction + continuous typing...) while Jeny is thinking
+  const shouldSignalImmediately =
+    hasPhoto || (hasVoice && botConfig.enableVoiceSupport !== false) || isLikelyQuestionOrGreeting(text);
   if (shouldSignalImmediately) {
-    reactToMessage(chatId, msg.message_id, '👀');
-  }
-  bot.sendChatAction(chatId, 'typing').catch(() => {});
-  const typingInterval = setInterval(() => {
     bot.sendChatAction(chatId, 'typing').catch(() => {});
-  }, 4000);
+    reactToMessage(botToken, chatId, msg.message_id, '👀');
+  }
+  const typingInterval = shouldSignalImmediately
+    ? setInterval(() => {
+        bot.sendChatAction(chatId, 'typing').catch(() => {});
+      }, 4500)
+    : null;
 
   try {
     let photoBase64 = null;
     let voiceData = null;
+    const photoCacheKey = `${storeId}:${chatId}`;
 
     if (hasPhoto) {
       const largestPhoto = msg.photo[msg.photo.length - 1];
-      photoBase64 = await getFileBase64(largestPhoto.file_id);
-      lastPhotoByChat.set(chatId, { base64: photoBase64, time: Date.now() });
+      photoBase64 = await getFileBase64(bot, largestPhoto.file_id);
+      lastPhotoByChat.set(photoCacheKey, { base64: photoBase64, time: Date.now() });
     } else if (text) {
-      // Only attach recent photo if the user replies to a photo or explicitly asks about "this one / photo"
       const isAskingAboutPhoto = /មួយនេះ|រូបនេះ|នេះវិញ|this one|photo/i.test(text);
       if (msg.reply_to_message?.photo?.length) {
         const repliedPhoto = msg.reply_to_message.photo[msg.reply_to_message.photo.length - 1];
-        photoBase64 = await getFileBase64(repliedPhoto.file_id);
+        photoBase64 = await getFileBase64(bot, repliedPhoto.file_id);
       } else if (isAskingAboutPhoto) {
-        const recent = lastPhotoByChat.get(chatId);
+        const recent = lastPhotoByChat.get(photoCacheKey);
         if (recent && Date.now() - recent.time < 2 * 60 * 1000) {
           photoBase64 = recent.base64;
         }
@@ -629,27 +598,23 @@ bot.on('message', async (msg) => {
     }
 
     if (hasVoice) {
+      if (botConfig.enableVoiceSupport === false) {
+        if (typingInterval) clearInterval(typingInterval);
+        return;
+      }
       const voiceObj = msg.voice || msg.audio;
-      const voiceBase64 = await getFileBase64(voiceObj.file_id);
-      voiceData = {
-        base64: voiceBase64,
-        mimeType: voiceObj.mime_type || 'audio/ogg',
-      };
+      const voiceBase64 = await getFileBase64(bot, voiceObj.file_id);
+      voiceData = { base64: voiceBase64, mimeType: voiceObj.mime_type || 'audio/ogg' };
       if (msg.reply_to_message?.photo?.length && !photoBase64) {
         const repliedPhoto = msg.reply_to_message.photo[msg.reply_to_message.photo.length - 1];
-        photoBase64 = await getFileBase64(repliedPhoto.file_id);
+        photoBase64 = await getFileBase64(bot, repliedPhoto.file_id);
       }
     }
 
-    const [products, salesSummary, botConfig] = await Promise.all([
-      fetchStoreProducts(),
-      buildSalesSummary(chatId, chatTitle),
-      fetchJenyBotConfig(),
+    const [products, salesSummary] = await Promise.all([
+      fetchStoreProducts(storeId),
+      buildSalesSummary(storeId, chatId, chatTitle),
     ]);
-
-    if (botConfig.enabled === false) {
-      return;
-    }
 
     const result = await analyzeWithGemini(text, photoBase64, products, voiceData, salesSummary, botConfig);
 
@@ -658,22 +623,34 @@ bot.on('message', async (msg) => {
     const db = loadOrders();
 
     if (result.type === 'order') {
-      const nextNum = (db.counters[chatId] || 0) + 1;
-      db.counters[chatId] = nextNum;
+      const counterKey = `${storeId}:${chatId}`;
+      // Backward compatibility for default store legacy counter key
+      const prevCount =
+        db.counters[counterKey] !== undefined
+          ? db.counters[counterKey]
+          : storeId === DEFAULT_STORE_ID
+          ? db.counters[chatId] || 0
+          : 0;
+      const nextNum = prevCount + 1;
+      db.counters[counterKey] = nextNum;
 
       const orderId = `TG-${Math.abs(chatId)}-${nextNum}-${Date.now().toString().slice(-4)}`;
       const matchedProd = result.sku
         ? products.find((p) => p.sku && p.sku.toLowerCase() === String(result.sku).toLowerCase())
         : null;
       const qty = Math.max(1, Number(result.qty) || 1);
-      const unitPrice = Number(result.matched_price) || Number(matchedProd?.price) || 0;
+      const fallbackPrice = botConfig.prioritizeWholesale
+        ? Number(matchedProd?.wholesale_price || matchedProd?.price || 0)
+        : Number(matchedProd?.price || 0);
+      const unitPrice = Number(result.matched_price) || fallbackPrice;
       const totalPrice = unitPrice * qty;
       const productName = result.sku
         ? `${result.product_name || matchedProd?.name || 'ទំនិញ'} (${result.sku})`
         : result.product_name || 'ទំនិញពី Telegram';
 
-      const orderRecord = {
+      db.orders.push({
         orderId,
+        storeId,
         orderNumber: nextNum,
         chatId,
         chatTitle,
@@ -688,13 +665,12 @@ bot.on('message', async (msg) => {
         location: result.location,
         status: 'Pending',
         createdAt: new Date().toISOString(),
-      };
-      db.orders.push(orderRecord);
+      });
       saveOrders(db);
 
       const supaRes = await saveOrderToSupabase({
         order_id: orderId,
-        store_id: STORE_ID,
+        store_id: storeId,
         customer_name: `${chatTitle} (#${nextNum})`,
         phone: result.phone || '',
         phone_number: result.phone || '',
@@ -722,10 +698,10 @@ bot.on('message', async (msg) => {
         created_at: new Date().toISOString(),
       });
 
-      // Deduct stock automatically if product SKU matched and autoDeductStock is enabled
       let stockRes = null;
       if (matchedProd && botConfig.autoDeductStock !== false) {
         stockRes = await deductStockInSupabase({
+          storeId,
           product: matchedProd,
           size: result.size,
           color: result.color,
@@ -745,7 +721,6 @@ bot.on('message', async (msg) => {
           reply += `📉 កាត់ស្តុករួចរាល់ (នៅសល់៖ ${rem})\n`;
         }
       }
-
       if (result.missing_info && result.missing_info.length > 0) {
         reply += `\n⚠️ ខ្វះព័ត៌មាន៖ ${result.missing_info.join(', ')}`;
       }
@@ -755,36 +730,35 @@ bot.on('message', async (msg) => {
         parse_mode: 'Markdown',
       });
     } else if (result.type === 'payment') {
+      if (botConfig.enablePaymentSlipCheck === false) return;
       let reply = `💳 ទទួលបានវិក្កយបត្របង់ប្រាក់!\n`;
       if (result.amount) reply += `💰 ចំនួន៖ ${result.amount}\n`;
       if (result.reference) reply += `🔖 Ref៖ ${result.reference}\n`;
 
-      await bot.sendMessage(chatId, reply, {
-        reply_to_message_id: msg.message_id,
-      });
+      await bot.sendMessage(chatId, reply, { reply_to_message_id: msg.message_id });
     } else if (result.type === 'question') {
       const replyText =
         (result.reply_khmer || '').trim() ||
-        'ចាសបង! អូននៅទីនេះជួយបងជានិច្ច តើបងចង់សួរព័ត៌មានអំពីទំនិញណាមួយដែរទេបង? 😊';
-      await bot.sendMessage(chatId, replyText, {
-        reply_to_message_id: msg.message_id,
-      });
+        `ចាសបង! អូននៅទីនេះជួយបងជានិច្ច តើបងចង់សួរព័ត៌មានអំពីទំនិញណាមួយដែរទេបង? 😊`;
+      await bot.sendMessage(chatId, replyText, { reply_to_message_id: msg.message_id });
 
-      // If customer asked to see product photos, send matching product images from website
       if (Array.isArray(result.send_product_skus) && result.send_product_skus.length > 0) {
         const maxPhotos = Math.max(1, Math.min(6, Number(botConfig.maxPhotosToSend) || 4));
         const skusToSend = result.send_product_skus.slice(0, maxPhotos);
         for (const sku of skusToSend) {
           const prod = products.find((p) => p.sku && p.sku.toLowerCase() === String(sku).toLowerCase());
           if (prod && prod.image_url) {
-            const cap = `📦 ${prod.name} (${prod.sku})\n💵 តម្លៃ៖ $${prod.price ?? 0}${prod.size ? `\n👟 Size៖ ${prod.size}` : ''}`;
+            const displayPrice = botConfig.prioritizeWholesale
+              ? prod.wholesale_price ?? prod.price ?? 0
+              : prod.price ?? 0;
+            const cap = `📦 ${prod.name} (${prod.sku})\n💵 តម្លៃ៖ $${displayPrice}${prod.size ? `\n👟 Size៖ ${prod.size}` : ''}`;
             await bot.sendPhoto(chatId, prod.image_url, { caption: cap });
           }
         }
       }
     }
   } catch (err) {
-    console.error('❌ Error processing message:', err.message);
+    console.error(`❌ [${storeId}] Error processing message:`, err.message);
     if (shouldSignalImmediately) {
       await bot
         .sendMessage(chatId, 'ចាសបង! ប្រព័ន្ធអូនរាងយឺតបន្តិច សូមបងរង់ចាំបន្តិច ឬផ្ញើសារម្ដងទៀតណា៎បង 🙏', {
@@ -793,6 +767,82 @@ bot.on('message', async (msg) => {
         .catch(() => {});
     }
   } finally {
-    clearInterval(typingInterval);
+    if (typingInterval) clearInterval(typingInterval);
   }
-});
+}
+
+function attachBotInstance(botToken, fixedStoreId = null, isCentral = false) {
+  if (activeBotInstances.has(botToken)) return;
+  const bot = new TelegramBot(botToken, { polling: true });
+  bot.on('polling_error', (err) => {
+    console.error(`⚠️ [Polling Error ${fixedStoreId || 'central'}]:`, err.message);
+  });
+  bot.on('message', (msg) => handleIncomingMessage({ bot, botToken, fixedStoreId, msg }));
+  activeBotInstances.set(botToken, { bot, storeId: fixedStoreId, isCentral });
+  console.log(
+    isCentral
+      ? `🤖 Central Bot (${DEFAULT_STORE_ID}) កំពុងដំណើរការ...`
+      : `🤖 Dedicated Bot សម្រាប់ហាង [${fixedStoreId}] កំពុងដំណើរការ!`
+  );
+}
+
+// Sync all stores & their isolated bot configs every 60 seconds
+async function syncAllStoresFromSupabase() {
+  if (!supabase) return;
+  try {
+    const { data: stores, error } = await supabase
+      .from('stores')
+      .select('id, name, owner_name, settings, status');
+
+    if (error || !Array.isArray(stores)) return;
+
+    groupToStoreIdMap.clear();
+    const desiredDedicatedTokens = new Set([defaultToken]);
+
+    for (const s of stores) {
+      const cfg = {
+        ...getDefaultConfig(s.id, s.name, s.owner_name || 'បងម្ចាស់ហាង'),
+        ...(s.settings?.jeny_bot_config || {}),
+        storeId: s.id,
+        storeName: s.name || s.id,
+      };
+      storeConfigsById.set(s.id, cfg);
+
+      // Map explicit group IDs -> this storeId (strict isolation)
+      if (cfg.allowedGroupIds) {
+        String(cfg.allowedGroupIds)
+          .split(/[\s,]+/)
+          .map((x) => x.trim())
+          .filter(Boolean)
+          .forEach((gid) => {
+            groupToStoreIdMap.set(gid, s.id);
+          });
+      }
+
+      // Spin up a dedicated Telegram Bot instance if store configured its own token
+      const storeToken = (cfg.telegramBotToken || '').trim();
+      if (storeToken && storeToken !== defaultToken && cfg.enabled !== false && s.status !== 'SUSPENDED') {
+        desiredDedicatedTokens.add(storeToken);
+        if (!activeBotInstances.has(storeToken)) {
+          attachBotInstance(storeToken, s.id, false);
+        }
+      }
+    }
+
+    // Stop bots whose token was removed or store disabled
+    for (const [tok, entry] of activeBotInstances.entries()) {
+      if (!entry.isCentral && !desiredDedicatedTokens.has(tok)) {
+        await entry.bot.stopPolling().catch(() => {});
+        activeBotInstances.delete(tok);
+        console.log(`🛑 បានបិទ Dedicated Bot របស់ហាង [${entry.storeId}]`);
+      }
+    }
+  } catch (err) {
+    console.warn('⚠️ syncAllStoresFromSupabase failed:', err.message);
+  }
+}
+
+// Boot central bot + multi-store sync loop
+attachBotInstance(defaultToken, null, true);
+await syncAllStoresFromSupabase();
+setInterval(syncAllStoresFromSupabase, 60 * 1000);

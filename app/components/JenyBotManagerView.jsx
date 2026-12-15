@@ -39,46 +39,66 @@ const DEFAULT_EXAMPLES = [
   },
 ];
 
-export default function JenyBotManagerView({ activeStore, onNotify }) {
-  const storeId = activeStore?.id || 'store_default_sabayluk';
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [savedNotice, setSavedNotice] = useState('');
-
-  const [config, setConfig] = useState({
+function createDefaultConfig(store) {
+  const storeName = store?.name || 'ហាងរបស់យើង';
+  const owner = store?.owner_name || 'បងម្ចាស់ហាង';
+  return {
     enabled: true,
     botName: 'Jeny',
-    ownerName: 'បង SNA',
-    greetingReply:
-      'ចាសបង! អូនឈ្មោះ Jeny ជាជំនួយការប្រចាំហាង តើបងចង់កុម្ម៉ង់ទំនិញ ឬមានរឿងអីឱ្យអូនជួយទេបង?',
+    ownerName: owner,
+    telegramBotToken: '',
+    telegramBotUsername: '',
+    allowedGroupIds: '',
+    geminiApiKey: '',
+    greetingReply: `ចាសបង! អូនឈ្មោះ Jeny ជាជំនួយការប្រចាំហាង ${storeName} តើបងចង់កុម្ម៉ង់ទំនិញ ឬមានរឿងអីឱ្យអូនជួយទេបង?`,
     unknownPhotoReply: 'រូបនេះអូនអត់ស្គាល់ទេ សូមចាំបន្តិច អូនប្រាប់មេអូនសិន។',
     maxPhotosToSend: 4,
     autoDeductStock: true,
     prioritizeWholesale: true,
+    enableVoiceSupport: true,
+    enablePaymentSlipCheck: true,
+    enableSalesReport: true,
     storePolicy: DEFAULT_POLICY,
     trainingExamples: DEFAULT_EXAMPLES,
-  });
+  };
+}
+
+export default function JenyBotManagerView({ activeStore, onNotify }) {
+  const storeId = activeStore?.id || 'store_default_sabayluk';
+  const storeName = activeStore?.name || 'SABAY LUK';
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState('');
+  const [showBotToken, setShowBotToken] = useState(false);
+
+  const [config, setConfig] = useState(() => createDefaultConfig(activeStore));
 
   useEffect(() => {
     let active = true;
     async function loadBotConfig() {
       setLoading(true);
+      setSavedNotice('');
+      const baseDefaults = createDefaultConfig(activeStore);
       try {
         const { data } = await supabase
           .from('stores')
-          .select('settings')
+          .select('settings, name, owner_name')
           .eq('id', storeId)
           .maybeSingle();
 
         const saved = data?.settings?.jeny_bot_config;
-        if (active && saved) {
-          setConfig((prev) => ({
-            ...prev,
-            ...saved,
-            trainingExamples: Array.isArray(saved.trainingExamples)
-              ? saved.trainingExamples
-              : prev.trainingExamples,
-          }));
+        if (active) {
+          if (saved) {
+            setConfig({
+              ...baseDefaults,
+              ...saved,
+              trainingExamples: Array.isArray(saved.trainingExamples)
+                ? saved.trainingExamples
+                : baseDefaults.trainingExamples,
+            });
+          } else {
+            setConfig(baseDefaults);
+          }
         }
       } finally {
         if (active) setLoading(false);
@@ -88,7 +108,7 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
     return () => {
       active = false;
     };
-  }, [storeId]);
+  }, [storeId, activeStore]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -107,6 +127,11 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
         ...currentSettings,
         jeny_bot_config: {
           ...config,
+          storeId,
+          telegramBotToken: (config.telegramBotToken || '').trim(),
+          telegramBotUsername: (config.telegramBotUsername || '').trim(),
+          allowedGroupIds: (config.allowedGroupIds || '').trim(),
+          geminiApiKey: (config.geminiApiKey || '').trim(),
           updatedAt: new Date().toISOString(),
         },
       };
@@ -118,7 +143,7 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
 
       if (updateErr) throw updateErr;
 
-      const msg = '✅ បានរក្សាទុកការកំណត់ និងមេរៀនបង្វឹក Jeny រួចរាល់! (Bot នឹងអាប់ដេតក្នុងរយៈពេល 1 នាទី)';
+      const msg = `✅ បានរក្សាទុកការកំណត់ AI Bot សម្រាប់ហាង "${storeName}" រួចរាល់! (Bot នឹងអាប់ដេតក្នុង 1 នាទី)`;
       setSavedNotice(msg);
       if (onNotify) onNotify(msg);
     } catch (err) {
@@ -153,24 +178,29 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
   if (loading) {
     return (
       <div className="p-8 text-center text-slate-500 font-bold">
-        ⏳ កំពុងទាញទិន្នន័យការគ្រប់គ្រង Jeny AI Bot...
+        ⏳ កំពុងទាញទិន្នន័យ AI Bot សម្រាប់ហាង {storeName}...
       </div>
     );
   }
 
   return (
     <div className="space-y-6 pb-10">
-      {/* Header Banner */}
+      {/* Header Banner with Store Isolation Badge */}
       <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-5 text-white shadow-lg flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <span className="text-3xl">🤖</span>
             <div>
-              <h2 className="text-lg font-black tracking-tight">
-                គ្រប់គ្រង & បង្វឹក Jeny AI Bot (Telegram)
-              </h2>
-              <p className="text-xs text-slate-300">
-                កែប្រែពាក្យឆ្លើយតប, គោលការណ៍ហាង, និងបង្វឹកឧទាហរណ៍ឱ្យ Jeny កាន់តែឆ្លាតដោយផ្ទាល់ពីវេបសាយ
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-lg font-black tracking-tight">
+                  គ្រប់គ្រង & បង្វឹក AI Bot (Full Option)
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black">
+                  🏬 ហាង៖ {storeName}
+                </span>
+              </div>
+              <p className="text-xs text-slate-300 mt-0.5">
+                ទិន្នន័យ, ទំនិញ, ស្តុក, ការកុម្ម៉ង់ និងគោលការណ៍របស់ហាងនេះត្រូវបានបែងចែកដាច់ដោយឡែក ១០០% (ID: <code className="text-sky-300">{storeId}</code>)
               </p>
             </div>
           </div>
@@ -181,7 +211,7 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
             href="/admin/shipping"
             className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold transition"
           >
-            📦 ទៅព្រីនប័ណ្ណដឹកជញ្ជូន
+            📦 ព្រីនប័ណ្ណដឹកជញ្ជូន
           </Link>
           <button
             type="button"
@@ -189,7 +219,7 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
             onClick={handleSave}
             className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-slate-950 text-xs font-black shadow-lg cursor-pointer transition"
           >
-            {saving ? '⏳ កំពុងរក្សាទុក...' : '💾 រក្សាទុក & ផ្សាយទៅ Jeny'}
+            {saving ? '⏳ កំពុងរក្សាទុក...' : '💾 រក្សាទុក & ផ្សាយទៅ Bot'}
           </button>
         </div>
       </div>
@@ -200,55 +230,155 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
         </div>
       )}
 
-      {/* 1. Bot Settings & Switches */}
+      {/* 0. Store-Specific Telegram Bot & Group Isolation */}
+      <div className="bg-white rounded-2xl border-2 border-indigo-200 p-5 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-2.5">
+          <div>
+            <h3 className="text-sm font-black text-indigo-950">
+              🔐 ការតភ្ជាប់ Telegram Bot & Group ដាច់ដោយឡែកសម្រាប់ហាង &quot;{storeName}&quot;
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              បំពេញ <b>Bot Token ផ្ទាល់ខ្លួន</b> ឬបំពេញ <b>Telegram Group IDs</b> របស់ហាងនេះ ដើម្បីកុំឱ្យច្រឡំទិន្នន័យជាមួយហាងផ្សេង
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 text-[11px] font-black border border-indigo-200">
+            Store Isolation: 100% ដាច់ដោយឡែក
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="text-xs font-bold text-slate-700">
+              🤖 Telegram Bot Token ផ្ទាល់ខ្លួនរបស់ហាងនេះ (ពី @BotFather)
+            </label>
+            <div className="flex gap-1.5 mt-1">
+              <input
+                type={showBotToken ? 'text' : 'password'}
+                value={config.telegramBotToken}
+                onChange={(e) => setConfig((p) => ({ ...p, telegramBotToken: e.target.value }))}
+                placeholder="ឧ. 9256610902:AAH... (ទុកទទេបើប្រើ Bot រួមជាមួយ Group ID)"
+                className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => setShowBotToken((s) => !s)}
+                className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer"
+              >
+                {showBotToken ? '🙈 លាក់' : '👁️ មើល'}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-slate-700">
+              ✈️ ឈ្មោះ Bot Username (Optional)
+            </label>
+            <input
+              type="text"
+              value={config.telegramBotUsername}
+              onChange={(e) => setConfig((p) => ({ ...p, telegramBotUsername: e.target.value }))}
+              placeholder="ឧ. @MyStore_Order_Bot"
+              className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-slate-700">
+              💬 Telegram Group IDs របស់ហាងនេះ (បំបែកដោយក្បៀស , )
+            </label>
+            <input
+              type="text"
+              value={config.allowedGroupIds}
+              onChange={(e) => setConfig((p) => ({ ...p, allowedGroupIds: e.target.value }))}
+              placeholder="ឧ. -1001748416600, -1001617842574"
+              className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
+            />
+            <p className="text-[10px] text-slate-500 mt-1">
+              💡 វាយ <code className="bg-slate-100 px-1 rounded font-bold">/groupid</code> ក្នុង Group Telegram របស់អ្នក នោះ Bot នឹងប្រាប់លេខ Group ID ភ្លាម!
+            </p>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-slate-700">
+              🔑 Gemini API Key ផ្ទាល់ខ្លួនរបស់ហាងនេះ (Optional)
+            </label>
+            <input
+              type="password"
+              value={config.geminiApiKey}
+              onChange={(e) => setConfig((p) => ({ ...p, geminiApiKey: e.target.value }))}
+              placeholder="ទុកទទេដើម្បីប្រើ Gemini Key កណ្ដាលរបស់ប្រព័ន្ធ"
+              className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* 1. Bot Settings & Full-Option Switches */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
           <h3 className="text-sm font-black text-slate-900 border-b border-slate-100 pb-2">
-            ⚙️ ការកំណត់មូលដ្ឋានរបស់ Bot
+            ⚙️ មុខងារ Full Option របស់ Bot
           </h3>
 
-          <div className="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200">
-            <div>
-              <div className="text-xs font-black text-slate-800">បើកដំណើរការ Jeny AI Bot</div>
-              <div className="text-[11px] text-slate-500">បិទប្រសិនបើមិនចង់ឱ្យ Bot ឆ្លើយតបក្នុង Group ជាបណ្ដោះអាសន្ន</div>
-            </div>
-            <input
-              type="checkbox"
-              checked={config.enabled}
-              onChange={(e) => setConfig((p) => ({ ...p, enabled: e.target.checked }))}
-              className="w-5 h-5 accent-emerald-600 cursor-pointer"
-            />
-          </div>
+          {[
+            {
+              key: 'enabled',
+              title: '🟢 បើកដំណើរការ AI Bot សម្រាប់ហាងនេះ',
+              desc: 'បិទប្រសិនបើមិនចង់ឱ្យ Bot ឆ្លើយតបក្នុង Group ហាងនេះជាបណ្ដោះអាសន្ន',
+            },
+            {
+              key: 'autoDeductStock',
+              title: '📉 កាត់ស្តុកស្វ័យប្រវត្តិ (SKU / Size / ពណ៌)',
+              desc: 'ដកចំនួនស្តុកក្នុងហាងនេះដោយស្វ័យប្រវត្តិពេលម៉ូយកុម្ម៉ង់',
+            },
+            {
+              key: 'prioritizeWholesale',
+              title: '💰 ប្រើតម្លៃបោះដុំជាអាទិភាពសម្រាប់ Group ម៉ូយ',
+              desc: 'បង្រៀនឱ្យ Bot ប្រាប់តម្លៃបោះដុំពេលម៉ូយសួរតម្លៃក្នុង Group',
+            },
+            {
+              key: 'enableVoiceSupport',
+              title: '🎙️ ស្ដាប់សារសំឡេង (Voice Message)',
+              desc: 'អនុញ្ញាតឱ្យ Bot ស្ដាប់ Voice ខ្មែរពេលម៉ូយនិយាយកុម្ម៉ង់ ឬសួរតម្លៃ',
+            },
+            {
+              key: 'enablePaymentSlipCheck',
+              title: '💳 អានវិក្កយបត្រវេរលុយ (ABA / ACLEDA / KHQR)',
+              desc: 'ស្រង់ចំនួនទឹកប្រាក់ និងលេខ Reference ពីរូបភាពវិក្កយបត្រ',
+            },
+            {
+              key: 'enableSalesReport',
+              title: '📊 អនុញ្ញាតឱ្យសួររបាយការណ៍លក់ប្រចាំថ្ងៃ/ខែ',
+              desc: 'បូកសរុបចំនួនកុម្ម៉ង់ និងចំណូលជាក់ស្ដែងរបស់ហាងនេះពេលសួរក្នុង Telegram',
+            },
+          ].map((item) => (
+            <label
+              key={item.key}
+              className="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-100/70"
+            >
+              <div className="pr-3">
+                <div className="text-xs font-black text-slate-800">{item.title}</div>
+                <div className="text-[11px] text-slate-500">{item.desc}</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={config[item.key] !== false}
+                onChange={(e) => setConfig((p) => ({ ...p, [item.key]: e.target.checked }))}
+                className="w-5 h-5 accent-blue-600 cursor-pointer shrink-0"
+              />
+            </label>
+          ))}
+        </div>
 
-          <div className="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200">
-            <div>
-              <div className="text-xs font-black text-slate-800">📉 កាត់ស្តុកស្វ័យប្រវត្តិ (SKU / Size / ពណ៌)</div>
-              <div className="text-[11px] text-slate-500">ដកចំនួនស្តុកក្នុងវេបសាយដោយស្វ័យប្រវត្តិពេលម៉ូយកុម្ម៉ង់</div>
-            </div>
-            <input
-              type="checkbox"
-              checked={config.autoDeductStock}
-              onChange={(e) => setConfig((p) => ({ ...p, autoDeductStock: e.target.checked }))}
-              className="w-5 h-5 accent-blue-600 cursor-pointer"
-            />
-          </div>
-
-          <div className="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200">
-            <div>
-              <div className="text-xs font-black text-slate-800">💰 ប្រើតម្លៃបោះដុំជាអាទិភាពសម្រាប់ Group ម៉ូយ</div>
-              <div className="text-[11px] text-slate-500">បង្រៀនឱ្យ Jeny ប្រាប់តម្លៃបោះដុំពេលម៉ូយសួរតម្លៃក្នុង Group</div>
-            </div>
-            <input
-              type="checkbox"
-              checked={config.prioritizeWholesale}
-              onChange={(e) => setConfig((p) => ({ ...p, prioritizeWholesale: e.target.checked }))}
-              className="w-5 h-5 accent-blue-600 cursor-pointer"
-            />
-          </div>
+        {/* 2. Identity & Custom Replies */}
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+          <h3 className="text-sm font-black text-slate-900 border-b border-slate-100 pb-2">
+            💬 អត្តសញ្ញាណ & ការឆ្លើយតបស្វ័យប្រវត្តិ
+          </h3>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-bold text-slate-700">🤖 ឈ្មោះ Bot</label>
+              <label className="text-xs font-bold text-slate-700">🤖 ឈ្មោះ Bot (ជំនួយការ)</label>
               <input
                 type="text"
                 value={config.botName}
@@ -285,13 +415,6 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
               className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
             />
           </div>
-        </div>
-
-        {/* 2. Custom Replies & Telegram Commands Guide */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
-          <h3 className="text-sm font-black text-slate-900 border-b border-slate-100 pb-2">
-            💬 ពាក្យសម្ដី និងការឆ្លើយតបស្វ័យប្រវត្តិ
-          </h3>
 
           <div>
             <label className="text-xs font-bold text-slate-700">
@@ -307,7 +430,7 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
 
           <div>
             <label className="text-xs font-bold text-slate-700">
-              🖼️ សារឆ្លើយតបពេល Jeny មើលរូបភាពអត់ស្គាល់
+              🖼️ សារឆ្លើយតបពេល Bot មើលរូបភាពអត់ស្គាល់
             </label>
             <textarea
               rows={2}
@@ -317,12 +440,15 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
             />
           </div>
 
-          <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3.5 space-y-1.5">
+          <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3.5 space-y-1">
             <div className="text-xs font-black text-indigo-900">
-              💡 Command ពិសេសសម្រាប់មេប្រើក្នុង Telegram Group៖
+              💡 Commands ពិសេសក្នុង Telegram Group៖
             </div>
-            <div className="text-[11px] text-indigo-800 leading-relaxed">
-              • វាយ <code className="bg-white px-1.5 py-0.5 rounded font-mono font-bold">/setnum 15</code> ក្នុង Group ណាមួយ ➡️ Jeny នឹងចាប់ផ្ដើមរាប់លេខរៀងការកុម្ម៉ង់លើកក្រោយពី <b>#16</b> ទៅ!
+            <div className="text-[11px] text-indigo-800">
+              • <code className="bg-white px-1.5 py-0.5 rounded font-mono font-bold">/groupid</code> ➡️ មើលលេខ Group ID សម្រាប់យកមកភ្ជាប់ហាង
+            </div>
+            <div className="text-[11px] text-indigo-800">
+              • <code className="bg-white px-1.5 py-0.5 rounded font-mono font-bold">/setnum 15</code> ➡️ កំណត់លេខរៀងឱ្យរាប់ចាប់ពី <b>#16</b> ទៅ
             </div>
           </div>
         </div>
@@ -330,18 +456,16 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
 
       {/* 3. Store Policy Book */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-black text-slate-900">
-              📘 សៀវភៅគោលការណ៍ហាង & ព័ត៌មានដឹកជញ្ជូន (Store Policy)
-            </h3>
-            <p className="text-[11px] text-slate-500">
-              សរសេរគោលការណ៍ហាង, ថ្លៃដឹក, លេខកុងធនាគារ, ម៉ោងធ្វើការ, និងអក្សរកាត់របស់ម៉ូយនៅទីនេះ ដើម្បីឱ្យ Jeny ចាំ និងឆ្លើយបានត្រឹមត្រូវ
-            </p>
-          </div>
+        <div>
+          <h3 className="text-sm font-black text-slate-900">
+            📘 សៀវភៅគោលការណ៍ហាង &quot;{storeName}&quot; (Store Policy)
+          </h3>
+          <p className="text-[11px] text-slate-500">
+            សរសេរគោលការណ៍ហាង, ថ្លៃដឹក, លេខកុងធនាគារ, ម៉ោងធ្វើការ, និងអក្សរកាត់របស់ម៉ូយសម្រាប់ហាងនេះតែមួយប៉ុណ្ណោះ
+          </p>
         </div>
         <textarea
-          rows={10}
+          rows={9}
           value={config.storePolicy}
           onChange={(e) => setConfig((p) => ({ ...p, storePolicy: e.target.value }))}
           className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs leading-relaxed font-sans bg-slate-50 focus:bg-white"
@@ -353,10 +477,10 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-black text-slate-900">
-              🎓 បង្វឹក Jeny ដោយឧទាហរណ៍ពិត (Few-Shot Learning)
+              🎓 បង្វឹក Bot ដោយឧទាហរណ៍ពិត (Few-Shot Learning)
             </h3>
             <p className="text-[11px] text-slate-500">
-              បើឃើញ Jeny អានសារម៉ូយខុស ឬចង់បង្រៀនពាក្យថ្មី សូមបន្ថែមឧទាហរណ៍នៅខាងក្រោម៖
+              បង្រៀនមេរៀនផ្ទាល់ខ្លួនសម្រាប់ហាង &quot;{storeName}&quot; ឱ្យ Bot អានសារ និងឆ្លើយបានត្រឹមត្រូវ
             </p>
           </div>
           <button
@@ -388,7 +512,7 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
               </div>
               <div className="md:col-span-6">
                 <label className="text-[10px] font-bold text-slate-500">
-                  🤖 ត្រូវឱ្យ Jeny យល់ ឬឆ្លើយថា៖
+                  🤖 ត្រូវឱ្យ Bot យល់ ឬឆ្លើយថា៖
                 </label>
                 <input
                   type="text"
@@ -419,7 +543,7 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
             onClick={handleSave}
             className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black shadow cursor-pointer"
           >
-            {saving ? '⏳ កំពុងរក្សាទុក...' : '💾 រក្សាទុកការកែប្រែទាំងអស់'}
+            {saving ? '⏳ កំពុងរក្សាទុក...' : `💾 រក្សាទុកការកែប្រែសម្រាប់ហាង ${storeName}`}
           </button>
         </div>
       </div>
