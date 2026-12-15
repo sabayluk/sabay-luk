@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { GoogleGenAI } from '@google/genai';
 
 export const maxDuration = 30;
 
@@ -90,7 +91,7 @@ async function getProducts(storeId) {
   if (!supabase) return [];
   const { data } = await supabase
     .from('products')
-    .select('id, sku, name, price, wholesale_price, stock_qty, size')
+    .select('id, sku, name, price, wholesale_price, stock_qty, size, image_url')
     .eq('store_id', storeId)
     .limit(100);
   return Array.isArray(data) ? data : [];
@@ -154,22 +155,35 @@ async function buildGroupReport(storeId, chatId, chatTitle) {
   ].join('\n');
 }
 
+async function fetchImageBase64(url) {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(2500) });
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.toString('base64');
+  } catch {
+    return null;
+  }
+}
+
 async function analyzeWithGemini(text, photoBase64, products, botConfig) {
   if (!GEMINI_API_KEY) return { type: 'ignore' };
+  const aiClient = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
+
   const productLines = products
-    .slice(0, 40)
+    .slice(0, 50)
     .map((p) => `- SKU: ${p.sku} | ${p.name} | តម្លៃរាយ: $${p.price || 0} | តម្លៃដុំ: $${p.wholesale_price || p.price || 0}`)
     .join('\n');
 
   const prompt = `អ្នកគឺជា "${botConfig.botName || 'Jeny'}" ជំនួយការហាង។
-បញ្ជីទំនិញ៖
+បញ្ជីទំនិញពិតរបស់ហាង៖
 ${productLines || '(គ្មាន)'}
 
-ច្បាប់បែងចែក type៖
-1. "order" : ពេលម៉ូយទម្លាក់ព័ត៌មានកុម្ម៉ង់ទំនិញ (SKU, លេខទូរស័ព្ទ, ទីតាំង, Size...)
-2. "payment" : ពេលម៉ូយទម្លាក់រូបវិក្កយបត្រវេរលុយ (ABA, ACLEDA, Wing, KHQR...)
-3. "question" : ពេលម៉ូយសួស្តី (Hi, Hello, សួស្តី...) ឬសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ឬនិយាយជាមួយ ${botConfig.botName || 'Jeny'}
-4. "ignore" : លុះត្រាតែជាសារជជែកគ្នាឯងច្បាស់លាស់ដែលមិនពាក់ព័ន្ធនឹងហាង
+ច្បាប់សំខាន់៖
+- ពេលម៉ូយផ្ញើរូបទំនិញមក សូមប្រៀបធៀបរូបទំនិញរបស់ម៉ូយជាមួយរូបភាពគំរូខាងក្រោមដើម្បីរក SKU។
+- បើមានព័ត៌មានកុម្ម៉ង់ (លេខទូរស័ព្ទ, Size, ទីតាំង, តម្លៃ) ត្រូវកំណត់ "type": "order" (ទោះអត់ស្គាល់ SKU ក៏ដោយ ដាក់ sku: null)។
+- បើជា Slip វេរលុយ (ABA, ACLEDA, Wing, KHQR...) ត្រូវកំណត់ "type": "payment"។
+- បើជាសំណួរ ឬសួរសួស្តី ត្រូវកំណត់ "type": "question"។
 
 ឆ្លើយតបជា JSON សុទ្ធ៖
 {
@@ -193,40 +207,32 @@ ${productLines || '(គ្មាន)'}
 }
 សារ៖ "${text || ''}"`;
 
-  const parts = [{ text: prompt }];
+  const contents = [];
   if (photoBase64) {
-    parts.push({ inline_data: { mime_type: 'image/jpeg', data: photoBase64 } });
+    const refProds = products.filter((p) => p.image_url).slice(0, 12);
+    const refImgs = await Promise.all(refProds.map((p) => fetchImageBase64(p.image_url)));
+    refProds.forEach((p, idx) => {
+      if (refImgs[idx]) {
+        contents.push({ text: `រូបគំរូ SKU: ${p.sku} (${p.name})` });
+        contents.push({ inlineData: { mimeType: 'image/jpeg', data: refImgs[idx] } });
+      }
+    });
+    contents.push({ text: 'រូបភាពដែលម៉ូយផ្ញើមក៖' });
+    contents.push({ inlineData: { mimeType: 'image/jpeg', data: photoBase64 } });
+  }
+  contents.push({ text: prompt });
+
+  try {
+    const response = await aiClient.models.generateContent({
+      model: 'gemini-3.5-flash-lite',
+      contents,
+    });
+    const raw = (response.text || '{}').trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+    return JSON.parse(raw);
+  } catch (e) {
+    console.warn('Gemini SDK error:', e?.message || e);
   }
 
-  const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
-  let lastErr = '';
-  for (const model of modelsToTry) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts }],
-            generationConfig: { responseMimeType: 'application/json' },
-          }),
-          signal: AbortSignal.timeout(8000),
-        }
-      );
-      const data = await res.json();
-      const textOut = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (res.ok && textOut) {
-        const raw = textOut.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
-        return JSON.parse(raw);
-      }
-      lastErr = data?.error?.message || `HTTP ${res.status}`;
-      console.warn(`Gemini ${model} failed:`, lastErr);
-    } catch (e) {
-      lastErr = e?.message || String(e);
-      console.warn(`Gemini ${model} timeout/error:`, lastErr);
-    }
-  }
   if (photoBase64 || /order|កុម្ម៉ង់|ទិញ|តម្លៃ|ប៉ុន្មាន|សួរ|ជួយ|\?|\b0\d{8,9}\b/i.test(text || '')) {
     return {
       type: 'question',
