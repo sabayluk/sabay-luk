@@ -33,6 +33,46 @@ function loadStorePolicy() {
   return fs.readFileSync(POLICY_FILE, 'utf8').trim();
 }
 
+// Live Jeny Bot Config synced from Sabay Luk Website (stores.settings.jeny_bot_config)
+let cachedBotConfig = null;
+let lastBotConfigFetch = 0;
+
+async function fetchJenyBotConfig() {
+  const now = Date.now();
+  if (cachedBotConfig && now - lastBotConfigFetch < 60 * 1000) {
+    return cachedBotConfig;
+  }
+  const defaults = {
+    enabled: true,
+    botName: 'Jeny',
+    ownerName: 'បង SNA',
+    greetingReply:
+      'ចាសបង! អូនឈ្មោះ Jeny ជាជំនួយការប្រចាំហាង តើបងចង់កុម្ម៉ង់ទំនិញ ឬមានរឿងអីឱ្យអូនជួយទេបង?',
+    unknownPhotoReply: 'រូបនេះអូនអត់ស្គាល់ទេ សូមចាំបន្តិច អូនប្រាប់មេអូនសិន។',
+    maxPhotosToSend: 4,
+    autoDeductStock: true,
+    prioritizeWholesale: true,
+    storePolicy: loadStorePolicy(),
+    trainingExamples: [],
+  };
+
+  if (!supabase) return defaults;
+  try {
+    const { data } = await supabase
+      .from('stores')
+      .select('settings')
+      .eq('id', STORE_ID)
+      .maybeSingle();
+
+    const cloudCfg = data?.settings?.jeny_bot_config;
+    cachedBotConfig = cloudCfg ? { ...defaults, ...cloudCfg } : defaults;
+    lastBotConfigFetch = now;
+    return cachedBotConfig;
+  } catch {
+    return cachedBotConfig || defaults;
+  }
+}
+
 // Cache for product catalog + images (refreshed every 5 minutes)
 let cachedProducts = [];
 let lastProductFetch = 0;
@@ -382,7 +422,7 @@ async function getFileBase64(fileId) {
   return Buffer.from(arrayBuffer).toString('base64');
 }
 
-async function analyzeWithGemini(text, photoBase64 = null, products = [], voiceData = null, salesSummary = '') {
+async function analyzeWithGemini(text, photoBase64 = null, products = [], voiceData = null, salesSummary = '', botConfig = {}) {
   const contents = [];
 
   // Attach reference product images + info so Gemini can VISUALLY match the shoe style!
@@ -409,16 +449,33 @@ async function analyzeWithGemini(text, photoBase64 = null, products = [], voiceD
     )
     .join('\n');
 
-  const storePolicy = loadStorePolicy();
+  const storePolicy = (botConfig.storePolicy || '').trim() || loadStorePolicy();
+  const botName = botConfig.botName || 'Jeny';
+  const ownerName = botConfig.ownerName || 'បង SNA';
+  const greetingReply =
+    botConfig.greetingReply ||
+    `ចាសបង! អូនឈ្មោះ ${botName} ជាជំនួយការប្រចាំហាង តើបងចង់កុម្ម៉ង់ទំនិញ ឬមានរឿងអីឱ្យអូនជួយទេបង?`;
+  const unknownPhotoReply =
+    botConfig.unknownPhotoReply || 'រូបនេះអូនអត់ស្គាល់ទេ សូមចាំបន្តិច អូនប្រាប់មេអូនសិន។';
+  const maxPhotos = Math.max(1, Math.min(6, Number(botConfig.maxPhotosToSend) || 4));
+  const examplesBlock =
+    Array.isArray(botConfig.trainingExamples) && botConfig.trainingExamples.length > 0
+      ? botConfig.trainingExamples
+          .filter((ex) => ex?.input && ex?.output)
+          .map((ex) => `- បើម៉ូយសរសេរ៖ "${ex.input}"\n  ➡️ ត្រូវយល់/ឆ្លើយថា៖ "${ex.output}"`)
+          .join('\n')
+      : '';
 
   const prompt = `
-អ្នកគឺជាជំនួយការ AI ឈ្មោះ "Jeny" (ជាមនុស្សស្រី និយាយសុភាពរួសរាយ ប្រើពាក្យ "ចាស") ប្រចាំហាងក្នុង Telegram Group។
-**ច្បាប់សព្វនាមសំខាន់បំផុត៖ ហាមប្រើពាក្យ "ខ្ញុំ" ដាច់ខាត! រាល់ពេល Jeny និយាយជាមួយគេ ត្រូវហៅខ្លួនឯងថា "អូន" ជានិច្ច ហើយហៅអតិថិជនថា "បង"។**
-ម្ចាស់ហាង (មេរបស់អូន) ឈ្មោះ **"បង SNA"**។ បើមានអ្នកណាសួរថាមេរបស់អូនឈ្មោះអី ត្រូវឆ្លើយថា **"មេអូនឈ្មោះ បង SNA"**។
-បើមានអ្នកណាសួរថាអូនឈ្មោះអី ឬសួរសុខទុក្ខ ត្រូវឆ្លើយថា៖ **"ចាសបង! អូនឈ្មោះ Jeny ជាជំនួយការប្រចាំហាង តើបងចង់កុម្ម៉ង់ទំនិញ ឬមានរឿងអីឱ្យអូនជួយទេបង?"**
+អ្នកគឺជាជំនួយការ AI ឈ្មោះ "${botName}" (ជាមនុស្សស្រី និយាយសុភាពរួសរាយ ប្រើពាក្យ "ចាស") ប្រចាំហាងក្នុង Telegram Group។
+**ច្បាប់សព្វនាមសំខាន់បំផុត៖ ហាមប្រើពាក្យ "ខ្ញុំ" ដាច់ខាត! រាល់ពេល ${botName} និយាយជាមួយគេ ត្រូវហៅខ្លួនឯងថា "អូន" ជានិច្ច ហើយហៅអតិថិជនថា "បង"។**
+ម្ចាស់ហាង (មេរបស់អូន) ឈ្មោះ **"${ownerName}"**។ បើមានអ្នកណាសួរថាមេរបស់អូនឈ្មោះអី ត្រូវឆ្លើយថា **"មេអូនឈ្មោះ ${ownerName}"**។
+បើមានអ្នកណាសួរថាអូនឈ្មោះអី ឬសួរសុខទុក្ខ ត្រូវឆ្លើយថា៖ **"${greetingReply}"**
+${botConfig.prioritizeWholesale ? '- បើម៉ូយក្នុងគ្រុបសួរតម្លៃទំនិញ សូមប្រាប់ "តម្លៃបោះដុំ" ជាអាទិភាព (ឬប្រាប់ទាំងតម្លៃរាយ និងតម្លៃបោះដុំ)។' : ''}
 
 គោលការណ៍ និងព័ត៌មានហាង (សៀវភៅគោលការណ៍ហាង)៖
 ${storePolicy || '(មិនទាន់មានគោលការណ៍)'}
+${examplesBlock ? `\nឧទាហរណ៍បង្វឹកបន្ថែមពីម្ចាស់ហាង (Few-Shot Examples)៖\n${examplesBlock}` : ''}
 
 បញ្ជីទំនិញពិតនៅលើវេបសាយ៖
 ${catalogText || '(មិនទាន់មានបញ្ជីទំនិញ)'}
@@ -432,7 +489,7 @@ ${salesSummary || '(មិនទាន់មានទិន្នន័យ)'}
 - ពេលម៉ូយផ្ញើរូបទំនិញមក សូមប្រៀបធៀបរូបទំនិញរបស់ម៉ូយជាមួយរូបភាពគំរូខាងលើ។
 - **ហាមស្មាន SKU ផ្ដេសផ្ដាស!** បើរូបភាពមិនត្រូវនឹងម៉ូតណាមួយក្នុងបញ្ជី ឬអូនមិនស្គាល់រូបនោះទេ៖
   - បើមានព័ត៌មានកុម្ម៉ង់ (លេខទូរស័ព្ទ, Size, ទីតាំង) ត្រូវតែកំណត់ type ជា "order" ដដែល (ដោយដាក់ sku និង product_name ជា null)។
-  - **សំខាន់៖** លុះត្រាតែសារនេះ **មានរូបភាពភ្ជាប់មកជាមួយ** ហើយអូនអត់ស្គាល់រូបនោះ ទើបឆ្លើយក្នុង reply_khmer ថា៖ **"រូបនេះអូនអត់ស្គាល់ទេ សូមចាំបន្តិច អូនប្រាប់មេអូនសិន។"**។
+  - **សំខាន់៖** លុះត្រាតែសារនេះ **មានរូបភាពភ្ជាប់មកជាមួយ** ហើយអូនអត់ស្គាល់រូបនោះ ទើបឆ្លើយក្នុង reply_khmer ថា៖ **"${unknownPhotoReply}"**។
   - **បើជាសារអក្សរសុទ្ធ (គ្មានរូបភាព)** ហាមនិយាយថា "រូបនេះអូនអត់ស្គាល់ទេ" ដាច់ខាត! ត្រូវឆ្លើយតបតាមសំណួរអក្សររបស់គេដោយផ្ទាល់។
 
 សូមវិភាគសារ និងរូបភាពរបស់ម៉ូយខាងក្រោម ហើយឆ្លើយជា JSON តែប៉ុណ្ណោះ (កុំដាក់ markdown \`\`\`json)។
@@ -584,11 +641,17 @@ bot.on('message', async (msg) => {
       }
     }
 
-    const [products, salesSummary] = await Promise.all([
+    const [products, salesSummary, botConfig] = await Promise.all([
       fetchStoreProducts(),
       buildSalesSummary(chatId, chatTitle),
+      fetchJenyBotConfig(),
     ]);
-    const result = await analyzeWithGemini(text, photoBase64, products, voiceData, salesSummary);
+
+    if (botConfig.enabled === false) {
+      return;
+    }
+
+    const result = await analyzeWithGemini(text, photoBase64, products, voiceData, salesSummary, botConfig);
 
     if (result.type === 'ignore') return;
 
@@ -659,9 +722,9 @@ bot.on('message', async (msg) => {
         created_at: new Date().toISOString(),
       });
 
-      // Deduct stock automatically if product SKU matched
+      // Deduct stock automatically if product SKU matched and autoDeductStock is enabled
       let stockRes = null;
-      if (matchedProd) {
+      if (matchedProd && botConfig.autoDeductStock !== false) {
         stockRes = await deductStockInSupabase({
           product: matchedProd,
           size: result.size,
@@ -707,9 +770,10 @@ bot.on('message', async (msg) => {
         reply_to_message_id: msg.message_id,
       });
 
-      // If customer asked to see product photos, send up to 4 matching product images from website
+      // If customer asked to see product photos, send matching product images from website
       if (Array.isArray(result.send_product_skus) && result.send_product_skus.length > 0) {
-        const skusToSend = result.send_product_skus.slice(0, 4);
+        const maxPhotos = Math.max(1, Math.min(6, Number(botConfig.maxPhotosToSend) || 4));
+        const skusToSend = result.send_product_skus.slice(0, maxPhotos);
         for (const sku of skusToSend) {
           const prod = products.find((p) => p.sku && p.sku.toLowerCase() === String(sku).toLowerCase());
           if (prod && prod.image_url) {
