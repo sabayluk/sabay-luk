@@ -52304,65 +52304,44 @@ export default function UnifiedAdminDashboard() {
               </div>
               <div className="space-y-2">
                 {editOrderForm.items.map((it, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded-xl border border-slate-200">
-                    <div className="col-span-5">
-                      <label className="text-[10px] font-bold text-slate-500">ឈ្មោះទំនិញ</label>
-                      <input
-                        type="text"
-                        value={it.name}
-                        onChange={(e) => {
-                          const items = [...editOrderForm.items];
-                          items[idx] = { ...items[idx], name: e.target.value };
-                          setEditOrderForm((prev) => ({ ...prev, items }));
-                        }}
-                        className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs"
-                      />
-                    </div>
-                    <div className="col-span-2">
-                      <label className="text-[10px] font-bold text-slate-500">Size</label>
-                      <input
-                        type="text"
-                        value={it.size}
-                        onChange={(e) => {
-                          const items = [...editOrderForm.items];
-                          items[idx] = { ...items[idx], size: e.target.value };
-                          setEditOrderForm((prev) => ({ ...prev, items }));
-                        }}
-                        className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs"
-                      />
-                    </div>
-                    <div className="col-span-2">
-                      <label className="text-[10px] font-bold text-slate-500">ចំនួន</label>
-                      <input
-                        type="number"
-                        min="1"
-                        value={it.qty}
-                        onChange={(e) => {
-                          const items = [...editOrderForm.items];
-                          items[idx] = { ...items[idx], qty: Number(e.target.value) || 1 };
-                          const total_amount = items.reduce((s, x) => s + (Number(x.price) || 0) * (Number(x.qty) || 1), 0);
-                          setEditOrderForm((prev) => ({ ...prev, items, total_amount }));
-                        }}
-                        className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs"
-                      />
-                    </div>
-                    <div className="col-span-2">
-                      <label className="text-[10px] font-bold text-slate-500">តម្លៃ ($)</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={it.price}
-                        onChange={(e) => {
-                          const items = [...editOrderForm.items];
-                          items[idx] = { ...items[idx], price: Number(e.target.value) || 0 };
-                          const total_amount = items.reduce((s, x) => s + (Number(x.price) || 0) * (Number(x.qty) || 1), 0);
-                          setEditOrderForm((prev) => ({ ...prev, items, total_amount }));
-                        }}
-                        className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs"
-                      />
-                    </div>
-                    <div className="col-span-1 text-right pt-4">
+                  <div key={idx} className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 space-y-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-12 h-12 rounded-lg border border-slate-300 bg-white overflow-hidden shrink-0 flex items-center justify-center">
+                        {it.image ? (
+                          <img src={it.image} alt="" className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="text-lg">👟</span>
+                        )}
+                      </div>
+                      <div className="flex-1 grid grid-cols-12 gap-2">
+                        <div className="col-span-4">
+                          <label className="text-[10px] font-bold text-slate-500">លេខកូដ (SKU)</label>
+                          <input
+                            type="text"
+                            value={it.sku || ''}
+                            placeholder="ឧ. B-189"
+                            onChange={(e) => {
+                              const items = [...editOrderForm.items];
+                              items[idx] = { ...items[idx], sku: e.target.value };
+                              setEditOrderForm((prev) => ({ ...prev, items }));
+                            }}
+                            className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs font-mono font-bold text-blue-700"
+                          />
+                        </div>
+                        <div className="col-span-8">
+                          <label className="text-[10px] font-bold text-slate-500">ឈ្មោះទំនិញ</label>
+                          <input
+                            type="text"
+                            value={it.name}
+                            onChange={(e) => {
+                              const items = [...editOrderForm.items];
+                              items[idx] = { ...items[idx], name: e.target.value };
+                              setEditOrderForm((prev) => ({ ...prev, items }));
+                            }}
+                            className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs"
+                          />
+                        </div>
+                      </div>
                       {editOrderForm.items.length > 1 && (
                         <button
                           type="button"
@@ -52371,12 +52350,73 @@ export default function UnifiedAdminDashboard() {
                             const total_amount = items.reduce((s, x) => s + (Number(x.price) || 0) * (Number(x.qty) || 1), 0);
                             setEditOrderForm((prev) => ({ ...prev, items, total_amount }));
                           }}
-                          className="text-rose-600 hover:text-rose-800 text-xs font-bold cursor-pointer"
+                          className="text-rose-600 hover:text-rose-800 text-xs font-bold cursor-pointer px-1"
                           title="លុប"
                         >
                           🗑️
                         </button>
                       )}
+                    </div>
+
+                    <div className="grid grid-cols-12 gap-2 items-center">
+                      <div className="col-span-5">
+                        <label className="text-[10px] font-bold text-slate-500">Link រូបភាព (Image URL)</label>
+                        <input
+                          type="text"
+                          value={it.image || ''}
+                          placeholder="https://..."
+                          onChange={(e) => {
+                            const items = [...editOrderForm.items];
+                            items[idx] = { ...items[idx], image: e.target.value };
+                            setEditOrderForm((prev) => ({ ...prev, items }));
+                          }}
+                          className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-[11px]"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="text-[10px] font-bold text-slate-500">Size</label>
+                        <input
+                          type="text"
+                          value={it.size}
+                          onChange={(e) => {
+                            const items = [...editOrderForm.items];
+                            items[idx] = { ...items[idx], size: e.target.value };
+                            setEditOrderForm((prev) => ({ ...prev, items }));
+                          }}
+                          className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="text-[10px] font-bold text-slate-500">ចំនួន</label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={it.qty}
+                          onChange={(e) => {
+                            const items = [...editOrderForm.items];
+                            items[idx] = { ...items[idx], qty: Number(e.target.value) || 1 };
+                            const total_amount = items.reduce((s, x) => s + (Number(x.price) || 0) * (Number(x.qty) || 1), 0);
+                            setEditOrderForm((prev) => ({ ...prev, items, total_amount }));
+                          }}
+                          className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs"
+                        />
+                      </div>
+                      <div className="col-span-3">
+                        <label className="text-[10px] font-bold text-slate-500">តម្លៃ ($)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={it.price}
+                          onChange={(e) => {
+                            const items = [...editOrderForm.items];
+                            items[idx] = { ...items[idx], price: Number(e.target.value) || 0 };
+                            const total_amount = items.reduce((s, x) => s + (Number(x.price) || 0) * (Number(x.qty) || 1), 0);
+                            setEditOrderForm((prev) => ({ ...prev, items, total_amount }));
+                          }}
+                          className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs font-bold text-emerald-700"
+                        />
+                      </div>
                     </div>
                   </div>
                 ))}
