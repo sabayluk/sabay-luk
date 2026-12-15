@@ -818,6 +818,39 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     const db = loadOrders();
 
     if (result.type === 'order') {
+      const todayKey = toPhnomPenhDateKey(new Date());
+      const normPhone = String(result.phone || '').replace(/\D/g, '');
+      const normSku = String(result.sku || '').trim().toLowerCase();
+      const normSize = String(result.size || '').trim().toLowerCase();
+      const isConfirmedDup = /បញ្ជាក់|ពិតមែន|យកទៀត|ទិញទៀត|confirm|yes/i.test(text || '');
+
+      if (!isConfirmedDup) {
+        const dupOrder = (Array.isArray(db.orders) ? db.orders : []).find((o) => {
+          if ((o.storeId || DEFAULT_STORE_ID) !== storeId) return false;
+          if (String(o.chatId) !== String(chatId)) return false;
+          if (String(o.status || '').toLowerCase() === 'cancelled') return false;
+          if (toPhnomPenhDateKey(o.createdAt) !== todayKey) return false;
+
+          const oPhone = String(o.phone || '').replace(/\D/g, '');
+          const oSku = String(o.sku || '').trim().toLowerCase();
+          const oSize = String(o.size || '').trim().toLowerCase();
+          const samePhone = normPhone && oPhone && normPhone === oPhone;
+          const sameSku = normSku && oSku ? normSku === oSku : true;
+          const sameSize = normSize && oSize ? normSize === oSize : true;
+
+          return samePhone && sameSku && sameSize;
+        });
+
+        if (dupOrder) {
+          await bot.sendMessage(
+            chatId,
+            `⚠️ ការកុម្ម៉ង់របស់បងជាន់គ្នាហើយ (ធ្លាប់កុម្ម៉ង់ #${dupOrder.orderNumber} រួចហើយថ្ងៃនេះ)។\nតើបងពិតជាចង់ទិញពិតមែនទេ? (បើចង់ទិញបន្ថែម សូមឆ្លើយថា "បញ្ជាក់")`,
+            { reply_to_message_id: msg.message_id }
+          );
+          return;
+        }
+      }
+
       const counterKey = `${storeId}:${chatId}`;
       // Backward compatibility for default store legacy counter key
       const prevCount =
