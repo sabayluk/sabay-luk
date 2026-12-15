@@ -534,16 +534,20 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
             : 'អតិថិជន';
 
           orderItems.forEach((it, idx) => {
-            if (it && (it.name || it.product_name)) {
+            const pName = it?.name || it?.product_name || '';
+            const pPrice = parseFloat(it?.price) || 0;
+            // Skip unrecognized/unpriced placeholder orders from public storefront Live Orders ticker
+            if (it && pName && pPrice > 0 && pName !== 'ទំនិញពី Telegram') {
               extractedItems.push({
                 id: `purch_${order.order_id || order.id}_${idx}`,
                 product_id: it.id,
-                product_name: it.name || it.product_name,
-                price: parseFloat(it.price) || 0,
+                sku: it.sku || '',
+                product_name: pName,
+                price: pPrice,
                 image_url: it.image_url || it.image || '',
                 size: it.size || '',
                 color: it.color || '',
-                quantity: it.quantity || 1,
+                quantity: it.quantity || it.qty || 1,
                 customer: buyer,
                 location: loc,
                 timeTag: isToday ? 'ថ្ងៃនេះ' : (isYesterday ? 'ម្សិលមិញ' : 'ថ្មីៗនេះ'),
@@ -3729,7 +3733,18 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
 
             <div className="ticker-scroll-left flex items-center gap-3 py-1">
               {(recentPurchases.length > 0 ? [...recentPurchases, ...recentPurchases] : []).map((item, idx) => {
-                const matchedProd = products.find(p => String(p.id) === String(item.product_id) || p.name === item.product_name);
+                const matchedProd = products.find(p =>
+                  String(p.id) === String(item.product_id) ||
+                  (item.sku && p.sku && String(p.sku).toLowerCase() === String(item.sku).toLowerCase()) ||
+                  p.name === item.product_name ||
+                  (p.sku && item.product_name && item.product_name.includes(`(${p.sku})`))
+                );
+                const parsedMatchedMeta = matchedProd ? parseProductMeta(matchedProd) : null;
+                const displayImg =
+                  item.image_url ||
+                  (parsedMatchedMeta?.images && parsedMatchedMeta.images[0]) ||
+                  matchedProd?.image_url ||
+                  'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=200&auto=format&fit=crop&q=80';
 
                 return (
                   <div
@@ -3752,7 +3767,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                     <div className="relative shrink-0">
                       <div className="w-13 h-13 rounded-full overflow-hidden p-0.5 bg-gradient-to-tr from-[#ff6a00] via-amber-400 to-orange-500 shadow-md group-hover/card:scale-105 transition-transform duration-300">
                         <img
-                          src={item.image_url || '/placeholder.png'}
+                          src={displayImg}
                           alt={item.product_name}
                           loading="lazy"
                           decoding="async"
