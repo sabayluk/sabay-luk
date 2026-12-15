@@ -106,7 +106,7 @@ async function fetchStoreProducts(storeId) {
       .select('id, name, sku, price, wholesale_price, stock_qty, size, color, image_url, store_id')
       .eq('store_id', storeId)
       .eq('is_active', true)
-      .limit(200);
+      .limit(500);
 
     if (error) {
       // Retry without is_active filter in case column differs, but ALWAYS keep store_id filter!
@@ -114,7 +114,7 @@ async function fetchStoreProducts(storeId) {
         .from('products')
         .select('id, name, sku, price, wholesale_price, stock_qty, size, color, image_url, store_id')
         .eq('store_id', storeId)
-        .limit(200);
+        .limit(500);
       data = retry.data || [];
     }
 
@@ -1043,25 +1043,37 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         saveOrders(db);
       }
 
-      if (botConfig.prioritizeWholesale) {
-        const codFmt = codPrice.toFixed(2).replace(/\.00$/, '');
-        const wholesaleFmt = totalPrice.toFixed(2).replace(/\.00$/, '');
-        reply =
-          `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់` +
-          (codPrice !== totalPrice ? ` (តម្លៃលើកញ្ចប់ **$${codFmt}**)` : '') +
-          `។\n💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចាស!\n` +
-          (result.sku || result.product_name ? `📦 ម៉ូត៖ ${productName}\n` : '') +
-          (result.phone ? `📞 លេខទូរស័ព្ទ៖ ${result.phone}\n` : '') +
-          (result.size ? `👟 Size៖ ${result.size}${result.color ? ` | ពណ៌៖ ${result.color}` : ''}\n` : '') +
-          (result.location ? `📍 ទីតាំង៖ ${result.location}\n` : '');
-      }
-
       await bot.sendMessage(chatId, reply, { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' });
     } else if (result.type === 'question') {
       const replyText =
         (result.reply_khmer || '').trim() ||
         `ចាសបង! អូននៅទីនេះជួយបងជានិច្ច តើបងចង់សួរព័ត៌មានអំពីទំនិញណាមួយដែរទេបង? 😊`;
       await bot.sendMessage(chatId, replyText, { reply_to_message_id: msg.message_id });
+
+      const asksPhotoOrSku = /រូប|photo|pic|image|កូដ|sku|[a-z]{1,4}-\d{2,4}/i.test(text || '');
+      if (asksPhotoOrSku) {
+        const candidateSkus = new Set([
+          ...(Array.isArray(result.send_product_skus) ? result.send_product_skus : []),
+          ...(result.sku ? [result.sku] : []),
+        ]);
+        const textLower = String(text || '').toLowerCase();
+        for (const p of products) {
+          if (p.sku && textLower.includes(p.sku.toLowerCase())) {
+            candidateSkus.add(p.sku);
+          }
+        }
+        const skusToSend = Array.from(candidateSkus).slice(0, 2);
+        for (const sku of skusToSend) {
+          const prod = products.find((p) => p.sku && p.sku.toLowerCase() === String(sku).toLowerCase());
+          if (prod && prod.image_url) {
+            const displayPrice = botConfig.prioritizeWholesale
+              ? prod.wholesale_price ?? prod.price ?? 0
+              : prod.price ?? 0;
+            const cap = `📦 ${prod.name} (${prod.sku})\n💵 តម្លៃ៖ $${displayPrice}${prod.size ? `\n👟 Size៖ ${prod.size}` : ''}`;
+            await bot.sendPhoto(chatId, prod.image_url, { caption: cap, reply_to_message_id: msg.message_id }).catch(() => {});
+          }
+        }
+      }
     }
   } catch (err) {
     console.error(`❌ [${storeId}] Error processing message:`, err.message);
