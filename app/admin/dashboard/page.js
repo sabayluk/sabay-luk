@@ -20294,6 +20294,82 @@ export default function UnifiedAdminDashboard() {
   };
 
 
+  const handlePrintDeliveryCard = (order) => {
+    if (!order || typeof window === 'undefined') return;
+    const senderPhone = storeSettings?.phone || invoiceSettings?.phone || '';
+    const receiverPhone = order.customer_phone || order.phone || '';
+    const location = order.shipping_address || order.address || order.location || '';
+    const totalAmt = `$${(Number(order.total_amount) || 0).toFixed(2)}`;
+    const isPaid = String(order.payment_status || '').toLowerCase() === 'paid' || String(order.status || '').toLowerCase() === 'completed';
+    const noteText = order.note || order.notes || (Array.isArray(order.items) ? order.items.map((i) => `${i.name || i.productName || 'ទំនិញ'} x${i.quantity || 1}`).join(', ') : '');
+
+    const html = `<!DOCTYPE html>
+<html lang="km">
+<head>
+  <meta charset="UTF-8" />
+  <title>Delivery Card - ${order.order_id || order.id || ''}</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Battambang:wght@400;700&display=swap');
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Battambang', sans-serif; background: #fff; display: flex; justify-content: center; padding: 12px; }
+    .card { width: 420px; border: 14px solid #f97316; border-radius: 22px; padding: 20px 22px; background: #fff; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; }
+    .brand { color: #f97316; font-size: 30px; font-weight: 900; line-height: 1; font-family: Georgia, serif; }
+    .brand-sub { color: #f97316; font-size: 14px; font-weight: 800; text-align: right; margin-top: 2px; }
+    .socials { font-size: 11px; font-weight: 700; color: #111; line-height: 1.6; }
+    .title { text-align: center; font-size: 22px; font-weight: 900; margin: 8px 0 18px; color: #111; }
+    .row { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 14px; font-size: 14px; font-weight: 700; color: #111; }
+    .label { min-width: 96px; white-space: nowrap; }
+    .line { flex: 1; border-bottom: 2px dotted #333; min-height: 22px; padding: 0 4px; font-weight: 700; color: #000; }
+    .paid-box { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; }
+    .box { width: 16px; height: 16px; border: 2px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
+    .carriers { display: flex; justify-content: center; align-items: center; gap: 16px; margin: 18px 0 12px; font-size: 13px; font-weight: 700; }
+    .footer { text-align: center; font-size: 12px; font-weight: 700; color: #333; margin-top: 8px; }
+    @media print { body { padding: 0; } @page { margin: 6mm; } }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <div>
+        <div class="brand">Sabayluk</div>
+        <div class="brand-sub">POS</div>
+      </div>
+      <div class="socials">
+        <div>📘 Sabayluk POS</div>
+        <div>🎵 Sabayluk POS</div>
+        <div>▶️ Sabayluk POS</div>
+      </div>
+    </div>
+    <div class="title">Delivery Card</div>
+    <div class="row"><span class="label">លេខអ្នកផ្ញើ</span><span class="line">${senderPhone}</span></div>
+    <div class="row"><span class="label">លេខអ្នកទទួល</span><span class="line">${receiverPhone}</span></div>
+    <div class="row"><span class="label">ទីតាំង</span><span class="line">${location}</span></div>
+    <div class="row">
+      <span class="label">តម្លៃសរុប</span>
+      <span class="line">${totalAmt}</span>
+      <span class="paid-box"><span class="box">${isPaid ? '✓' : ''}</span> បង់លុយរួច</span>
+    </div>
+    <div class="row"><span class="label">ផ្សេងៗ</span><span class="line">${noteText}</span></div>
+    <div class="carriers">
+      <span class="paid-box"><span class="box"></span> វីរៈប៊ុនថាំ</span>
+      <span class="paid-box"><span class="box"></span> J&amp;T</span>
+      <span class="paid-box"><span class="box"></span> ....................</span>
+    </div>
+    <div class="footer">Thank you for shopping with us!</div>
+  </div>
+  <script>window.onload = () => { setTimeout(() => { window.print(); }, 250); };</script>
+</body>
+</html>`;
+
+    const win = window.open('', '_blank', 'width=500,height=700');
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+    }
+  };
+
   // State សម្រាប់ Modal មើលលម្អិតការបញ្ជាទិញ (View Order Detail Modal)
   const [selectedOrderDetails, setSelectedOrderDetails] = useState(null);
   const [searchOrder, setSearchOrder] = useState('');
@@ -22098,6 +22174,16 @@ export default function UnifiedAdminDashboard() {
                                 <span>សងប្រាក់</span>
                               </button>
                             )}
+
+                            <button
+                              type="button"
+                              onClick={() => handlePrintDeliveryCard(order)}
+                              className="bg-orange-50 hover:bg-orange-100 text-orange-700 font-bold text-xs px-2.5 py-1.5 rounded-xl border border-orange-200 transition cursor-pointer inline-flex items-center gap-1 shadow-2xs"
+                              title="Print វិក្កយបត្រដឹកជញ្ជូន (Delivery Card)"
+                            >
+                              <span>🚚</span>
+                              <span>Print ដឹកជញ្ជូន</span>
+                            </button>
 
                             <button 
                               onClick={() => setSelectedOrderDetails(order)}

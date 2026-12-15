@@ -52,7 +52,7 @@ function getDefaultConfig(storeId, storeName = 'SABAY LUK', ownerName = 'បង 
     telegramBotToken: '',
     allowedGroupIds: '',
     geminiApiKey: '',
-    greetingReply: `ចាសបង! អូនឈ្មោះ Jeny ជាជំនួយការប្រចាំហាង ${storeName} តើបងចង់កុម្ម៉ង់ទំនិញ ឬមានរឿងអីឱ្យអូនជួយទេបង?`,
+    greetingReply: `ចាសបង! អូនឈ្មោះ Jeny ជាជំនួយការប្រចាំហាង តើបងចង់កុម្ម៉ង់ទំនិញ ឬមានរឿងអីឱ្យអូនជួយទេបង?`,
     unknownPhotoReply: 'រូបនេះអូនអត់ស្គាល់ទេ សូមចាំបន្តិច អូនប្រាប់មេអូនសិន។',
     maxPhotosToSend: 4,
     autoDeductStock: true,
@@ -230,6 +230,7 @@ async function buildSalesSummary(storeId, chatId, chatTitle) {
   for (const o of supaOrders) {
     if (String(o.status || '').toLowerCase() === 'cancelled') continue;
     const key = String(o.order_id || o.id);
+    const items = Array.isArray(o.items) ? o.items : [];
     mergedMonthMap.set(key, {
       orderId: key,
       amount: Number(o.total_amount) || 0,
@@ -237,6 +238,7 @@ async function buildSalesSummary(storeId, chatId, chatTitle) {
       source: o.order_type || o.payment_method || 'POS',
       dateKey: toPhnomPenhDateKey(o.created_at),
       customer: o.customer_name || '',
+      items,
     });
   }
   for (const o of allLocalMonthOrders) {
@@ -249,6 +251,13 @@ async function buildSalesSummary(storeId, chatId, chatTitle) {
         source: 'telegram',
         dateKey: toPhnomPenhDateKey(o.createdAt),
         customer: o.chatTitle || o.senderName || 'Telegram',
+        items: [
+          {
+            name: o.productName || 'ទំនិញ',
+            quantity: Number(o.quantity) || 1,
+            price: Number(o.price) || 0,
+          },
+        ],
       });
     }
   }
@@ -271,14 +280,37 @@ async function buildSalesSummary(storeId, chatId, chatTitle) {
     .join('\n');
 
   const bySourceToday = {};
+  const itemStatsToday = new Map();
+  let totalItemQtyToday = 0;
+
   for (const o of mergedTodayOrders) {
     const src = String(o.source || 'other').toLowerCase();
     if (!bySourceToday[src]) bySourceToday[src] = { count: 0, total: 0 };
     bySourceToday[src].count += 1;
     bySourceToday[src].total += o.amount;
+
+    const orderItems = Array.isArray(o.items) ? o.items : [];
+    for (const item of orderItems) {
+      const itemName = String(item?.name || item?.productName || item?.title || 'ទំនិញ').trim() || 'ទំនិញ';
+      const qty = Math.max(1, Number(item?.quantity ?? item?.qty) || 1);
+      const unitPrice = Number(item?.price ?? item?.unit_price) || 0;
+      const lineTotal = Number(item?.total ?? item?.subtotal) || (orderItems.length === 1 && unitPrice === 0 ? o.amount : unitPrice * qty);
+
+      totalItemQtyToday += qty;
+      const existing = itemStatsToday.get(itemName) || { name: itemName, qty: 0, total: 0 };
+      existing.qty += qty;
+      existing.total += lineTotal;
+      itemStatsToday.set(itemName, existing);
+    }
   }
   const sourceLinesToday = Object.entries(bySourceToday)
     .map(([src, v]) => `  • ${src}: ${v.count} កុម្ម៉ង់ ($${v.total.toFixed(2)})`)
+    .join('\n');
+
+  const itemLinesToday = Array.from(itemStatsToday.values())
+    .sort((a, b) => b.qty - a.qty)
+    .slice(0, 25)
+    .map((it) => `  • ${it.name}: ${it.qty} (សរុប $${it.total.toFixed(2)})`)
     .join('\n');
 
   return [
@@ -288,8 +320,9 @@ async function buildSalesSummary(storeId, chatId, chatTitle) {
     groupTodayLines ? `  - បញ្ជីកុម្ម៉ង់ថ្ងៃនេះក្នុងគ្រុបនេះ:\n${groupTodayLines}` : `  - បញ្ជីកុម្ម៉ង់ថ្ងៃនេះក្នុងគ្រុបនេះ: (មិនទាន់មានកុម្ម៉ង់)`,
     `  - ប្រចាំខែនេះ (${monthKey}): ${groupMonthOrders.length} កុម្ម៉ង់ | សរុប $${groupMonthTotal.toFixed(2)}`,
     `🏪 ទិន្នន័យសរុបហាងនេះ (${supaOk ? 'Supabase + Telegram' : 'Telegram Local'}):`,
-    `  - ថ្ងៃនេះ (${todayKey}): ${mergedTodayOrders.length} កុម្ម៉ង់ | ចំណូលសរុប $${storeTodayTotal.toFixed(2)}`,
+    `  - ថ្ងៃនេះ (${todayKey}): ${mergedTodayOrders.length} កុម្ម៉ង់ | ទំនិញសរុប ${totalItemQtyToday} | ចំណូលសរុប $${storeTodayTotal.toFixed(2)}`,
     sourceLinesToday ? `  - បំបែកតាមប្រភពថ្ងៃនេះ:\n${sourceLinesToday}` : '',
+    itemLinesToday ? `  - បំបែកតាមមុខទំនិញថ្ងៃនេះ:\n${itemLinesToday}` : '',
     `  - ប្រចាំខែនេះ (${monthKey}): ${mergedMonthOrders.length} កុម្ម៉ង់ | ចំណូលសរុប $${storeMonthTotal.toFixed(2)}`,
   ]
     .filter(Boolean)
@@ -470,7 +503,11 @@ ${
   "qty": 1,
   "location": "ទីតាំង/ខេត្ត ឬ null",
   "amount": "ចំនួនទឹកប្រាក់បើជា payment ឬ null",
-  "reference": "លេខ Ref បើជា payment ឬ null",
+  "amount_number": 0,
+  "reference": "លេខ Ref / Transaction ID បើជា payment ឬ null",
+  "recipient_name": "ឈ្មោះ ឬលេខគណនីអ្នកទទួលបើជា payment ឬ null",
+  "transaction_date": "កាលបរិច្ឆេទ YYYY-MM-DD បើជា payment ឬ null",
+  "transaction_time": "ម៉ោង HH:mm បើជា payment ឬ null",
   "missing_info": ["បញ្ជីព័ត៌មានដែលខ្វះ"],
   "send_product_skus": ["បញ្ជី SKU (យ៉ាងច្រើន ${maxPhotos}) បើម៉ូយសុំមើលរូបភាពទំនិញ ឬសួរថាមានម៉ូតអីខ្លះ"],
   "reply_khmer": "សារឆ្លើយតបខ្លីៗជាភាសាខ្មែរសម្រាប់ប្រាប់ម៉ូយ"
@@ -516,10 +553,42 @@ ${
   return JSON.parse(raw);
 }
 
+const adminStatusCache = new Map(); // `${chatId}:${userId}` -> { isAdmin, expiresAt }
+
+async function isGroupAdmin(bot, chatId, msg) {
+  const chatType = msg.chat?.type;
+  if (chatType !== 'group' && chatType !== 'supergroup') return false;
+  if (msg.from?.username === 'GroupAnonymousBot' || msg.sender_chat?.id === chatId) return true;
+  const userId = msg.from?.id;
+  if (!userId) return false;
+
+  const cacheKey = `${chatId}:${userId}`;
+  const cached = adminStatusCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.isAdmin;
+  }
+
+  try {
+    const member = await bot.getChatMember(chatId, userId);
+    const isAdmin = member?.status === 'creator' || member?.status === 'administrator';
+    adminStatusCache.set(cacheKey, { isAdmin, expiresAt: Date.now() + 5 * 60 * 1000 });
+    return isAdmin;
+  } catch (err) {
+    console.warn(`⚠️ getChatMember failed for ${chatId}/${userId}:`, err?.message || err);
+    return false;
+  }
+}
+
+function hasAdminCommandSignal(text, msg) {
+  const trimmed = String(text || '').trim();
+  if (/^[!/]/.test(trimmed)) return true;
+  if (/\bjeny\b|ជេនី/i.test(trimmed)) return true;
+  if (msg.reply_to_message?.from?.is_bot) return true;
+  return false;
+}
+
 // Core message handler scoped strictly to resolved storeId
 async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
-  if (msg.from?.is_bot && msg.from?.username !== 'GroupAnonymousBot') return;
-
   const chatId = msg.chat.id;
   const chatTitle = msg.chat.title || 'Private Chat';
   const senderName = msg.from?.first_name || 'Customer';
@@ -541,9 +610,57 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
   // Resolve storeId strictly: dedicated bot uses fixedStoreId; central bot checks allowedGroupIds map first
   const storeId = fixedStoreId || groupToStoreIdMap.get(String(chatId)) || DEFAULT_STORE_ID;
-  const botConfig = storeConfigsById.get(storeId) || getDefaultConfig(storeId);
+  let botConfig = storeConfigsById.get(storeId) || getDefaultConfig(storeId);
+
+  if (/សាមាជិកបោះដុំ|សមាជិកបោះដុំ|បោះដុំ|ដុំ|wholesale/i.test(chatTitle)) {
+    botConfig = { ...botConfig, prioritizeWholesale: true };
+  }
 
   if (botConfig.enabled === false) return;
+
+  const bankGroupIds = new Set([
+    ...String(botConfig.bankNotifyGroupId || '')
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean),
+    ...(Array.isArray(botConfig.bankNotifyGroupIds) ? botConfig.bankNotifyGroupIds.map((s) => String(s).trim()).filter(Boolean) : []),
+  ]);
+  const isBankNotifyGroup = bankGroupIds.has(String(chatId));
+  if (msg.from?.is_bot && msg.from?.username !== 'GroupAnonymousBot' && !isBankNotifyGroup) return;
+
+  // Record bank notification messages from configured bankNotifyGroupId(s) silently
+  if (isBankNotifyGroup) {
+    if (text) {
+      const amtMatch = text.match(/(?:\$|USD\s*)([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*(?:USD|\$)/i);
+      const refMatch = text.match(/(?:trx|ref|id|reference)[:\s#]*([A-Z0-9-]{5,})/i);
+      const parsedAmt = amtMatch ? parseFloat((amtMatch[1] || amtMatch[2] || '0').replace(/,/g, '')) : 0;
+      const parsedRef = refMatch ? refMatch[1].trim() : null;
+      if (parsedAmt > 0 || parsedRef) {
+        const db = loadOrders();
+        db.bankNotifications = Array.isArray(db.bankNotifications) ? db.bankNotifications : [];
+        db.bankNotifications.push({
+          storeId,
+          amount: parsedAmt,
+          reference: parsedRef,
+          dateKey: toPhnomPenhDateKey(new Date()),
+          rawText: text.slice(0, 300),
+          createdAt: new Date().toISOString(),
+        });
+        if (db.bankNotifications.length > 500) {
+          db.bankNotifications = db.bankNotifications.slice(-500);
+        }
+        saveOrders(db);
+      }
+    }
+    return;
+  }
+
+  // In groups, ignore admin messages unless they include an explicit command/signal for Jeny
+  if (await isGroupAdmin(bot, chatId, msg)) {
+    if (!hasAdminCommandSignal(text, msg)) {
+      return;
+    }
+  }
 
   // Quick /setnum <N> command isolated by `${storeId}:${chatId}`
   const setNumMatch = text.trim().match(/^\/setnum\s+(\d+)/i);
@@ -731,31 +848,74 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       });
     } else if (result.type === 'payment') {
       if (botConfig.enablePaymentSlipCheck === false) return;
-      let reply = `💳 ទទួលបានវិក្កយបត្របង់ប្រាក់!\n`;
-      if (result.amount) reply += `💰 ចំនួន៖ ${result.amount}\n`;
-      if (result.reference) reply += `🔖 Ref៖ ${result.reference}\n`;
 
-      await bot.sendMessage(chatId, reply, { reply_to_message_id: msg.message_id });
+      const db = loadOrders();
+      db.usedSlips = db.usedSlips && typeof db.usedSlips === 'object' ? db.usedSlips : {};
+      const todayKey = toPhnomPenhDateKey(new Date());
+      const refRaw = result.reference ? String(result.reference).trim() : '';
+      const slipKey = refRaw ? `${storeId}:${refRaw.toLowerCase()}` : '';
+      const isDuplicate = Boolean(slipKey && db.usedSlips[slipKey]);
+
+      const slipAmt = Number(result.amount_number) || parseFloat(String(result.amount || '0').replace(/[^0-9.]/g, '')) || 0;
+      const latestChatOrder = (Array.isArray(db.orders) ? db.orders : [])
+        .filter((o) => (o.storeId || DEFAULT_STORE_ID) === storeId && String(o.chatId) === String(chatId) && String(o.status || '').toLowerCase() !== 'cancelled')
+        .slice(-1)[0];
+
+      const bankAlerts = Array.isArray(db.bankNotifications) ? db.bankNotifications : [];
+      const bankMatched = bankAlerts.find(
+        (b) =>
+          b.storeId === storeId &&
+          ((refRaw && b.reference && b.reference.toLowerCase() === refRaw.toLowerCase()) ||
+            (slipAmt > 0 && b.dateKey === todayKey && Math.abs(Number(b.amount) - slipAmt) < 0.01))
+      );
+
+      let reply = isDuplicate
+        ? `🚨 **ប្រយ័ត្ន៖ Slip ស្ទួន!** (លេខ Ref នេះធ្លាប់ប្រើរួចហើយ)\n`
+        : `💳 **ទទួលបានវិក្កយបត្របង់ប្រាក់!**\n`;
+
+      if (result.amount) reply += `💰 ចំនួន៖ ${result.amount}\n`;
+      if (result.recipient_name) reply += `🏦 អ្នកទទួល៖ ${result.recipient_name}\n`;
+      if (result.transaction_date) {
+        const isOld = result.transaction_date !== todayKey;
+        reply += `📅 ថ្ងៃខែ៖ ${result.transaction_date}${result.transaction_time ? ` ${result.transaction_time}` : ''}${isOld ? ` ⚠️ (Slip ថ្ងៃចាស់ ថ្ងៃនេះ ${todayKey})` : ' ✅'}\n`;
+      }
+      if (refRaw) reply += `🔖 Ref៖ \`${refRaw}\`\n`;
+
+      if (latestChatOrder && slipAmt > 0) {
+        const orderPrice = Number(latestChatOrder.price) || 0;
+        if (orderPrice > 0) {
+          const diff = slipAmt - orderPrice;
+          if (Math.abs(diff) < 0.01) {
+            reply += `✅ លុយគ្រប់តាមកុម្ម៉ង់ #${latestChatOrder.orderNumber} ($${orderPrice})\n`;
+          } else if (diff < 0) {
+            reply += `⚠️ ខ្វះលុយ $${Math.abs(diff).toFixed(2)} ធៀបនឹងកុម្ម៉ង់ #${latestChatOrder.orderNumber} ($${orderPrice})\n`;
+          } else {
+            reply += `ℹ️ លើស $${diff.toFixed(2)} ធៀបនឹងកុម្ម៉ង់ #${latestChatOrder.orderNumber} ($${orderPrice})\n`;
+          }
+        }
+      }
+
+      if (bankMatched) {
+        reply += `✅ **ផ្ទៀងផ្ទាត់៖** ឃើញលុយចូលក្នុងគ្រុបធនាគាររួចហើយ!\n`;
+      }
+
+      if (!isDuplicate && slipKey) {
+        db.usedSlips[slipKey] = {
+          storeId,
+          chatId,
+          amount: result.amount || slipAmt,
+          date: result.transaction_date || todayKey,
+          savedAt: new Date().toISOString(),
+        };
+        saveOrders(db);
+      }
+
+      await bot.sendMessage(chatId, reply, { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' });
     } else if (result.type === 'question') {
       const replyText =
         (result.reply_khmer || '').trim() ||
         `ចាសបង! អូននៅទីនេះជួយបងជានិច្ច តើបងចង់សួរព័ត៌មានអំពីទំនិញណាមួយដែរទេបង? 😊`;
       await bot.sendMessage(chatId, replyText, { reply_to_message_id: msg.message_id });
-
-      if (Array.isArray(result.send_product_skus) && result.send_product_skus.length > 0) {
-        const maxPhotos = Math.max(1, Math.min(6, Number(botConfig.maxPhotosToSend) || 4));
-        const skusToSend = result.send_product_skus.slice(0, maxPhotos);
-        for (const sku of skusToSend) {
-          const prod = products.find((p) => p.sku && p.sku.toLowerCase() === String(sku).toLowerCase());
-          if (prod && prod.image_url) {
-            const displayPrice = botConfig.prioritizeWholesale
-              ? prod.wholesale_price ?? prod.price ?? 0
-              : prod.price ?? 0;
-            const cap = `📦 ${prod.name} (${prod.sku})\n💵 តម្លៃ៖ $${displayPrice}${prod.size ? `\n👟 Size៖ ${prod.size}` : ''}`;
-            await bot.sendPhoto(chatId, prod.image_url, { caption: cap });
-          }
-        }
-      }
     }
   } catch (err) {
     console.error(`❌ [${storeId}] Error processing message:`, err.message);
