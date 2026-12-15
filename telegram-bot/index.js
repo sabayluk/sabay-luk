@@ -135,9 +135,155 @@ async function saveOrderToSupabase(orderPayload) {
 
 function isLikelyQuestionOrGreeting(text = '') {
   if (!text) return false;
-  return /[?？]|jeny|ជេនី|អូន|សួរ|តម្លៃ|ប៉ុន្មាន|ស្តុក|ម៉ូត|ទំនិញ|កុម្ម៉ង់|ដឹក|ផ្ញើ|មានអត់|នៅអត់|ជួយ|សួស្តី|ជំរាបសួរ|\b(hi|hello|hey|price|stock|how much|order)\b/i.test(
+  return /[?？]|jeny|ជេនី|អូន|សួរ|តម្លៃ|ប៉ុន្មាន|ស្តុក|ម៉ូត|ទំនិញ|កុម្ម៉ង់|ដឹក|ផ្ញើ|មានអត់|នៅអត់|ជួយ|សួស្តី|ជំរាបសួរ|របាយការណ៍|សរុប|លក់|ចំណូល|ប្រចាំថ្ងៃ|ប្រចាំខែ|ថ្ងៃនេះ|ខែនេះ|\b(hi|hello|hey|price|stock|how much|order|report|summary|sales|today|month)\b/i.test(
     text
   );
+}
+
+function toPhnomPenhDateKey(isoOrDate) {
+  const d = new Date(isoOrDate);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Phnom_Penh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
+async function buildSalesSummary(chatId, chatTitle) {
+  const todayKey = toPhnomPenhDateKey(new Date());
+  const monthKey = todayKey.slice(0, 7);
+
+  // 1) Local Telegram orders.json
+  const db = loadOrders();
+  const localOrders = Array.isArray(db.orders) ? db.orders : [];
+
+  const groupTodayOrders = [];
+  const groupMonthOrders = [];
+  const allLocalMonthOrders = [];
+
+  for (const o of localOrders) {
+    if (String(o.status || '').toLowerCase() === 'cancelled') continue;
+    const dKey = toPhnomPenhDateKey(o.createdAt);
+    if (!dKey) continue;
+    if (dKey.startsWith(monthKey)) {
+      allLocalMonthOrders.push(o);
+      if (String(o.chatId) === String(chatId)) {
+        groupMonthOrders.push(o);
+        if (dKey === todayKey) {
+          groupTodayOrders.push(o);
+        }
+      }
+    }
+  }
+
+  // 2) Supabase orders for this month (all channels: web, POS, telegram)
+  let supaOrders = [];
+  let supaOk = false;
+  if (supabase) {
+    try {
+      // Start of month in Phnom Penh (UTC+7) converted to ISO
+      const monthStartIso = new Date(`${monthKey}-01T00:00:00+07:00`).toISOString();
+      let { data, error } = await supabase
+        .from('orders')
+        .select('id, order_id, customer_name, total_amount, status, order_type, payment_method, items, created_at, store_id')
+        .eq('store_id', STORE_ID)
+        .gte('created_at', monthStartIso)
+        .order('created_at', { ascending: false })
+        .limit(500);
+
+      if (error) {
+        const fallback = await supabase
+          .from('orders')
+          .select('id, order_id, customer_name, total_amount, status, order_type, payment_method, items, created_at')
+          .gte('created_at', monthStartIso)
+          .order('created_at', { ascending: false })
+          .limit(500);
+        data = fallback.data;
+        error = fallback.error;
+      }
+
+      if (!error && Array.isArray(data)) {
+        supaOrders = data.filter((o) => String(o.status || '').toLowerCase() !== 'cancelled');
+        supaOk = true;
+      } else if (error) {
+        console.warn('⚠️ ទាញទិន្នន័យ orders ពី Supabase មិនបាន:', error.message);
+      }
+    } catch (err) {
+      console.warn('⚠️ ទាញទិន្នន័យ orders ពី Supabase មិនបាន:', err.message);
+    }
+  }
+
+  // Deduplicate by order_id / orderId when merging Supabase + local orders.json
+  const mergedMonthMap = new Map();
+  for (const o of supaOrders) {
+    const key = o.order_id || `supa-${o.id}`;
+    mergedMonthMap.set(key, {
+      orderId: key,
+      amount: Number(o.total_amount) || 0,
+      status: o.status || 'Pending',
+      source: o.order_type || o.payment_method || 'web',
+      dateKey: toPhnomPenhDateKey(o.created_at),
+      customer: o.customer_name || '',
+    });
+  }
+  for (const o of allLocalMonthOrders) {
+    const key = o.orderId || `tg-${o.chatId}-${o.orderNumber}-${o.createdAt}`;
+    if (!mergedMonthMap.has(key)) {
+      mergedMonthMap.set(key, {
+        orderId: key,
+        amount: Number(o.price) || 0,
+        status: o.status || 'Pending',
+        source: 'telegram',
+        dateKey: toPhnomPenhDateKey(o.createdAt),
+        customer: o.chatTitle || o.senderName || 'Telegram',
+      });
+    }
+  }
+
+  const mergedMonthOrders = Array.from(mergedMonthMap.values()).filter((o) => o.dateKey && o.dateKey.startsWith(monthKey));
+  const mergedTodayOrders = mergedMonthOrders.filter((o) => o.dateKey === todayKey);
+
+  const sumAmount = (arr, field = 'amount') => arr.reduce((s, o) => s + (Number(o[field]) || 0), 0);
+  const groupTodayTotal = sumAmount(groupTodayOrders, 'price');
+  const groupMonthTotal = sumAmount(groupMonthOrders, 'price');
+  const storeTodayTotal = sumAmount(mergedTodayOrders, 'amount');
+  const storeMonthTotal = sumAmount(mergedMonthOrders, 'amount');
+
+  const groupTodayLines = groupTodayOrders
+    .slice(0, 15)
+    .map(
+      (o) =>
+        `  • #${o.orderNumber}: ${o.productName || 'ទំនិញ'} | $${Number(o.price) || 0} | Size: ${o.size || '-'} | 📞 ${o.phone || '-'} | 📍 ${o.location || '-'} | (${o.status || 'Pending'})`
+    )
+    .join('\n');
+
+  // Breakdown by source for today (store-wide)
+  const bySourceToday = {};
+  for (const o of mergedTodayOrders) {
+    const src = String(o.source || 'other').toLowerCase();
+    if (!bySourceToday[src]) bySourceToday[src] = { count: 0, total: 0 };
+    bySourceToday[src].count += 1;
+    bySourceToday[src].total += o.amount;
+  }
+  const sourceLinesToday = Object.entries(bySourceToday)
+    .map(([src, v]) => `  • ${src}: ${v.count} កុម្ម៉ង់ ($${v.total.toFixed(2)})`)
+    .join('\n');
+
+  return [
+    `📅 កាលបរិច្ឆេទថ្ងៃនេះ (ម៉ោងកម្ពុជា): ${todayKey} | ខែនេះ: ${monthKey}`,
+    `💬 ទិន្នន័យក្នុងគ្រុប Telegram នេះ ("${chatTitle}"):`,
+    `  - ថ្ងៃនេះ (${todayKey}): ${groupTodayOrders.length} កុម្ម៉ង់ | សរុប $${groupTodayTotal.toFixed(2)}`,
+    groupTodayLines ? `  - បញ្ជីកុម្ម៉ង់ថ្ងៃនេះក្នុងគ្រុបនេះ:\n${groupTodayLines}` : `  - បញ្ជីកុម្ម៉ង់ថ្ងៃនេះក្នុងគ្រុបនេះ: (មិនទាន់មានកុម្ម៉ង់)`,
+    `  - ប្រចាំខែនេះ (${monthKey}): ${groupMonthOrders.length} កុម្ម៉ង់ | សរុប $${groupMonthTotal.toFixed(2)}`,
+    `🏪 ទិន្នន័យសរុបហាងទាំងមូល (${supaOk ? 'Supabase + Telegram' : 'Telegram Local'}):`,
+    `  - ថ្ងៃនេះ (${todayKey}): ${mergedTodayOrders.length} កុម្ម៉ង់ | ចំណូលសរុប $${storeTodayTotal.toFixed(2)}`,
+    sourceLinesToday ? `  - បំបែកតាមប្រភពថ្ងៃនេះ:\n${sourceLinesToday}` : '',
+    `  - ប្រចាំខែនេះ (${monthKey}): ${mergedMonthOrders.length} កុម្ម៉ង់ | ចំណូលសរុប $${storeMonthTotal.toFixed(2)}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 async function reactToMessage(chatId, messageId, emoji = '👀') {
@@ -236,7 +382,7 @@ async function getFileBase64(fileId) {
   return Buffer.from(arrayBuffer).toString('base64');
 }
 
-async function analyzeWithGemini(text, photoBase64 = null, products = [], voiceData = null) {
+async function analyzeWithGemini(text, photoBase64 = null, products = [], voiceData = null, salesSummary = '') {
   const contents = [];
 
   // Attach reference product images + info so Gemini can VISUALLY match the shoe style!
@@ -277,7 +423,11 @@ ${storePolicy || '(មិនទាន់មានគោលការណ៍)'}
 បញ្ជីទំនិញពិតនៅលើវេបសាយ៖
 ${catalogText || '(មិនទាន់មានបញ្ជីទំនិញ)'}
 
+ទិន្នន័យការលក់ និងការកុម្ម៉ង់ជាក់ស្ដែង (ប្រចាំថ្ងៃ និងប្រចាំខែ)៖
+${salesSummary || '(មិនទាន់មានទិន្នន័យ)'}
+
 ច្បាប់សំខាន់បំផុត៖
+- បើមានគេសួររករបាយការណ៍លក់ប្រចាំថ្ងៃ ប្រចាំខែ ចំនួនកុម្ម៉ង់ក្នុងគ្រុបនេះ ឬសរុបចំណូល/ការលក់៖ អូន **អាចមើល និងបូកសរុបបានដោយផ្ទាល់** ដោយប្រើ "ទិន្នន័យការលក់ និងការកុម្ម៉ង់ជាក់ស្ដែង" ខាងលើ! សូមសរសេររបាយការណ៍ឱ្យច្បាស់លាស់ (ដាក់ចំនួនកុម្ម៉ង់ និងទឹកប្រាក់សរុបទាំងក្នុងគ្រុបនេះ និងសរុបហាងទាំងមូលបើមាន) ហើយហាមស្មានតួលេខខុសពីទិន្នន័យពិត។
 - សរសេរជាភាសាខ្មែរសុទ្ធ (ហាមប្រើអក្សរភាសាផ្សេង ដូចជាវៀតណាម)។
 - ពេលម៉ូយផ្ញើរូបទំនិញមក សូមប្រៀបធៀបរូបទំនិញរបស់ម៉ូយជាមួយរូបភាពគំរូខាងលើ។
 - **ហាមស្មាន SKU ផ្ដេសផ្ដាស!** បើរូបភាពមិនត្រូវនឹងម៉ូតណាមួយក្នុងបញ្ជី ឬអូនមិនស្គាល់រូបនោះទេ៖
@@ -434,8 +584,11 @@ bot.on('message', async (msg) => {
       }
     }
 
-    const products = await fetchStoreProducts();
-    const result = await analyzeWithGemini(text, photoBase64, products, voiceData);
+    const [products, salesSummary] = await Promise.all([
+      fetchStoreProducts(),
+      buildSalesSummary(chatId, chatTitle),
+    ]);
+    const result = await analyzeWithGemini(text, photoBase64, products, voiceData, salesSummary);
 
     if (result.type === 'ignore') return;
 
