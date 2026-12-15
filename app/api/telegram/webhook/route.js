@@ -224,7 +224,7 @@ ${productLines || '(គ្មាន)'}
 
   try {
     const response = await aiClient.models.generateContent({
-      model: 'gemini-3.5-flash-lite',
+      model: 'gemini-3.5-flash',
       contents,
     });
     const raw = (response.text || '{}').trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
@@ -330,6 +330,29 @@ export async function POST(request) {
     const result = await analyzeWithGemini(text, photoBase64, products, botConfig);
 
     if (result.type === 'order') {
+      const todayKey = toPhnomPenhDateKey(new Date());
+      const normPhone = String(result.phone || '').replace(/\D/g, '');
+      const isConfirmedDup = /បញ្ជាក់|ពិតមែន|យកទៀត|ទិញទៀត|confirm|yes/i.test(text || '');
+      if (!isConfirmedDup && supabase && normPhone) {
+        const startIso = new Date(`${todayKey}T00:00:00+07:00`).toISOString();
+        const { data: todayOrders } = await supabase
+          .from('orders')
+          .select('order_id, phone, status')
+          .eq('store_id', storeId)
+          .gte('created_at', startIso)
+          .neq('status', 'Cancelled')
+          .limit(100);
+        const dup = (todayOrders || []).find((o) => String(o.phone || '').replace(/\D/g, '') === normPhone);
+        if (dup) {
+          await tgCall(BOT_TOKEN, 'sendMessage', {
+            chat_id: chatId,
+            text: `⚠️ ការកុម្ម៉ង់របស់បងជាន់គ្នាហើយ (លេខទូរស័ព្ទនេះបានកុម្ម៉ង់រួចហើយថ្ងៃនេះ)។\nតើបងពិតជាចង់ទិញពិតមែនទេ? (បើចង់ទិញបន្ថែម សូមឆ្លើយថា "បញ្ជាក់")`,
+            reply_to_message_id: msg.message_id,
+          });
+          return NextResponse.json({ ok: true });
+        }
+      }
+
       const matchedProd = result.sku ? products.find((p) => p.sku?.toLowerCase() === String(result.sku).toLowerCase()) : null;
       const qty = Math.max(1, Number(result.qty) || 1);
       const wholesaleUnit = Number(matchedProd?.wholesale_price || matchedProd?.price || 0);
@@ -419,6 +442,32 @@ export async function POST(request) {
         text: result.reply_khmer || botConfig.greetingReply,
         reply_to_message_id: msg.message_id,
       });
+
+      const asksPhotoOrSku = /រូប|photo|pic|image|កូដ|sku|[a-z]{1,4}-\d{2,4}/i.test(text || '');
+      if (asksPhotoOrSku) {
+        const candidateSkus = new Set([
+          ...(result.sku ? [result.sku] : []),
+        ]);
+        const textLower = String(text || '').toLowerCase();
+        for (const p of products) {
+          if (p.sku && textLower.includes(p.sku.toLowerCase())) candidateSkus.add(p.sku);
+        }
+        for (const sku of Array.from(candidateSkus).slice(0, 2)) {
+          const prod = products.find((p) => p.sku && p.sku.toLowerCase() === String(sku).toLowerCase());
+          if (prod && prod.image_url) {
+            const displayPrice = botConfig.prioritizeWholesale
+              ? prod.wholesale_price ?? prod.price ?? 0
+              : prod.price ?? 0;
+            const cap = `📦 ${prod.name} (${prod.sku})\n💵 តម្លៃ៖ $${displayPrice}${prod.size ? `\n👟 Size៖ ${prod.size}` : ''}`;
+            await tgCall(BOT_TOKEN, 'sendPhoto', {
+              chat_id: chatId,
+              photo: prod.image_url,
+              caption: cap,
+              reply_to_message_id: msg.message_id,
+            });
+          }
+        }
+      }
     }
 
     return NextResponse.json({ ok: true });
