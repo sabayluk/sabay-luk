@@ -208,6 +208,7 @@ ${catalogText || '(មិនទាន់មានបញ្ជីទំនិញ)
   "amount": "ចំនួនទឹកប្រាក់បើជា payment ឬ null",
   "reference": "លេខ Ref បើជា payment ឬ null",
   "missing_info": ["បញ្ជីព័ត៌មានដែលខ្វះ"],
+  "send_product_skus": ["បញ្ជី SKU (យ៉ាងច្រើន 3) បើម៉ូយសុំមើលរូបភាពទំនិញ ឬសួរថាមានម៉ូតអីខ្លះ"],
   "reply_khmer": "សារឆ្លើយតបខ្លីៗជាភាសាខ្មែរសម្រាប់ប្រាប់ម៉ូយ"
 }
 
@@ -396,6 +397,18 @@ bot.on('message', async (msg) => {
       await bot.sendMessage(chatId, result.reply_khmer, {
         reply_to_message_id: msg.message_id,
       });
+
+      // If customer asked to see product photos, send up to 3 matching product images from website
+      if (Array.isArray(result.send_product_skus) && result.send_product_skus.length > 0) {
+        const skusToSend = result.send_product_skus.slice(0, 3);
+        for (const sku of skusToSend) {
+          const prod = products.find((p) => p.sku && p.sku.toLowerCase() === String(sku).toLowerCase());
+          if (prod && prod.image_url) {
+            const cap = `📦 ${prod.name} (${prod.sku})\n💵 តម្លៃ៖ $${prod.price ?? 0}${prod.size ? `\n👟 Size៖ ${prod.size}` : ''}`;
+            await bot.sendPhoto(chatId, prod.image_url, { caption: cap });
+          }
+        }
+      }
     }
   } catch (err) {
     console.error('❌ Error processing message:', err.message);
