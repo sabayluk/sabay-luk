@@ -197,7 +197,7 @@ ${productLines || '(គ្មាន)'}
     parts.push({ inline_data: { mime_type: 'image/jpeg', data: photoBase64 } });
   }
 
-  const modelsToTry = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  const modelsToTry = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
   for (const model of modelsToTry) {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`,
