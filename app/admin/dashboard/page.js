@@ -21811,26 +21811,32 @@ export default function UnifiedAdminDashboard() {
                                   )}
                                 </div>
 
-                                {/* Item info beside thumbnail (Name & Size) */}
-                                <div className="min-w-0 max-w-[150px]">
+                                {/* Item info beside thumbnail (Name, Code/SKU & Size) */}
+                                <div className="min-w-0 max-w-[190px]">
                                   {(() => {
                                     const firstIt = orderItems[0];
                                     const matched = currentStoreProducts?.find(p => String(p.id) === String(firstIt.id) || (p.sku && firstIt.sku && p.sku === firstIt.sku));
                                     const name = firstIt.name || firstIt.title || matched?.name || 'ទំនិញ';
+                                    const sku = firstIt.sku || matched?.sku || '';
                                     const size = firstIt.size || '';
                                     return (
                                       <>
                                         <p className="text-xs font-black text-gray-900 truncate" title={name}>
                                           {name}
                                         </p>
-                                        <p className="text-[10px] text-gray-400 font-bold truncate">
-                                          {size && <span className="text-orange-600 font-mono mr-1">Size: {size}</span>}
+                                        <div className="flex flex-wrap items-center gap-1 mt-0.5 text-[10px] font-bold">
+                                          {sku && (
+                                            <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-mono font-black">
+                                              {sku}
+                                            </span>
+                                          )}
+                                          {size && <span className="text-orange-600 font-mono">Size: {size}</span>}
                                           {orderItems.length > 1 ? (
                                             <span className="text-blue-600 font-bold">({orderItems.length} មុខ)</span>
                                           ) : (
                                             <span className="text-gray-500 font-mono">x{firstIt.qty || firstIt.quantity || 1}</span>
                                           )}
-                                        </p>
+                                        </div>
                                       </>
                                     );
                                   })()}
