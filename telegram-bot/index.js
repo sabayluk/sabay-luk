@@ -178,7 +178,7 @@ function toPhnomPenhDateKey(isoOrDate) {
 }
 
 // Build sales summary STRICTLY for this storeId
-async function buildSalesSummary(storeId, chatId, chatTitle) {
+async function buildSalesSummary(storeId, chatId, chatTitle, options = {}) {
   const todayKey = toPhnomPenhDateKey(new Date());
   const monthKey = todayKey.slice(0, 7);
 
@@ -331,13 +331,21 @@ async function buildSalesSummary(storeId, chatId, chatTitle) {
     .map((it) => `  • ${it.name}: ${it.qty} (សរុប $${it.total.toFixed(2)})`)
     .join('\n');
 
-  return [
+  const groupOnlyLines = [
     `📅 កាលបរិច្ឆេទថ្ងៃនេះ (ម៉ោងកម្ពុជា): ${todayKey} | ខែនេះ: ${monthKey}`,
     `💬 ទិន្នន័យក្នុងគ្រុប Telegram នេះ ("${chatTitle}"):`,
     `  - ថ្ងៃនេះ (${todayKey}): ${groupTodayOrders.length} កុម្ម៉ង់ | ទំនិញសរុប ${groupTotalItemQtyToday} | សរុប $${groupTodayTotal.toFixed(2)}`,
     groupItemLinesToday ? `  - សរុបតាមមុខទំនិញថ្ងៃនេះក្នុងគ្រុបនេះ:\n${groupItemLinesToday}` : '',
     groupTodayLines ? `  - បញ្ជីកុម្ម៉ង់ថ្ងៃនេះក្នុងគ្រុបនេះ:\n${groupTodayLines}` : `  - បញ្ជីកុម្ម៉ង់ថ្ងៃនេះក្នុងគ្រុបនេះ: (មិនទាន់មានកុម្ម៉ង់)`,
     `  - ប្រចាំខែនេះ (${monthKey}): ${groupMonthOrders.length} កុម្ម៉ង់ | សរុប $${groupMonthTotal.toFixed(2)}`,
+  ];
+
+  if (options.groupOnly) {
+    return groupOnlyLines.filter(Boolean).join('\n');
+  }
+
+  return [
+    ...groupOnlyLines,
     `🏪 ទិន្នន័យសរុបហាងនេះ (${supaOk ? 'Supabase + Telegram' : 'Telegram Local'}):`,
     `  - ថ្ងៃនេះ (${todayKey}): ${mergedTodayOrders.length} កុម្ម៉ង់ | ទំនិញសរុប ${totalItemQtyToday} | ចំណូលសរុប $${storeTodayTotal.toFixed(2)}`,
     sourceLinesToday ? `  - បំបែកតាមប្រភពថ្ងៃនេះ:\n${sourceLinesToday}` : '',
@@ -684,7 +692,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
   // Quick /report or /summary command for instant per-group (e.g. wholesale member) report
   if (/^\/(report|summary)\b/i.test(text.trim())) {
-    const summaryText = await buildSalesSummary(storeId, chatId, chatTitle);
+    const summaryText = await buildSalesSummary(storeId, chatId, chatTitle, { groupOnly: true });
     await bot.sendMessage(chatId, `📊 **របាយការណ៍ប្រចាំគ្រុប "${chatTitle}"**\n\n${summaryText}`, {
       reply_to_message_id: msg.message_id,
       parse_mode: 'Markdown',
