@@ -816,11 +816,17 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         ? products.find((p) => p.sku && p.sku.toLowerCase() === String(result.sku).toLowerCase())
         : null;
       const qty = Math.max(1, Number(result.qty) || 1);
-      const fallbackPrice = botConfig.prioritizeWholesale
-        ? Number(matchedProd?.wholesale_price || matchedProd?.price || 0)
-        : Number(matchedProd?.price || 0);
-      const unitPrice = Number(result.matched_price) || fallbackPrice;
+      const wholesaleUnit = Number(matchedProd?.wholesale_price || matchedProd?.price || 0);
+      const retailUnit = Number(matchedProd?.price || 0);
+      const statedUnit = Number(result.matched_price) || 0;
+
+      // In wholesale groups, the price written by the member (e.g. $18) is the COD/Delivery Card price,
+      // while the actual amount owed to the shop is the product's wholesale_price (e.g. $10).
+      const unitPrice = botConfig.prioritizeWholesale
+        ? (wholesaleUnit > 0 ? wholesaleUnit : statedUnit)
+        : (statedUnit > 0 ? statedUnit : retailUnit);
       const totalPrice = unitPrice * qty;
+      const codPrice = botConfig.prioritizeWholesale && statedUnit > 0 ? statedUnit * qty : totalPrice;
       const productName = result.sku
         ? `${result.product_name || matchedProd?.name || 'ទំនិញ'} (${result.sku})`
         : result.product_name || 'ទំនិញពី Telegram';
@@ -835,6 +841,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         sku: result.sku,
         productName,
         price: totalPrice,
+        codPrice,
         phone: result.phone,
         size: result.size,
         color: result.color,
@@ -859,6 +866,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         payment_method: 'TELEGRAM_GROUP',
         status: 'Pending',
         order_type: 'telegram',
+        note: codPrice !== totalPrice ? `COD: $${codPrice}` : '',
         items: [
           {
             id: matchedProd?.id || undefined,
