@@ -944,9 +944,14 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         /khr|រៀល/i.test(rawAmtStr);
       const rawNum = Number(result.amount_number) || parseFloat(rawAmtStr.replace(/[^0-9.]/g, '')) || 0;
       const slipAmt = isKHR ? rawNum / 4100 : rawNum;
-      const latestChatOrder = (Array.isArray(db.orders) ? db.orders : [])
-        .filter((o) => (o.storeId || DEFAULT_STORE_ID) === storeId && String(o.chatId) === String(chatId) && String(o.status || '').toLowerCase() !== 'cancelled')
-        .slice(-1)[0];
+      const unpaidChatOrders = (Array.isArray(db.orders) ? db.orders : []).filter(
+        (o) =>
+          (o.storeId || DEFAULT_STORE_ID) === storeId &&
+          String(o.chatId) === String(chatId) &&
+          !['cancelled', 'paid', 'completed', 'delivered'].includes(String(o.status || '').toLowerCase())
+      );
+      const latestChatOrder = unpaidChatOrders[unpaidChatOrders.length - 1];
+      const totalUnpaidAmt = unpaidChatOrders.reduce((s, o) => s + (Number(o.price) || 0), 0);
 
       const bankAlerts = Array.isArray(db.bankNotifications) ? db.bankNotifications : [];
       const bankMatched = bankAlerts.find(
@@ -972,16 +977,35 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       }
       if (refRaw) reply += `🔖 Ref៖ \`${refRaw}\`\n`;
 
-      if (latestChatOrder && slipAmt > 0) {
-        const orderPrice = Number(latestChatOrder.price) || 0;
-        if (orderPrice > 0) {
-          const diff = slipAmt - orderPrice;
-          if (Math.abs(diff) < 0.01) {
-            reply += `✅ លុយគ្រប់តាមកុម្ម៉ង់ #${latestChatOrder.orderNumber} ($${orderPrice})\n`;
-          } else if (diff < 0) {
-            reply += `⚠️ ខ្វះលុយ $${Math.abs(diff).toFixed(2)} ធៀបនឹងកុម្ម៉ង់ #${latestChatOrder.orderNumber} ($${orderPrice})\n`;
+      if (!isDuplicate && unpaidChatOrders.length > 0 && slipAmt > 0) {
+        let settledOrders = [];
+        if (unpaidChatOrders.length > 1 && totalUnpaidAmt > 0 && Math.abs(slipAmt - totalUnpaidAmt) < 0.05) {
+          settledOrders = unpaidChatOrders;
+        } else if (latestChatOrder && Number(latestChatOrder.price) > 0 && Math.abs(slipAmt - Number(latestChatOrder.price)) < 0.05) {
+          settledOrders = [latestChatOrder];
+        }
+
+        if (settledOrders.length > 0) {
+          for (const ord of settledOrders) {
+            ord.status = 'Paid';
+            ord.paidAt = new Date().toISOString();
+          }
+          saveOrders(db);
+          if (supabase) {
+            const orderIds = settledOrders.map((o) => o.orderId).filter(Boolean);
+            if (orderIds.length > 0) {
+              await supabase.from('orders').update({ status: 'Paid' }).in('order_id', orderIds).catch(() => {});
+            }
+          }
+          const numList = settledOrders.map((o) => `#${o.orderNumber}`).join(', ');
+          reply += `✅ **បង់រួច (ត្រៀមរៀបចំវ៉ាន់)** — កាត់បញ្ជីកុម្ម៉ង់ ${numList} រួចរាល់!\n`;
+        } else if (latestChatOrder && Number(latestChatOrder.price) > 0) {
+          const targetAmt = unpaidChatOrders.length > 1 ? totalUnpaidAmt : Number(latestChatOrder.price);
+          const diff = slipAmt - targetAmt;
+          if (diff < 0) {
+            reply += `⚠️ ខ្វះលុយ $${Math.abs(diff).toFixed(2)} ធៀបនឹងកុម្ម៉ង់នៅជំពាក់ ($${targetAmt.toFixed(2)})\n`;
           } else {
-            reply += `ℹ️ លើស $${diff.toFixed(2)} ធៀបនឹងកុម្ម៉ង់ #${latestChatOrder.orderNumber} ($${orderPrice})\n`;
+            reply += `ℹ️ លើស $${diff.toFixed(2)} ធៀបនឹងកុម្ម៉ង់នៅជំពាក់ ($${targetAmt.toFixed(2)})\n`;
           }
         }
       }
