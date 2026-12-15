@@ -343,21 +343,39 @@ async function buildSalesSummary(storeId, chatId, chatTitle, options = {}) {
   if (options.groupOnly) {
     const isWholesale = /សាមាជិកបោះដុំ|សមាជិកបោះដុំ|បោះដុំ|ដុំ|wholesale/i.test(chatTitle || '');
     const priceLabel = isWholesale ? 'តំលៃបោះដុំ' : 'តំលៃ';
+    let paidQty = 0;
+    let paidTotal = 0;
+    let unpaidQty = 0;
+    let unpaidTotal = 0;
+
     const numberedLines = groupTodayOrders.map((o, idx) => {
       const code = o.sku || o.productName || 'ទំនិញ';
       const colorPart = o.color ? ` ${o.color}` : '';
       const sizePart = o.size ? ` ${o.size}` : '';
       const priceVal = Number(o.price) || 0;
-      const qtyPart = Number(o.quantity) > 1 ? ` (x${o.quantity})` : '';
-      return `${idx + 1}. Code ${code}${colorPart}${sizePart}${qtyPart} ${priceLabel} ${priceVal}$`;
+      const qtyVal = Math.max(1, Number(o.quantity) || 1);
+      const qtyPart = qtyVal > 1 ? ` (x${qtyVal})` : '';
+      const isPaid = ['paid', 'completed', 'delivered'].includes(String(o.status || '').toLowerCase());
+      if (isPaid) {
+        paidQty += qtyVal;
+        paidTotal += priceVal;
+      } else {
+        unpaidQty += qtyVal;
+        unpaidTotal += priceVal;
+      }
+      const statusIcon = isPaid ? '✅' : '⏳';
+      return `${idx + 1}. ${statusIcon} Code ${code}${colorPart}${sizePart}${qtyPart} ${priceLabel} ${priceVal}$`;
     });
-    const totalFmt = groupTodayTotal.toFixed(2).replace(/\.00$/, '');
+
+    const fmt = (n) => n.toFixed(2).replace(/\.00$/, '');
     return [
       `📅 ថ្ងៃទី: ${todayKey}`,
       `ចំនួនទំនិញសរុបលក់បាន ${groupTotalItemQtyToday} ទំនិញ`,
       ...(numberedLines.length ? numberedLines : ['(មិនទាន់មានកុម្ម៉ង់ថ្ងៃនេះ)']),
       '',
-      `សរុប លក់ចេញ ${groupTotalItemQtyToday} ទំនិញ សរុប ជាលុយ ${totalFmt}$`,
+      `✅ បង់លុយរួច (ចេញវ៉ាន់បាន)៖ ${paidQty} ទំនិញ | ${fmt(paidTotal)}$`,
+      `⏳ មិនទាន់បង់ (កុំទាន់ចេញវ៉ាន់)៖ ${unpaidQty} ទំនិញ | ${fmt(unpaidTotal)}$`,
+      `សរុប លក់ចេញ ${groupTotalItemQtyToday} ទំនិញ សរុប ជាលុយ ${fmt(groupTodayTotal)}$`,
     ].join('\n');
   }
 
