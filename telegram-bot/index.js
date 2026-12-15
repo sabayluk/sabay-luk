@@ -156,6 +156,79 @@ async function reactToMessage(chatId, messageId, emoji = '👀') {
   }
 }
 
+// Deduct stock in Supabase 'product_variants' (by size & color) and 'products' (by sku)
+async function deductStockInSupabase({ product, size, color, qty = 1 }) {
+  if (!supabase || !product?.id) return { ok: false, reason: 'No matching product' };
+  const deductQty = Math.max(1, Number(qty) || 1);
+
+  try {
+    let variantInfo = null;
+
+    // 1. Try matching variant in product_variants by size (and color if provided)
+    const { data: variants } = await supabase
+      .from('product_variants')
+      .select('id, size, color, stock_qty')
+      .eq('product_id', product.id);
+
+    if (Array.isArray(variants) && variants.length > 0) {
+      const normSize = String(size || '').trim().toLowerCase();
+      const normColor = String(color || '').trim().toLowerCase();
+
+      let matchedVariant = variants.find((v) => {
+        const vSize = String(v.size || '').trim().toLowerCase();
+        const vColor = String(v.color || '').trim().toLowerCase();
+        if (normSize && normColor) return vSize === normSize && vColor === normColor;
+        if (normSize) return vSize === normSize;
+        if (normColor) return vColor === normColor;
+        return false;
+      });
+
+      if (matchedVariant) {
+        const newVQty = Math.max(0, (Number(matchedVariant.stock_qty) || 0) - deductQty);
+        await supabase
+          .from('product_variants')
+          .update({ stock_qty: newVQty })
+          .eq('id', matchedVariant.id);
+        variantInfo = {
+          size: matchedVariant.size,
+          color: matchedVariant.color,
+          remaining: newVQty,
+        };
+      }
+    }
+
+    // 2. Deduct total stock_qty on products table
+    const { data: pData } = await supabase
+      .from('products')
+      .select('stock_qty')
+      .eq('id', product.id)
+      .single();
+
+    let remainingProductQty = null;
+    if (pData) {
+      remainingProductQty = Math.max(0, (Number(pData.stock_qty) || 0) - deductQty);
+      await supabase
+        .from('products')
+        .update({
+          stock_qty: remainingProductQty,
+          status: remainingProductQty > 0 ? 'In Stock' : 'Out of Stock',
+        })
+        .eq('id', product.id);
+    }
+
+    // Force product cache refresh on next message
+    lastProductFetch = 0;
+
+    return {
+      ok: true,
+      variantInfo,
+      remainingProductQty,
+    };
+  } catch (err) {
+    return { ok: false, reason: err.message };
+  }
+}
+
 async function getFileBase64(fileId) {
   const fileLink = await bot.getFileLink(fileId);
   const res = await fetch(fileLink);
@@ -228,6 +301,8 @@ ${catalogText || '(មិនទាន់មានបញ្ជីទំនិញ)
   "matched_price": 0,
   "phone": "លេខទូរស័ព្ទ ឬ null",
   "size": "ទំហំ ឬ null",
+  "color": "ពណ៌ ឬ null",
+  "qty": 1,
   "location": "ទីតាំង/ខេត្ត ឬ null",
   "amount": "ចំនួនទឹកប្រាក់បើជា payment ឬ null",
   "reference": "លេខ Ref បើជា payment ឬ null",
@@ -371,9 +446,14 @@ bot.on('message', async (msg) => {
       db.counters[chatId] = nextNum;
 
       const orderId = `TG-${Math.abs(chatId)}-${nextNum}-${Date.now().toString().slice(-4)}`;
-      const price = Number(result.matched_price) || 0;
+      const matchedProd = result.sku
+        ? products.find((p) => p.sku && p.sku.toLowerCase() === String(result.sku).toLowerCase())
+        : null;
+      const qty = Math.max(1, Number(result.qty) || 1);
+      const unitPrice = Number(result.matched_price) || Number(matchedProd?.price) || 0;
+      const totalPrice = unitPrice * qty;
       const productName = result.sku
-        ? `${result.product_name || 'ទំនិញ'} (${result.sku})`
+        ? `${result.product_name || matchedProd?.name || 'ទំនិញ'} (${result.sku})`
         : result.product_name || 'ទំនិញពី Telegram';
 
       const orderRecord = {
@@ -384,9 +464,11 @@ bot.on('message', async (msg) => {
         senderName,
         sku: result.sku,
         productName,
-        price,
+        price: totalPrice,
         phone: result.phone,
         size: result.size,
+        color: result.color,
+        qty,
         location: result.location,
         status: 'Pending',
         createdAt: new Date().toISOString(),
@@ -402,30 +484,51 @@ bot.on('message', async (msg) => {
         phone_number: result.phone || '',
         address: result.location || '',
         delivery_address: result.location || '',
-        total_amount: price,
-        subtotal: price,
+        total_amount: totalPrice,
+        subtotal: totalPrice,
         discount: 0,
         payment_method: 'TELEGRAM_GROUP',
         status: 'Pending',
         order_type: 'telegram',
         items: [
           {
+            id: matchedProd?.id || undefined,
             name: productName,
             sku: result.sku || '',
             size: result.size || '',
-            qty: 1,
-            price,
+            color: result.color || '',
+            qty,
+            price: unitPrice,
+            image: matchedProd?.image_url || '',
+            image_url: matchedProd?.image_url || '',
           },
         ],
         created_at: new Date().toISOString(),
       });
 
+      // Deduct stock automatically if product SKU matched
+      let stockRes = null;
+      if (matchedProd) {
+        stockRes = await deductStockInSupabase({
+          product: matchedProd,
+          size: result.size,
+          color: result.color,
+          qty,
+        });
+      }
+
       let reply = `✅ ទទួលបានការកុម្ម៉ង់ **#${nextNum}**\n`;
       if (result.sku || result.product_name) reply += `📦 ម៉ូត៖ ${productName}\n`;
       if (result.phone) reply += `📞 លេខទូរស័ព្ទ៖ ${result.phone}\n`;
-      if (result.size) reply += `👟 Size៖ ${result.size}\n`;
+      if (result.size) reply += `👟 Size៖ ${result.size}${result.color ? ` | ពណ៌៖ ${result.color}` : ''}\n`;
       if (result.location) reply += `📍 ទីតាំង៖ ${result.location}\n`;
       if (supaRes.ok) reply += `🌐 បានបញ្ជូនចូលប្រពន្ធ័រួចរាល់!\n`;
+      if (stockRes?.ok) {
+        const rem = stockRes.variantInfo ? stockRes.variantInfo.remaining : stockRes.remainingProductQty;
+        if (rem !== null && rem !== undefined) {
+          reply += `📉 កាត់ស្តុករួចរាល់ (នៅសល់៖ ${rem})\n`;
+        }
+      }
 
       if (result.missing_info && result.missing_info.length > 0) {
         reply += `\n⚠️ ខ្វះព័ត៌មាន៖ ${result.missing_info.join(', ')}`;
