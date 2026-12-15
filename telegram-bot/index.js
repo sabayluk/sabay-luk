@@ -279,6 +279,24 @@ async function buildSalesSummary(storeId, chatId, chatTitle) {
     )
     .join('\n');
 
+  const groupItemStatsToday = new Map();
+  let groupTotalItemQtyToday = 0;
+  for (const o of groupTodayOrders) {
+    const itemName = String(o.productName || 'ទំនិញ').trim() || 'ទំនិញ';
+    const qty = Math.max(1, Number(o.quantity) || 1);
+    const total = Number(o.price) || 0;
+    groupTotalItemQtyToday += qty;
+    const existing = groupItemStatsToday.get(itemName) || { name: itemName, qty: 0, total: 0 };
+    existing.qty += qty;
+    existing.total += total;
+    groupItemStatsToday.set(itemName, existing);
+  }
+  const groupItemLinesToday = Array.from(groupItemStatsToday.values())
+    .sort((a, b) => b.qty - a.qty)
+    .slice(0, 20)
+    .map((it) => `  • ${it.name}: ${it.qty} (សរុប $${it.total.toFixed(2)})`)
+    .join('\n');
+
   const bySourceToday = {};
   const itemStatsToday = new Map();
   let totalItemQtyToday = 0;
@@ -316,7 +334,8 @@ async function buildSalesSummary(storeId, chatId, chatTitle) {
   return [
     `📅 កាលបរិច្ឆេទថ្ងៃនេះ (ម៉ោងកម្ពុជា): ${todayKey} | ខែនេះ: ${monthKey}`,
     `💬 ទិន្នន័យក្នុងគ្រុប Telegram នេះ ("${chatTitle}"):`,
-    `  - ថ្ងៃនេះ (${todayKey}): ${groupTodayOrders.length} កុម្ម៉ង់ | សរុប $${groupTodayTotal.toFixed(2)}`,
+    `  - ថ្ងៃនេះ (${todayKey}): ${groupTodayOrders.length} កុម្ម៉ង់ | ទំនិញសរុប ${groupTotalItemQtyToday} | សរុប $${groupTodayTotal.toFixed(2)}`,
+    groupItemLinesToday ? `  - សរុបតាមមុខទំនិញថ្ងៃនេះក្នុងគ្រុបនេះ:\n${groupItemLinesToday}` : '',
     groupTodayLines ? `  - បញ្ជីកុម្ម៉ង់ថ្ងៃនេះក្នុងគ្រុបនេះ:\n${groupTodayLines}` : `  - បញ្ជីកុម្ម៉ង់ថ្ងៃនេះក្នុងគ្រុបនេះ: (មិនទាន់មានកុម្ម៉ង់)`,
     `  - ប្រចាំខែនេះ (${monthKey}): ${groupMonthOrders.length} កុម្ម៉ង់ | សរុប $${groupMonthTotal.toFixed(2)}`,
     `🏪 ទិន្នន័យសរុបហាងនេះ (${supaOk ? 'Supabase + Telegram' : 'Telegram Local'}):`,
@@ -661,6 +680,16 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     if (!hasAdminCommandSignal(text, msg)) {
       return;
     }
+  }
+
+  // Quick /report or /summary command for instant per-group (e.g. wholesale member) report
+  if (/^\/(report|summary)\b/i.test(text.trim())) {
+    const summaryText = await buildSalesSummary(storeId, chatId, chatTitle);
+    await bot.sendMessage(chatId, `📊 **របាយការណ៍ប្រចាំគ្រុប "${chatTitle}"**\n\n${summaryText}`, {
+      reply_to_message_id: msg.message_id,
+      parse_mode: 'Markdown',
+    });
+    return;
   }
 
   // Quick /setnum <N> command isolated by `${storeId}:${chatId}`
