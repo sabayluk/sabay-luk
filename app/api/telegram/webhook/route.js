@@ -198,7 +198,7 @@ ${productLines || '(គ្មាន)'}
     parts.push({ inline_data: { mime_type: 'image/jpeg', data: photoBase64 } });
   }
 
-  const modelsToTry = ['gemini-2.5-flash', 'gemini-3.5-flash'];
+  const modelsToTry = ['gemini-2.5-flash', 'gemini-2.0-flash'];
   for (const model of modelsToTry) {
     try {
       const res = await fetch(
@@ -207,7 +207,7 @@ ${productLines || '(គ្មាន)'}
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ contents: [{ parts }] }),
-          signal: AbortSignal.timeout(7000),
+          signal: AbortSignal.timeout(8000),
         }
       );
       const data = await res.json();
@@ -220,6 +220,12 @@ ${productLines || '(គ្មាន)'}
     } catch (e) {
       console.warn(`Gemini ${model} timeout/error:`, e?.message || e);
     }
+  }
+  if (photoBase64 || /order|កុម្ម៉ង់|ទិញ|តម្លៃ|ប៉ុន្មាន|សួរ|ជួយ|\?/i.test(text || '')) {
+    return {
+      type: 'question',
+      reply_khmer: 'ចាសបង! អូនទទួលបានសារ/រូបភាពរបស់បងហើយ តើបងចង់កុម្ម៉ង់ម៉ូតណាដែរ? (សូមផ្ញើកូដទំនិញ លេខទូរស័ព្ទ និងទីតាំងមកអូនណា៎បង 😊)',
+    };
   }
   return { type: 'ignore' };
 }
