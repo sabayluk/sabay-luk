@@ -298,6 +298,19 @@ bot.on('message', async (msg) => {
 
   if (!text && !hasPhoto && !hasVoice) return;
 
+  // Quick command for owner/admin to set the current order counter in a group (e.g. /setnum 15 -> next is #16)
+  const setNumMatch = text.trim().match(/^\/setnum\s+(\d+)/i);
+  if (setNumMatch) {
+    const newCount = parseInt(setNumMatch[1], 10);
+    const db = loadOrders();
+    db.counters[chatId] = newCount;
+    saveOrders(db);
+    await bot.sendMessage(chatId, `ចាសបង! អូនកំណត់លេខរៀងត្រឹម #${newCount} ហើយ ការកុម្ម៉ង់លើកក្រោយនឹងរាប់ចាប់ពី #${newCount + 1} ទៅចាស!`, {
+      reply_to_message_id: msg.message_id,
+    });
+    return;
+  }
+
   console.log(`📩 [${msg.chat.type}] ${chatTitle} | ${senderName}: "${text}" (photo: ${hasPhoto}, voice: ${hasVoice})`);
 
   const shouldSignalImmediately = hasPhoto || hasVoice || isLikelyQuestionOrGreeting(text);
