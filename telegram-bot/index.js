@@ -341,7 +341,24 @@ async function buildSalesSummary(storeId, chatId, chatTitle, options = {}) {
   ];
 
   if (options.groupOnly) {
-    return groupOnlyLines.filter(Boolean).join('\n');
+    const isWholesale = /សាមាជិកបោះដុំ|សមាជិកបោះដុំ|បោះដុំ|ដុំ|wholesale/i.test(chatTitle || '');
+    const priceLabel = isWholesale ? 'តំលៃបោះដុំ' : 'តំលៃ';
+    const numberedLines = groupTodayOrders.map((o, idx) => {
+      const code = o.sku || o.productName || 'ទំនិញ';
+      const colorPart = o.color ? ` ${o.color}` : '';
+      const sizePart = o.size ? ` ${o.size}` : '';
+      const priceVal = Number(o.price) || 0;
+      const qtyPart = Number(o.quantity) > 1 ? ` (x${o.quantity})` : '';
+      return `${idx + 1}. Code ${code}${colorPart}${sizePart}${qtyPart} ${priceLabel} ${priceVal}$`;
+    });
+    const totalFmt = groupTodayTotal.toFixed(2).replace(/\.00$/, '');
+    return [
+      `📅 ថ្ងៃទី: ${todayKey}`,
+      `ចំនួនទំនិញសរុបលក់បាន ${groupTotalItemQtyToday} ទំនិញ`,
+      ...(numberedLines.length ? numberedLines : ['(មិនទាន់មានកុម្ម៉ង់ថ្ងៃនេះ)']),
+      '',
+      `សរុប លក់ចេញ ${groupTotalItemQtyToday} ទំនិញ សរុប ជាលុយ ${totalFmt}$`,
+    ].join('\n');
   }
 
   return [
