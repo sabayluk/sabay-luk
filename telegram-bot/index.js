@@ -502,8 +502,9 @@ ${
   "color": "ពណ៌ ឬ null",
   "qty": 1,
   "location": "ទីតាំង/ខេត្ត ឬ null",
-  "amount": "ចំនួនទឹកប្រាក់បើជា payment ឬ null",
+  "amount": "ចំនួនទឹកប្រាក់ព្រមទាំងរូបិយប័ណ្ណ (ឧ. 100៛ ឬ $100) បើជា payment ឬ null — ប្រយ័ត្ន៖ បើជា ៛/KHR ហាមដាក់ $ ដាច់ខាត!",
   "amount_number": 0,
+  "currency": "USD" | "KHR" | null,
   "reference": "លេខ Ref / Transaction ID បើជា payment ឬ null",
   "recipient_name": "ឈ្មោះ ឬលេខគណនីអ្នកទទួលបើជា payment ឬ null",
   "transaction_date": "កាលបរិច្ឆេទ YYYY-MM-DD បើជា payment ឬ null",
@@ -856,7 +857,13 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       const slipKey = refRaw ? `${storeId}:${refRaw.toLowerCase()}` : '';
       const isDuplicate = Boolean(slipKey && db.usedSlips[slipKey]);
 
-      const slipAmt = Number(result.amount_number) || parseFloat(String(result.amount || '0').replace(/[^0-9.]/g, '')) || 0;
+      const rawAmtStr = String(result.amount || '');
+      const isKHR =
+        String(result.currency || '').toUpperCase() === 'KHR' ||
+        rawAmtStr.includes('៛') ||
+        /khr|រៀល/i.test(rawAmtStr);
+      const rawNum = Number(result.amount_number) || parseFloat(rawAmtStr.replace(/[^0-9.]/g, '')) || 0;
+      const slipAmt = isKHR ? rawNum / 4100 : rawNum;
       const latestChatOrder = (Array.isArray(db.orders) ? db.orders : [])
         .filter((o) => (o.storeId || DEFAULT_STORE_ID) === storeId && String(o.chatId) === String(chatId) && String(o.status || '').toLowerCase() !== 'cancelled')
         .slice(-1)[0];
@@ -873,7 +880,11 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         ? `🚨 **ប្រយ័ត្ន៖ Slip ស្ទួន!** (លេខ Ref នេះធ្លាប់ប្រើរួចហើយ)\n`
         : `💳 **ទទួលបានវិក្កយបត្របង់ប្រាក់!**\n`;
 
-      if (result.amount) reply += `💰 ចំនួន៖ ${result.amount}\n`;
+      if (result.amount) {
+        reply += isKHR
+          ? `💰 ចំនួន៖ ${rawNum.toLocaleString()}៛ (≈ $${slipAmt.toFixed(2)})\n`
+          : `💰 ចំនួន៖ ${result.amount}\n`;
+      }
       if (result.recipient_name) reply += `🏦 អ្នកទទួល៖ ${result.recipient_name}\n`;
       if (result.transaction_date) {
         const isOld = result.transaction_date !== todayKey;
