@@ -1,0 +1,403 @@
+import 'dotenv/config';
+import fs from 'fs';
+import path from 'path';
+import TelegramBot from 'node-telegram-bot-api';
+import { GoogleGenAI } from '@google/genai';
+import { createClient } from '@supabase/supabase-js';
+
+const token = process.env.TELEGRAM_BOT_TOKEN;
+const geminiKey = process.env.GEMINI_API_KEY;
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseKey = process.env.SUPABASE_ANON_KEY;
+const STORE_ID = process.env.STORE_ID || 'store_default_sabayluk';
+
+if (!token || token === 'YOUR_TELEGRAM_BOT_TOKEN_HERE') {
+  console.error('❌ សូមដាក់ TELEGRAM_BOT_TOKEN ក្នុង File .env ជាមុនសិន!');
+  process.exit(1);
+}
+
+if (!geminiKey) {
+  console.error('❌ សូមដាក់ GEMINI_API_KEY ក្នុង File .env ជាមុនសិន!');
+  process.exit(1);
+}
+
+const bot = new TelegramBot(token, { polling: true });
+const ai = new GoogleGenAI({ apiKey: geminiKey });
+const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+
+const ORDERS_FILE = path.join(process.cwd(), 'orders.json');
+const POLICY_FILE = path.join(process.cwd(), 'store-policy.txt');
+
+function loadStorePolicy() {
+  if (!fs.existsSync(POLICY_FILE)) return '';
+  return fs.readFileSync(POLICY_FILE, 'utf8').trim();
+}
+
+// Cache for product catalog + images (refreshed every 5 minutes)
+let cachedProducts = [];
+let lastProductFetch = 0;
+const imageBase64Cache = new Map();
+
+// Remember the most recent photo sent in each chat (for follow-up text like "ចុះមួយនេះវិញ")
+const lastPhotoByChat = new Map();
+
+function loadOrders() {
+  if (!fs.existsSync(ORDERS_FILE)) {
+    return { counters: {}, orders: [] };
+  }
+  return JSON.parse(fs.readFileSync(ORDERS_FILE, 'utf8'));
+}
+
+function saveOrders(data) {
+  fs.writeFileSync(ORDERS_FILE, JSON.stringify(data, null, 2), 'utf8');
+}
+
+async function urlToBase64(url) {
+  if (!url) return null;
+  if (imageBase64Cache.has(url)) return imageBase64Cache.get(url);
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    const b64 = buf.toString('base64');
+    imageBase64Cache.set(url, b64);
+    return b64;
+  } catch {
+    return null;
+  }
+}
+
+// Fetch live product catalog + images from Sabay Luk Supabase
+async function fetchStoreProducts() {
+  if (!supabase) return [];
+  const now = Date.now();
+  if (cachedProducts.length > 0 && now - lastProductFetch < 5 * 60 * 1000) {
+    return cachedProducts;
+  }
+
+  try {
+    let { data, error } = await supabase
+      .from('products')
+      .select('id, name, sku, price, wholesale_price, stock_qty, size, color, image_url')
+      .eq('store_id', STORE_ID)
+      .eq('is_active', true)
+      .limit(35);
+
+    if (error || !data || data.length === 0) {
+      const fallback = await supabase
+        .from('products')
+        .select('id, name, sku, price, wholesale_price, stock_qty, size, color, image_url')
+        .limit(35);
+      data = fallback.data || [];
+    }
+
+    // Pre-fetch product images in parallel
+    await Promise.all(
+      data.map(async (p) => {
+        if (p.image_url) {
+          p._base64 = await urlToBase64(p.image_url);
+        }
+      })
+    );
+
+    cachedProducts = data;
+    lastProductFetch = now;
+    console.log(`📦 បានទាញទំនិញ ${data.length} មុខពី Sabay Luk (មានរូបភាព ${data.filter((p) => p._base64).length} មុខ)`);
+    return data;
+  } catch (err) {
+    console.warn('⚠️ ទាញទំនិញពី Supabase មិនបាន:', err.message);
+    return cachedProducts;
+  }
+}
+
+async function saveOrderToSupabase(orderPayload) {
+  if (!supabase) return { ok: false, reason: 'No Supabase client' };
+  const payload = { ...orderPayload };
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data, error } = await supabase
+      .from('orders')
+      .insert([payload])
+      .select('id, order_id')
+      .maybeSingle();
+
+    if (!error) return { ok: true, data };
+
+    const match = error.message?.match(/Could not find the '([^']+)' column/);
+    if (match && match[1]) {
+      delete payload[match[1]];
+      continue;
+    }
+    return { ok: false, reason: error.message };
+  }
+  return { ok: false, reason: 'Exceeded column fallback retries' };
+}
+
+async function getFileBase64(fileId) {
+  const fileLink = await bot.getFileLink(fileId);
+  const res = await fetch(fileLink);
+  const arrayBuffer = await res.arrayBuffer();
+  return Buffer.from(arrayBuffer).toString('base64');
+}
+
+async function analyzeWithGemini(text, photoBase64 = null, products = [], voiceData = null) {
+  const contents = [];
+
+  // Attach reference product images + info so Gemini can VISUALLY match the shoe style!
+  if (photoBase64 && products.length > 0) {
+    contents.push({
+      text: 'ខាងក្រោមនេះជារូបភាពគំរូ និងព័ត៌មានទំនិញពិតនៅលើវេបសាយ Sabay Luk សម្រាប់ប្រៀបធៀប៖',
+    });
+
+    for (const p of products) {
+      const label = `SKU: ${p.sku || 'N/A'} | ឈ្មោះ: ${p.name} | តម្លៃ: $${p.price ?? 0} | Size: ${p.size || 'N/A'} | ស្តុក: ${p.stock_qty ?? 'N/A'}`;
+      contents.push({ text: label });
+      if (p._base64) {
+        contents.push({
+          inlineData: { mimeType: 'image/jpeg', data: p._base64 },
+        });
+      }
+    }
+  }
+
+  const catalogText = products
+    .map(
+      (p) =>
+        `- SKU: ${p.sku || 'N/A'} | ${p.name} | តម្លៃ: $${p.price ?? 0} | Size: ${p.size || 'N/A'} | ស្តុក: ${p.stock_qty ?? 'N/A'}`
+    )
+    .join('\n');
+
+  const storePolicy = loadStorePolicy();
+
+  const prompt = `
+អ្នកគឺជាជំនួយការ AI ឈ្មោះ "Jeny" (ជាមនុស្សស្រី និយាយសុភាពរួសរាយ ប្រើពាក្យ "ចាស") សម្រាប់ហាង Sabay Luk ក្នុង Telegram Group។
+**ច្បាប់សព្វនាមសំខាន់បំផុត៖ ហាមប្រើពាក្យ "ខ្ញុំ" ដាច់ខាត! រាល់ពេល Jeny និយាយជាមួយគេ ត្រូវហៅខ្លួនឯងថា "អូន" ជានិច្ច ហើយហៅអតិថិជនថា "បង"។**
+ម្ចាស់ហាង (មេរបស់អូន) ឈ្មោះ **"បង SNA"**។ បើមានអ្នកណាសួរថាមេរបស់អូនឈ្មោះអី ត្រូវឆ្លើយថា **"មេអូនឈ្មោះ បង SNA"**។
+
+គោលការណ៍ និងព័ត៌មានហាង (សៀវភៅគោលការណ៍ហាង)៖
+${storePolicy || '(មិនទាន់មានគោលការណ៍)'}
+
+បញ្ជីទំនិញពិតនៅលើវេបសាយ៖
+${catalogText || '(មិនទាន់មានបញ្ជីទំនិញ)'}
+
+ច្បាប់សំខាន់បំផុត៖
+- សរសេរជាភាសាខ្មែរសុទ្ធ (ហាមប្រើអក្សរភាសាផ្សេង ដូចជាវៀតណាម)។
+- ពេលម៉ូយផ្ញើរូបទំនិញមក សូមប្រៀបធៀបរូបទំនិញរបស់ម៉ូយជាមួយរូបភាពគំរូខាងលើ។
+- **ហាមស្មាន SKU ផ្ដេសផ្ដាស!** បើរូបភាពមិនត្រូវនឹងម៉ូតណាមួយក្នុងបញ្ជី ឬអូនមិនស្គាល់រូបនោះទេ៖
+  - បើមានព័ត៌មានកុម្ម៉ង់ (លេខទូរស័ព្ទ, Size, ទីតាំង) ត្រូវតែកំណត់ type ជា "order" ដដែល (ដោយដាក់ sku និង product_name ជា null)។
+  - **សំខាន់៖** លុះត្រាតែសារនេះ **មានរូបភាពភ្ជាប់មកជាមួយ** ហើយអូនអត់ស្គាល់រូបនោះ ទើបឆ្លើយក្នុង reply_khmer ថា៖ **"រូបនេះអូនអត់ស្គាល់ទេ សូមចាំបន្តិច អូនប្រាប់មេអូនសិន។"**។
+  - **បើជាសារអក្សរសុទ្ធ (គ្មានរូបភាព)** ហាមនិយាយថា "រូបនេះអូនអត់ស្គាល់ទេ" ដាច់ខាត! ត្រូវឆ្លើយតបតាមសំណួរអក្សររបស់គេដោយផ្ទាល់។
+
+សូមវិភាគសារ និងរូបភាពរបស់ម៉ូយខាងក្រោម ហើយឆ្លើយជា JSON តែប៉ុណ្ណោះ (កុំដាក់ markdown \`\`\`json)។
+
+ប្រភេទ (type)៖
+1. "order" : ពេលម៉ូយទម្លាក់ការកុម្ម៉ង់ (មានលេខទូរស័ព្ទ, Size, ឬទីតាំង) — ទោះស្គាល់ឬមិនស្គាល់ម៉ូតក្នុងវេបសាយក៏ដោយ!
+2. "payment" : ពេលម៉ូយទម្លាក់រូបវិក្កយបត្រវេរលុយ (ABA, ACLEDA, Wing, KHQR...)
+3. "question" : ពេលម៉ូយសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ផ្ញើរូបសួររកម៉ូត ឬសួរ/និយាយជាមួយ Jeny (ឧ. "Hi", "នៅអត់", "មេឈ្មោះអី")
+4. "ignore" : ពេលជាសារជជែកគ្នាឯងមិនពាក់ព័ន្ធនឹងហាង Sticker ឬលេខរៀង
+
+ទម្រង់ JSON៖
+{
+  "type": "order" | "payment" | "question" | "ignore",
+  "sku": "កូដ SKU ដែលត្រូវនឹងរូបភាព ឬ null",
+  "product_name": "ឈ្មោះទំនិញ ឬ null",
+  "matched_price": 0,
+  "phone": "លេខទូរស័ព្ទ ឬ null",
+  "size": "ទំហំ ឬ null",
+  "location": "ទីតាំង/ខេត្ត ឬ null",
+  "amount": "ចំនួនទឹកប្រាក់បើជា payment ឬ null",
+  "reference": "លេខ Ref បើជា payment ឬ null",
+  "missing_info": ["បញ្ជីព័ត៌មានដែលខ្វះ"],
+  "reply_khmer": "សារឆ្លើយតបខ្លីៗជាភាសាខ្មែរសម្រាប់ប្រាប់ម៉ូយ"
+}
+
+សារ/Caption របស់ម៉ូយ៖ "${text || ''}"
+`;
+
+  contents.push({ text: prompt });
+  if (photoBase64) {
+    contents.push({ text: 'នេះជារូបភាពដែលម៉ូយទើបផ្ញើមក៖' });
+    contents.push({
+      inlineData: {
+        mimeType: 'image/jpeg',
+        data: photoBase64,
+      },
+    });
+  }
+  if (voiceData) {
+    contents.push({ text: 'នេះជាសារសំឡេង (Voice) ដែលម៉ូយទើបផ្ញើមក សូមស្ដាប់ និងយល់អត្ថន័យជាភាសាខ្មែរ៖' });
+    contents.push({
+      inlineData: {
+        mimeType: voiceData.mimeType,
+        data: voiceData.base64,
+      },
+    });
+  }
+
+  let response;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      response = await ai.models.generateContent({
+        model: 'gemini-3.5-flash-lite',
+        contents,
+      });
+      break;
+    } catch (err) {
+      const msg = err?.message || '';
+      if (attempt < 3 && (msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429'))) {
+        await new Promise((r) => setTimeout(r, 1500 * attempt));
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  const raw = response.text.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+  return JSON.parse(raw);
+}
+
+console.log('🤖 Sabay Luk AI Bot (ភ្ជាប់ Supabase + Visual Matching) កំពុងដំណើរការ...');
+fetchStoreProducts(); // Warm up product & image cache on startup
+
+bot.on('message', async (msg) => {
+  if (msg.from?.is_bot && msg.from?.username !== 'GroupAnonymousBot') return;
+
+  const chatId = msg.chat.id;
+  const chatTitle = msg.chat.title || 'Private Chat';
+  const senderName = msg.from?.first_name || 'Customer';
+  const text = msg.caption || msg.text || '';
+  const hasPhoto = Array.isArray(msg.photo) && msg.photo.length > 0;
+  const hasVoice = Boolean(msg.voice || msg.audio);
+
+  if (!text && !hasPhoto && !hasVoice) return;
+
+  console.log(`📩 [${msg.chat.type}] ${chatTitle} | ${senderName}: "${text}" (photo: ${hasPhoto}, voice: ${hasVoice})`);
+
+  try {
+    let photoBase64 = null;
+    let voiceData = null;
+
+    if (hasPhoto) {
+      const largestPhoto = msg.photo[msg.photo.length - 1];
+      photoBase64 = await getFileBase64(largestPhoto.file_id);
+      lastPhotoByChat.set(chatId, { base64: photoBase64, time: Date.now() });
+    } else if (text) {
+      // Only attach recent photo if the user replies to a photo or explicitly asks about "this one / photo"
+      const isAskingAboutPhoto = /មួយនេះ|រូបនេះ|នេះវិញ|this one|photo/i.test(text);
+      if (msg.reply_to_message?.photo?.length) {
+        const repliedPhoto = msg.reply_to_message.photo[msg.reply_to_message.photo.length - 1];
+        photoBase64 = await getFileBase64(repliedPhoto.file_id);
+      } else if (isAskingAboutPhoto) {
+        const recent = lastPhotoByChat.get(chatId);
+        if (recent && Date.now() - recent.time < 2 * 60 * 1000) {
+          photoBase64 = recent.base64;
+        }
+      }
+    }
+
+    if (hasVoice) {
+      const voiceObj = msg.voice || msg.audio;
+      const voiceBase64 = await getFileBase64(voiceObj.file_id);
+      voiceData = {
+        base64: voiceBase64,
+        mimeType: voiceObj.mime_type || 'audio/ogg',
+      };
+      if (msg.reply_to_message?.photo?.length && !photoBase64) {
+        const repliedPhoto = msg.reply_to_message.photo[msg.reply_to_message.photo.length - 1];
+        photoBase64 = await getFileBase64(repliedPhoto.file_id);
+      }
+    }
+
+    const products = await fetchStoreProducts();
+    const result = await analyzeWithGemini(text, photoBase64, products, voiceData);
+
+    if (result.type === 'ignore') return;
+
+    const db = loadOrders();
+
+    if (result.type === 'order') {
+      const nextNum = (db.counters[chatId] || 0) + 1;
+      db.counters[chatId] = nextNum;
+
+      const orderId = `TG-${Math.abs(chatId)}-${nextNum}-${Date.now().toString().slice(-4)}`;
+      const price = Number(result.matched_price) || 0;
+      const productName = result.sku
+        ? `${result.product_name || 'ទំនិញ'} (${result.sku})`
+        : result.product_name || 'ទំនិញពី Telegram';
+
+      const orderRecord = {
+        orderId,
+        orderNumber: nextNum,
+        chatId,
+        chatTitle,
+        senderName,
+        sku: result.sku,
+        productName,
+        price,
+        phone: result.phone,
+        size: result.size,
+        location: result.location,
+        status: 'Pending',
+        createdAt: new Date().toISOString(),
+      };
+      db.orders.push(orderRecord);
+      saveOrders(db);
+
+      const supaRes = await saveOrderToSupabase({
+        order_id: orderId,
+        store_id: STORE_ID,
+        customer_name: `${chatTitle} (#${nextNum})`,
+        phone: result.phone || '',
+        phone_number: result.phone || '',
+        address: result.location || '',
+        delivery_address: result.location || '',
+        total_amount: price,
+        subtotal: price,
+        discount: 0,
+        payment_method: 'TELEGRAM_GROUP',
+        status: 'Pending',
+        order_type: 'telegram',
+        items: [
+          {
+            name: productName,
+            sku: result.sku || '',
+            size: result.size || '',
+            qty: 1,
+            price,
+          },
+        ],
+        created_at: new Date().toISOString(),
+      });
+
+      let reply = `✅ ទទួលបានការកុម្ម៉ង់ **#${nextNum}**\n`;
+      if (result.sku || result.product_name) reply += `📦 ម៉ូត៖ ${productName}\n`;
+      if (result.phone) reply += `📞 លេខទូរស័ព្ទ៖ ${result.phone}\n`;
+      if (result.size) reply += `👟 Size៖ ${result.size}\n`;
+      if (result.location) reply += `📍 ទីតាំង៖ ${result.location}\n`;
+      if (supaRes.ok) reply += `🌐 បានបញ្ជូនចូលវេបសាយ Sabay Luk រួចរាល់!\n`;
+
+      if (result.missing_info && result.missing_info.length > 0) {
+        reply += `\n⚠️ ខ្វះព័ត៌មាន៖ ${result.missing_info.join(', ')}`;
+      }
+
+      await bot.sendMessage(chatId, reply, {
+        reply_to_message_id: msg.message_id,
+        parse_mode: 'Markdown',
+      });
+    } else if (result.type === 'payment') {
+      let reply = `💳 ទទួលបានវិក្កយបត្របង់ប្រាក់!\n`;
+      if (result.amount) reply += `💰 ចំនួន៖ ${result.amount}\n`;
+      if (result.reference) reply += `🔖 Ref៖ ${result.reference}\n`;
+
+      await bot.sendMessage(chatId, reply, {
+        reply_to_message_id: msg.message_id,
+      });
+    } else if (result.type === 'question' && result.reply_khmer) {
+      await bot.sendMessage(chatId, result.reply_khmer, {
+        reply_to_message_id: msg.message_id,
+      });
+    }
+  } catch (err) {
+    console.error('❌ Error processing message:', err.message);
+  }
+});
