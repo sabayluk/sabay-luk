@@ -32,6 +32,7 @@ async function tgCall(token, method, body) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(4000),
   });
   return res.json().catch(() => ({}));
 }
@@ -197,23 +198,28 @@ ${productLines || '(គ្មាន)'}
     parts.push({ inline_data: { mime_type: 'image/jpeg', data: photoBase64 } });
   }
 
-  const modelsToTry = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+  const modelsToTry = ['gemini-2.5-flash', 'gemini-3.5-flash'];
   for (const model of modelsToTry) {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts }] }),
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts }] }),
+          signal: AbortSignal.timeout(7000),
+        }
+      );
+      const data = await res.json();
+      const textOut = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (res.ok && textOut) {
+        const raw = textOut.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+        return JSON.parse(raw);
       }
-    );
-    const data = await res.json();
-    const textOut = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (res.ok && textOut) {
-      const raw = textOut.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
-      return JSON.parse(raw);
+      console.warn(`Gemini ${model} failed:`, data?.error?.message || res.status);
+    } catch (e) {
+      console.warn(`Gemini ${model} timeout/error:`, e?.message || e);
     }
-    console.warn(`Gemini ${model} failed:`, data?.error?.message || res.status);
   }
   return { type: 'ignore' };
 }
@@ -299,8 +305,10 @@ export async function POST(request) {
       return NextResponse.json({ ok: true });
     }
 
-    const products = await getProducts(storeId);
-    const photoBase64 = hasPhoto ? await getTelegramFileBase64(BOT_TOKEN, msg.photo[msg.photo.length - 1].file_id) : null;
+    const [products, photoBase64] = await Promise.all([
+      getProducts(storeId),
+      hasPhoto ? getTelegramFileBase64(BOT_TOKEN, msg.photo[msg.photo.length - 1].file_id) : Promise.resolve(null),
+    ]);
     const result = await analyzeWithGemini(text, photoBase64, products, botConfig);
 
     if (result.type === 'order') {
