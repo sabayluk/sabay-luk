@@ -274,6 +274,9 @@ bot.on('message', async (msg) => {
 
   console.log(`📩 [${msg.chat.type}] ${chatTitle} | ${senderName}: "${text}" (photo: ${hasPhoto}, voice: ${hasVoice})`);
 
+  // Show "typing..." indicator in Telegram while Jeny is thinking
+  bot.sendChatAction(chatId, 'typing').catch(() => {});
+
   try {
     let photoBase64 = null;
     let voiceData = null;
