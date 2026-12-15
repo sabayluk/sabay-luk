@@ -9,6 +9,7 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@google/genai": "^3.9.0",
     "@supabase/supabase-js": "^2.39.0",
     "@tailwindcss/postcss": "^4.3.3",
     "exceljs": "^4.4.0",
