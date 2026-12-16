@@ -1455,20 +1455,58 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
       if (botConfig.prioritizeWholesale) {
         const fmtP = (n) => Number(n).toFixed(2).replace(/\.00$/, '');
-        const codFmt = fmtP(codPrice);
         const wholesaleFmt = fmtP(totalPrice);
-        const priceDisplay = breakdownTotal > 0
-          ? `💵 តម្លៃ៖ $${fmtP(breakdownItem)} + សេវា ${fmtP(breakdownFee)}$ សរុប ${fmtP(breakdownTotal)}$`
-          : (hasStatedPrice ? `💵 តម្លៃ៖ $${codFmt}` : '');
+
+        let groupTotalItems = 0;
+        let groupUnpaidTotal = 0;
+        let queriedFromSupa = false;
+
+        if (supabase && storeId) {
+          try {
+            const { data: grpOrders } = await supabase
+              .from('orders')
+              .select('order_id, total_amount, status, items')
+              .eq('store_id', storeId)
+              .like('order_id', `TG-${Math.abs(chatId)}-%`)
+              .neq('status', 'Cancelled');
+            if (Array.isArray(grpOrders)) {
+              queriedFromSupa = true;
+              let sawCurrent = false;
+              for (const o of grpOrders) {
+                if (o.order_id === orderId) sawCurrent = true;
+                const itemsArr = Array.isArray(o.items) ? o.items : [];
+                const oQty = itemsArr.length > 0
+                  ? itemsArr.reduce((s, it) => s + (Number(it.qty) || 1), 0)
+                  : 1;
+                groupTotalItems += oQty;
+                if (String(o.status || 'Pending').toLowerCase() === 'pending') {
+                  groupUnpaidTotal += Number(o.total_amount || 0);
+                }
+              }
+              if (!sawCurrent) {
+                groupTotalItems += qty;
+                groupUnpaidTotal += totalPrice;
+              }
+            }
+          } catch (_) {}
+        }
+
+        if (!queriedFromSupa) {
+          const localGrp = db.orders.filter(
+            (o) => String(o.chatId) === String(chatId) && String(o.status || 'Pending').toLowerCase() !== 'cancelled'
+          );
+          groupTotalItems = localGrp.reduce((s, o) => s + (Number(o.qty) || 1), 0);
+          groupUnpaidTotal = localGrp
+            .filter((o) => String(o.status || 'Pending').toLowerCase() === 'pending')
+            .reduce((s, o) => s + (Number(o.price) || 0), 0);
+        }
+
+        const unpaidFmt = fmtP(groupUnpaidTotal);
         reply =
           `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់។\n` +
+          `      ចំនួនសរុប ${groupTotalItems} ទំនិញ\n\n` +
           `💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចាស!\n` +
-          (result.sku || result.product_name ? `📦 ម៉ូត៖ ${productName}\n` : '') +
-          (result.phone ? `📞 លេខទូរស័ព្ទ៖ ${result.phone}\n` : '') +
-          (result.size ? `👟 Size៖ ${result.size}${result.color ? ` | ពណ៌៖ ${result.color}` : ''}\n` : '') +
-          (result.location ? `📍 ទីតាំង៖ ${result.location}\n` : '') +
-          priceDisplay;
-        reply = reply.trimEnd();
+          `      ប្រាក់មិនទាន់បានបង់លុយ សរុប ${unpaidFmt}$`;
       }
 
       await bot.sendMessage(chatId, reply, {
