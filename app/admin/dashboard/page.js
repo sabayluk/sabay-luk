@@ -20367,10 +20367,16 @@ export default function UnifiedAdminDashboard() {
     const rawNote = String(order.note || order.notes || '');
     const hasNoCod = /COD:\s*NONE/i.test(rawNote);
     const codMatch = rawNote.match(/COD:\s*\$?([\d.]+)/i);
+    const isTelegramOrder =
+      order.order_type === 'telegram' ||
+      order.payment_method === 'TELEGRAM_GROUP' ||
+      String(order.order_id || '').startsWith('TG-');
     const totalAmt = hasNoCod
       ? ''
       : codMatch
       ? `$${Number(codMatch[1]).toFixed(2)}`
+      : isTelegramOrder
+      ? ''
       : `$${(Number(order.total_amount) || 0).toFixed(2)}`;
     const isPaid =
       String(order.payment_status || '').toLowerCase() === 'paid' ||
