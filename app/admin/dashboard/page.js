@@ -20486,24 +20486,29 @@ export default function UnifiedAdminDashboard() {
 
     const cardCss = isThermalRotated
       ? `
-    body { font-family: 'Battambang', sans-serif; background: #fff; display: flex; justify-content: center; padding: 2px; }
+    body { font-family: 'Noto Sans Khmer', 'Khmer OS Siemreap', 'Battambang', Arial, sans-serif; background: #fff; color: #000; display: flex; justify-content: center; padding: 2px; -webkit-font-smoothing: none; text-rendering: geometricPrecision; }
     .thermal-wrap { width: 278px; height: 430px; display: flex; align-items: center; justify-content: center; margin: 0 auto; }
-    .card { width: 426px; height: 276px; flex-shrink: 0; transform: rotate(90deg); transform-origin: center center; border: 8px solid ${borderColor}; border-radius: 18px; padding: 8px 14px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; }
+    .card { width: 426px; height: 276px; flex-shrink: 0; transform: rotate(90deg); transform-origin: center center; border: 5px solid ${borderColor}; border-radius: 16px; padding: 8px 14px; background: #fff; color: #000; display: flex; flex-direction: column; justify-content: space-between; }
     .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0; }
     .brand { color: ${borderColor}; font-size: 18px; font-weight: 900; line-height: 1; font-family: Georgia, serif; }
-    .brand-sub { color: ${borderColor}; font-size: 9px; font-weight: 800; text-align: right; margin-top: 1px; }
-    .socials { font-size: 8.5px; font-weight: 700; color: #111; line-height: 1.3; text-align: left; }
-    .title { text-align: center; font-size: 14px; font-weight: 900; margin: 1px 0 4px; color: #111; }
+    .brand-sub { color: ${borderColor}; font-size: 10px; font-weight: 900; text-align: right; margin-top: 1px; }
+    .socials { font-size: 9.5px; font-weight: 800; color: #000; line-height: 1.3; text-align: left; }
+    .title { text-align: center; font-size: 15px; font-weight: 900; margin: 1px 0 4px; color: #000; }
     .rows { display: flex; flex-direction: column; gap: 4px; }
-    .row { display: flex; align-items: flex-end; gap: 6px; font-size: 11px; font-weight: 700; color: #111; }
-    .label { min-width: 68px; white-space: nowrap; font-size: 11px; }
-    .line { flex: 1; border-bottom: 1.5px dotted #333; min-height: 16px; padding: 0 3px; font-weight: 700; font-size: 11px; color: #000; }
-    .line-highlight { font-size: 20px; font-weight: 900; line-height: 1.18; letter-spacing: 0.3px; }
-    .paid-box { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 10.5px; }
-    .box { width: 13px; height: 13px; border: 1.5px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; }
-    .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px; margin: 4px 0 1px; font-size: 10.5px; font-weight: 700; }
-    .footer { text-align: center; font-size: 10px; font-weight: 700; color: #333; padding-bottom: 1px; }
-    @media print { body { padding: 0; } @page { size: 80mm auto; margin: 2mm; } }
+    .row { display: flex; align-items: flex-end; gap: 6px; font-size: 12px; font-weight: 800; color: #000; }
+    .label { min-width: 72px; white-space: nowrap; font-size: 12px; font-weight: 800; color: #000; }
+    .line { flex: 1; border-bottom: 1.5px solid #000; min-height: 17px; padding: 0 3px; font-weight: 800; font-size: 12px; color: #000; }
+    .line-highlight { font-size: 20px; font-weight: 900; line-height: 1.18; letter-spacing: 0.3px; color: #000; }
+    .paid-box { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 11px; font-weight: 800; color: #000; }
+    .box { width: 14px; height: 14px; border: 2px solid #000; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 900; color: #000; }
+    .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px; margin: 4px 0 1px; font-size: 11px; font-weight: 800; color: #000; }
+    .footer { text-align: center; font-size: 10.5px; font-weight: 800; color: #000; padding-bottom: 1px; }
+    @media print {
+      body { padding: 0; }
+      @page { size: 80mm auto; margin: 2mm; }
+      .card { border-color: #000 !important; border-width: 4px !important; }
+      .brand, .brand-sub { color: #000 !important; }
+    }
       `
       : `
     body { font-family: 'Battambang', sans-serif; background: #fff; display: flex; justify-content: center; padding: 12px; }
@@ -20561,7 +20566,7 @@ export default function UnifiedAdminDashboard() {
   <meta charset="UTF-8" />
   <title>Delivery Card - ${escapeDeliveryHtml(orderLabel)}</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Battambang:wght@400;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Battambang:wght@400;700&family=Noto+Sans+Khmer:wght@600;700;800;900&display=swap');
     * { box-sizing: border-box; margin: 0; padding: 0; }
     ${cardCss}
   </style>
