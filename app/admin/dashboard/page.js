@@ -20430,10 +20430,11 @@ export default function UnifiedAdminDashboard() {
   };
 
   const [autoPrintDeliveryCard, setAutoPrintDeliveryCard] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return localStorage.getItem('sabay_auto_print_delivery') === 'true';
+    if (typeof window === 'undefined') return true;
+    return localStorage.getItem('sabay_auto_print_delivery') !== 'false';
   });
   const autoPrintedIdsRef = useRef(new Set());
+  const autoPrintEnabledAtRef = useRef(Date.now());
 
   const toggleAutoPrintDeliveryCard = () => {
     setAutoPrintDeliveryCard((prev) => {
@@ -20638,6 +20639,7 @@ export default function UnifiedAdminDashboard() {
 
   useEffect(() => {
     if (!autoPrintDeliveryCard || typeof supabase === 'undefined' || !supabase) return;
+    autoPrintEnabledAtRef.current = Date.now();
     if (Array.isArray(realOrders)) {
       for (const o of realOrders) {
         const k = o.order_id || o.id;
@@ -20653,6 +20655,12 @@ export default function UnifiedAdminDashboard() {
       const statusLower = String(ord.status || '').toLowerCase();
       if (statusLower === 'cancelled' || statusLower === 'refunded') return;
       if (!isInsertEvent && statusLower !== 'paid') return;
+      if (ord.created_at) {
+        const createdMs = new Date(ord.created_at).getTime();
+        if (Number.isFinite(createdMs) && createdMs < autoPrintEnabledAtRef.current - 15000 && isInsertEvent) {
+          return;
+        }
+      }
       const key = String(ord.order_id || ord.id || '');
       if (!key || autoPrintedIdsRef.current.has(key)) return;
       autoPrintedIdsRef.current.add(key);
