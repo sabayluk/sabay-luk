@@ -1023,6 +1023,7 @@ ${
   - បើមានព័ត៌មានកុម្ម៉ង់ (លេខទូរស័ព្ទ, Size, ទីតាំង) ត្រូវតែកំណត់ type ជា "order" ដដែល (ដោយដាក់ sku និង product_name ជា null)។
   - **🖼️ និយាយលេងតាមរូបភាព (Playful Image Reaction)៖** បើរូបភាពជា **រូប Selfie, រូបម្ហូបអាហារ, រូបទេសភាព, Meme ឬរូបកំប្លែងប្រចាំថ្ងៃ** (មិនមែនជារូបស្បែកជើង/ទំនិញសួរទិញ ឬ Slip) សូមកំណត់ type ជា "question", រើស reaction ស្អាតៗ (❤️, 😂, 😍, 🔥) ហើយ **មើលរូបនោះរួចសរសើរ ឬនិយាយលេងត្រូវតាមសាច់រឿងក្នុងរូបពិតៗ** ជាភាសាខ្មែរធម្មជាតិ (ឧ. "អូហូ! ម្ហូបទំនងម៉េសបង! 😋" ឬ "ហិហិ មេស្អាត/សង្ហាម៉េសថ្ងៃនេះ! 😍") — **ហាមឆ្លើយថា "អូនអត់ស្គាល់ទេ" ចំពោះរូបលេងសើចដាច់ខាត!**
   - **សំខាន់៖** លុះត្រាតែសារនេះ **មានរូបភាពស្បែកជើង/ទំនិញសួររកម៉ូត** ហើយអូនអត់ស្គាល់ម៉ូតនោះ ទើបឆ្លើយក្នុង reply_khmer ថា៖ **"${unknownPhotoReply}"**។
+  - **🌫️ រូបភាពទំនិញ ឬ Slip អត់ច្បាស់៖** បើរូបភាពព្រិល ("blurry"), ងងឹត ("too_dark"), ឬដាច់គែម ("cropped") ហាមស្មាន SKU ឬលេខ Ref ផ្ដេសផ្ដាស! ត្រូវដាក់ "photo_quality" ឱ្យត្រូវ ហើយសួរសុំឱ្យបងៗថត/Screenshot ឱ្យច្បាស់ម្ដងទៀត (ឬប្រាប់កូដ SKU)។
   - **បើជាសារអក្សរសុទ្ធ (គ្មានរូបភាព)** ហាមនិយាយថា "រូបនេះអូនអត់ស្គាល់ទេ" ដាច់ខាត! ត្រូវឆ្លើយតបតាមសំណួរអក្សររបស់គេដោយផ្ទាល់។
 
 សូមវិភាគសារ និងរូបភាពរបស់ម៉ូយខាងក្រោម ហើយឆ្លើយជា JSON តែប៉ុណ្ណោះ (កុំដាក់ markdown \`\`\`json)។
@@ -1040,6 +1041,9 @@ ${
 {
   "type": "order" | "payment" | "question" | "edit_order" | "cancel_order" | "profanity" | "ignore",
   "emotion": "happy" | "excited" | "surprised" | "sad" | "shy",
+  "photo_quality": "clear" | "blurry" | "too_dark" | "cropped" | null, // វាយតម្លៃភាពច្បាស់នៃរូបភាពទំនិញ ឬ Slip (null បើគ្មានរូប)
+  "order_clarity": "clear" | "unclear", // ដាក់ "unclear" បើសារកុម្ម៉ង់មិនច្បាស់លាស់ (ឧ. មានលេខទំហំជាន់គ្នា "40 ឬ 41", គ្មានម៉ូតនិងគ្មានរូប, ឬខ្វះទាំងលេខទូរស័ព្ទនិងទីតាំង)
+  "unclear_reason": "មូលហេតុខ្លីៗជាភាសាខ្មែរ បើ order_clarity ជា unclear ឬ null",
   "reaction": "❤️" | "🥰" | "👍" | "😂" | "🙏" | "🔥" | "🎉" | "😍" | "😢" | "💔" | "😮" | "😱" | null, // រើស emoji ចុច Reaction លើសារភ្ញៀវ/មេ (sad -> 😢/💔, surprised -> 😮/😱, excited -> 🎉/🔥, happy -> ❤️/🥰, កំប្លែង -> 😂, Order -> 👍, Slip -> 🙏) ឬ null
   "target_order_number": null, // លេខរៀង Order បើមាន (ឧ. បើគេសរសេរ #17 ដាក់ 17 ឬ null)
   "sku": "កូដ SKU ដែលត្រូវនឹងរូបភាព ឬ null",
@@ -2037,6 +2041,39 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
     if (result.type === 'order') {
       const todayKey = toPhnomPenhDateKey(new Date());
+      const hasUnclearPhoto = Boolean(photoBase64) && ['blurry', 'too_dark', 'cropped'].includes(result.photo_quality);
+      const isTooUnclearOrder =
+        result.order_clarity === 'unclear' ||
+        (!result.phone && !result.location) ||
+        (!result.sku && !result.product_name && !photoBase64);
+
+      if (isTooUnclearOrder) {
+        const missList = [];
+        if (!result.sku && !result.product_name && !photoBase64) missList.push('📦 រូបភាព ឬកូដម៉ូតទំនិញ');
+        if (!result.phone) missList.push('📞 លេខទូរស័ព្ទ');
+        if (!result.size) missList.push('👟 Size');
+        if (!result.location) missList.push('📍 ទីតាំងដឹកជញ្ជូន');
+        await bot.sendMessage(
+          chatId,
+          `⚠️ **ការកុម្ម៉ង់នៅមិនទាន់ច្បាស់លាស់ទេបង!**\n` +
+            (result.unclear_reason ? `📌 មូលហេតុ៖ ${result.unclear_reason}\n` : '') +
+            (missList.length > 0 ? `👉 សូមបងជួយបញ្ជាក់បន្ថែម៖ ${missList.join(' • ')}\n` : '') +
+            `🙏 សូមបងផ្ញើព័ត៌មានឱ្យច្បាស់ម្ដងទៀត ដើម្បីអូនកត់ត្រាបានត្រឹមត្រូវ ១០០% ចា៎!`,
+          { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }
+        );
+        return;
+      }
+
+      if (hasUnclearPhoto && !result.sku) {
+        await bot.sendMessage(
+          chatId,
+          `🌫️ **រូបភាពទំនិញរាងព្រិល/ងងឹតបន្តិចបង អូនមើលម៉ូតអត់សូវច្បាស់ទេ!**\n` +
+            `👉 សូមបងជួយថតរូបឱ្យច្បាស់ពន្លឺ ឬប្រាប់កូដម៉ូត (SKU) មកអូនម្ដងទៀតណា ដើម្បីកុំឱ្យរៀបចំខុសម៉ូតចា៎! 📸🙏`,
+          { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }
+        );
+        return;
+      }
+
       const normPhone = String(result.phone || '').replace(/\D/g, '');
       const normSku = String(result.sku || '').trim().toLowerCase();
       const normSize = String(result.size || '').trim().toLowerCase();
@@ -2216,10 +2253,13 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       );
 
       const prevUsed = slipKey ? db.usedSlips[slipKey] : null;
+      const isBlurrySlip =
+        ['blurry', 'too_dark', 'cropped'].includes(result.photo_quality) &&
+        (!refRaw || slipAmt <= 0 || !result.transaction_date);
       let reply = isDuplicate
         ? `🚨 **ប្រយ័ត្ន៖ Slip ស្ទួន / Slip ចាស់!**\n📌 លេខ Ref \`${refRaw}\` ធ្លាប់បានប្រើរួចហើយ${prevUsed?.date ? ` (កាលពីថ្ងៃ ${prevUsed.date})` : ''}!\n👉 សូមបងពិនិត្យ និងផ្ញើ Slip ថ្មីដែលទើបវេរសម្រាប់កុម្ម៉ង់នេះណាបង 🙏\n`
-        : (!refRaw && slipAmt <= 0)
-        ? `⚠️ **រូប Slip ព្រិល ឬមើលមិនច្បាស់ទឹកប្រាក់ និងលេខ Ref ទេបង!**\n👉 សូមបងជួយថត ឬ Screenshot ឱ្យច្បាស់លេខ Ref និងចំនួនទឹកប្រាក់ រួចផ្ញើម្ដងទៀតណាបង 🙏\n`
+        : isBlurrySlip || (!refRaw && slipAmt <= 0)
+        ? `⚠️ **រូប Slip ព្រិល / ងងឹត / ដាច់គែម មើលមិនច្បាស់ទឹកប្រាក់ ឬលេខ Ref ទេបង!**\n👉 សូមបងជួយថត ឬ Screenshot ពេញអេក្រង់ឱ្យច្បាស់លេខ Ref, ចំនួនទឹកប្រាក់ និងថ្ងៃខែ រួចផ្ញើម្ដងទៀតណាបង 🙏\n`
         : `💳 **ទទួលបានវិក្កយបត្របង់ប្រាក់!**\n`;
 
       if (result.amount) {
@@ -2238,7 +2278,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       }
 
       let settledOrderIds = [];
-      if (!isDuplicate && unpaidChatOrders.length > 0 && slipAmt > 0) {
+      if (!isDuplicate && !isBlurrySlip && unpaidChatOrders.length > 0 && slipAmt > 0) {
         let settledOrders = [];
         if (unpaidChatOrders.length > 1 && totalUnpaidAmt > 0 && Math.abs(slipAmt - totalUnpaidAmt) < 0.05) {
           settledOrders = unpaidChatOrders;
