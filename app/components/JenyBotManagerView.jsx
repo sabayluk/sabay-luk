@@ -427,6 +427,24 @@ export default function JenyBotManagerView({
         const todayStr = toKhmerDate(Date.now());
         const yesterdayStr = toKhmerDate(Date.now() - 86400 * 1000);
         const monthPrefix = todayStr.slice(0, 7);
+        const yearPrefix = todayStr.slice(0, 4);
+
+        const getOrderQty = (ord) => {
+          if (!Array.isArray(ord?.items)) return 1;
+          const sum = ord.items.reduce((acc, it) => acc + (Number(it?.quantity || it?.qty) || 1), 0);
+          return sum > 0 ? sum : 1;
+        };
+
+        const matchDatePeriod = (dStr, period) => {
+          if (period === 'all') return true;
+          if (!dStr) return false;
+          if (period === 'today') return dStr === todayStr;
+          if (period === 'yesterday') return dStr === yesterdayStr;
+          if (period === 'month') return dStr.startsWith(monthPrefix);
+          if (period === 'year') return dStr.startsWith(yearPrefix);
+          if (period === 'custom') return dStr === slipCustomDate;
+          return true;
+        };
 
         const parseSlipMoney = (s) => {
           const rawAmt = String(s?.amount || '');
@@ -444,13 +462,8 @@ export default function JenyBotManagerView({
         };
 
         const dateFilteredSlips = telegramSlips.filter((s) => {
-          if (slipDateFilter === 'all') return true;
           const dStr = s.transaction_date || (s.created_at ? toKhmerDate(s.created_at) : '');
-          if (slipDateFilter === 'today') return dStr === todayStr;
-          if (slipDateFilter === 'yesterday') return dStr === yesterdayStr;
-          if (slipDateFilter === 'month') return dStr.startsWith(monthPrefix);
-          if (slipDateFilter === 'custom') return dStr === slipCustomDate;
-          return true;
+          return matchDatePeriod(dStr, slipDateFilter);
         });
 
         const q = slipSearch.trim().toLowerCase();
@@ -500,9 +513,11 @@ export default function JenyBotManagerView({
               verifiedUsd: 0,
               verifiedKhr: 0,
               orderCount: 0,
+              qtySold: 0,
               pendingOrderCount: 0,
               paidOrderCount: 0,
               ordersTotal: 0,
+              pendingOrdersTotal: 0,
               lastAt: s.created_at || '',
             };
             gEntry.count += 1;
@@ -526,13 +541,8 @@ export default function JenyBotManagerView({
         for (const ord of telegramOrders) {
           const stOrd = String(ord.status || 'Pending').toLowerCase();
           if (stOrd === 'cancelled' || stOrd === 'refunded') continue;
-          if (slipDateFilter !== 'all' && ord.created_at) {
-            const dStr = toKhmerDate(ord.created_at);
-            if (slipDateFilter === 'today' && dStr !== todayStr) continue;
-            if (slipDateFilter === 'yesterday' && dStr !== yesterdayStr) continue;
-            if (slipDateFilter === 'month' && !dStr.startsWith(monthPrefix)) continue;
-            if (slipDateFilter === 'custom' && dStr !== slipCustomDate) continue;
-          }
+          const dStr = ord.created_at ? toKhmerDate(ord.created_at) : '';
+          if (!matchDatePeriod(dStr, slipDateFilter)) continue;
           const rawGrp = String(ord.customer_name || 'Telegram Group').replace(/\s*\(#\d+\)\s*$/, '').trim() || 'Telegram Group';
           const matchedKey =
             Array.from(groupMap.keys()).find(
@@ -548,20 +558,58 @@ export default function JenyBotManagerView({
             verifiedUsd: 0,
             verifiedKhr: 0,
             orderCount: 0,
+            qtySold: 0,
             pendingOrderCount: 0,
             paidOrderCount: 0,
             ordersTotal: 0,
+            pendingOrdersTotal: 0,
             lastAt: ord.created_at || '',
           };
           gEntry.orderCount += 1;
-          if (stOrd === 'pending') gEntry.pendingOrderCount += 1;
-          else gEntry.paidOrderCount += 1;
-          gEntry.ordersTotal += Number(ord.total_amount || 0);
+          gEntry.qtySold += getOrderQty(ord);
+          const ordAmt = Number(ord.total_amount || 0);
+          if (stOrd === 'pending') {
+            gEntry.pendingOrderCount += 1;
+            gEntry.pendingOrdersTotal += ordAmt;
+          } else {
+            gEntry.paidOrderCount += 1;
+          }
+          gEntry.ordersTotal += ordAmt;
           if (ord.created_at && (!gEntry.lastAt || ord.created_at > gEntry.lastAt)) {
             gEntry.lastAt = ord.created_at;
           }
           groupMap.set(matchedKey, gEntry);
         }
+
+        // Compute Day / Month / Year summary across all Telegram orders & verified slips
+        const calcPeriodSummary = (periodKey) => {
+          const pOrds = telegramOrders.filter((o) => {
+            const st = String(o.status || 'Pending').toLowerCase();
+            if (st === 'cancelled' || st === 'refunded') return false;
+            return matchDatePeriod(o.created_at ? toKhmerDate(o.created_at) : '', periodKey);
+          });
+          const pSlips = telegramSlips.filter((s) => {
+            const dStr = s.transaction_date || (s.created_at ? toKhmerDate(s.created_at) : '');
+            return matchDatePeriod(dStr, periodKey);
+          });
+          const ordersCount = pOrds.length;
+          const qtySold = pOrds.reduce((sum, o) => sum + getOrderQty(o), 0);
+          const totalMoney = pOrds.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+          const debtMoney = pOrds
+            .filter((o) => String(o.status || 'Pending').toLowerCase() === 'pending')
+            .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+          let verifiedSlipUsd = 0;
+          for (const s of pSlips) {
+            if (s.status === 'verified') {
+              const { usd, khr } = parseSlipMoney(s);
+              verifiedSlipUsd += usd + khr / 4100;
+            }
+          }
+          return { ordersCount, qtySold, totalMoney, verifiedSlipUsd, debtMoney };
+        };
+        const dayStats = calcPeriodSummary('today');
+        const monthStats = calcPeriodSummary('month');
+        const yearStats = calcPeriodSummary('year');
 
         const combinedUsd = totalUsd + totalKhr / 4100;
         const groupRows = Array.from(groupMap.values()).sort(
@@ -574,6 +622,75 @@ export default function JenyBotManagerView({
 
         return (
           <div className="space-y-4">
+            {/* Period Filter Strip (Applies to All Cards, Group Table & Slips) */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { key: 'all', label: '🌐 ទាំងអស់' },
+                  { key: 'today', label: '📅 ថ្ងៃនេះ' },
+                  { key: 'yesterday', label: '📆 ម្សិលមិញ' },
+                  { key: 'month', label: '🗓️ ខែនេះ' },
+                  { key: 'year', label: '📆 ឆ្នាំនេះ' },
+                  { key: 'custom', label: '📌 រើសថ្ងៃ' },
+                ].map((df) => (
+                  <button
+                    key={df.key}
+                    type="button"
+                    onClick={() => setSlipDateFilter(df.key)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer transition ${
+                      slipDateFilter === df.key
+                        ? 'bg-slate-900 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {df.label}
+                  </button>
+                ))}
+                {slipDateFilter === 'custom' && (
+                  <input
+                    type="date"
+                    value={slipCustomDate}
+                    onChange={(e) => setSlipCustomDate(e.target.value)}
+                    className="px-3 py-1 rounded-xl border border-slate-300 text-xs font-bold"
+                  />
+                )}
+              </div>
+              <span className="text-[11px] font-bold text-slate-500">
+                បង្ហាញទិន្នន័យតាមកាលបរិច្ឆេទដែលបានជ្រើស
+              </span>
+            </div>
+
+            {/* Day / Month / Year Full-Option Summary */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {[
+                { title: '📅 ប្រចាំថ្ងៃនេះ', stats: dayStats, bg: 'from-sky-50 to-indigo-50 border-indigo-200' },
+                { title: '🗓️ ប្រចាំខែនេះ', stats: monthStats, bg: 'from-amber-50 to-orange-50 border-orange-200' },
+                { title: '📆 ប្រចាំឆ្នាំនេះ', stats: yearStats, bg: 'from-emerald-50 to-teal-50 border-emerald-200' },
+              ].map((p) => (
+                <div key={p.title} className={`bg-gradient-to-br ${p.bg} border rounded-2xl p-4 space-y-2`}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-slate-900">{p.title}</span>
+                    <span className="text-[11px] font-black bg-white/80 px-2 py-0.5 rounded-full text-slate-700">
+                      {p.stats.ordersCount} Orders • {p.stats.qtySold} មុខ/គូ
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+                    <div className="bg-white/80 rounded-xl p-2">
+                      <div className="text-[10px] font-bold text-slate-500">សរុបលុយ</div>
+                      <div className="text-xs font-black text-slate-900">${p.stats.totalMoney.toFixed(2)}</div>
+                    </div>
+                    <div className="bg-white/80 rounded-xl p-2">
+                      <div className="text-[10px] font-bold text-emerald-700">Slip ជោគជ័យ</div>
+                      <div className="text-xs font-black text-emerald-700">${p.stats.verifiedSlipUsd.toFixed(2)}</div>
+                    </div>
+                    <div className="bg-white/80 rounded-xl p-2">
+                      <div className="text-[10px] font-bold text-rose-600">លុយជំពាក់</div>
+                      <div className="text-xs font-black text-rose-600">${p.stats.debtMoney.toFixed(2)}</div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
             {/* Full Option Money Summary Cards (USD + KHR + Combined) */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div className="bg-gradient-to-br from-emerald-600 to-teal-700 text-white rounded-2xl p-4 shadow-sm">
@@ -638,19 +755,19 @@ export default function JenyBotManagerView({
                       <tr>
                         <th className="px-4 py-2.5">ឈ្មោះគ្រុប Telegram</th>
                         <th className="px-4 py-2.5 text-center">Orders (សរុប/Pending/Paid)</th>
-                        <th className="px-4 py-2.5 text-right">ថ្លៃបោះដុំ (Orders)</th>
+                        <th className="px-4 py-2.5 text-center">ទំនិញលក់បាន</th>
+                        <th className="px-4 py-2.5 text-right">សរុបលុយ Order</th>
                         <th className="px-4 py-2.5 text-center">Slips (✅/⏳)</th>
-                        <th className="px-4 py-2.5 text-right">លុយវេរ USD ($)</th>
-                        <th className="px-4 py-2.5 text-right">លុយវេរ KHR (៛)</th>
-                        <th className="px-4 py-2.5 text-right">សរុបវេរ (~USD)</th>
-                        <th className="px-4 py-2.5 text-right">នៅខ្វះ / លើស</th>
+                        <th className="px-4 py-2.5 text-right">បង់តាម Slip ជោគជ័យ</th>
+                        <th className="px-4 py-2.5 text-right">វេរសរុប (USD/KHR)</th>
+                        <th className="px-4 py-2.5 text-right">លុយជំពាក់ (Pending)</th>
                         <th className="px-4 py-2.5 text-right">សកម្មភាព</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {groupRows.map((g) => {
                         const paidApprox = g.usd + g.khr / 4100;
-                        const diff = paidApprox - g.ordersTotal;
+                        const verifiedApprox = g.verifiedUsd + g.verifiedKhr / 4100;
                         return (
                           <tr key={g.name} className="hover:bg-slate-50">
                             <td className="px-4 py-2.5 font-bold text-slate-800">
@@ -674,6 +791,9 @@ export default function JenyBotManagerView({
                                 (<span className="text-amber-700 font-bold">{g.pendingOrderCount}⏳</span> / <span className="text-emerald-700 font-bold">{g.paidOrderCount}✅</span>)
                               </span>
                             </td>
+                            <td className="px-4 py-2.5 text-center font-black text-indigo-700 whitespace-nowrap">
+                              {g.qtySold} មុខ
+                            </td>
                             <td className="px-4 py-2.5 text-right font-black text-slate-800 whitespace-nowrap">
                               ${g.ordersTotal.toFixed(2)}
                             </td>
@@ -684,23 +804,17 @@ export default function JenyBotManagerView({
                               </span>
                             </td>
                             <td className="px-4 py-2.5 text-right font-black text-emerald-700 whitespace-nowrap">
-                              ${g.usd.toFixed(2)}
+                              ${verifiedApprox.toFixed(2)}
                             </td>
-                            <td className="px-4 py-2.5 text-right font-black text-blue-700 whitespace-nowrap">
-                              {Math.round(g.khr).toLocaleString()}៛
-                            </td>
-                            <td className="px-4 py-2.5 text-right font-black text-slate-900 whitespace-nowrap">
-                              ${paidApprox.toFixed(2)}
+                            <td className="px-4 py-2.5 text-right font-bold whitespace-nowrap">
+                              <div className="text-emerald-700">${g.usd.toFixed(2)}</div>
+                              <div className="text-blue-700 text-[10px]">{Math.round(g.khr).toLocaleString()}៛</div>
                             </td>
                             <td className="px-4 py-2.5 text-right font-black whitespace-nowrap">
-                              {g.ordersTotal === 0 && paidApprox === 0 ? (
-                                <span className="text-slate-400">-</span>
-                              ) : diff < -0.05 ? (
-                                <span className="text-rose-600">⚠️ ខ្វះ ${Math.abs(diff).toFixed(2)}</span>
-                              ) : diff > 0.05 ? (
-                                <span className="text-emerald-700">➕ លើស ${diff.toFixed(2)}</span>
+                              {g.pendingOrdersTotal > 0 ? (
+                                <span className="text-rose-600">⚠️ ${g.pendingOrdersTotal.toFixed(2)}</span>
                               ) : (
-                                <span className="text-emerald-700">✅ គ្រប់</span>
+                                <span className="text-emerald-700">✅ $0.00</span>
                               )}
                             </td>
                             <td className="px-4 py-2.5 text-right whitespace-nowrap">
@@ -722,6 +836,9 @@ export default function JenyBotManagerView({
                         <td className="px-4 py-2.5 text-center">
                           {groupRows.reduce((s, g) => s + g.orderCount, 0)}
                         </td>
+                        <td className="px-4 py-2.5 text-center text-indigo-700">
+                          {groupRows.reduce((s, g) => s + g.qtySold, 0)} មុខ
+                        </td>
                         <td className="px-4 py-2.5 text-right">
                           ${groupRows.reduce((s, g) => s + g.ordersTotal, 0).toFixed(2)}
                         </td>
@@ -729,15 +846,15 @@ export default function JenyBotManagerView({
                           {groupRows.reduce((s, g) => s + g.count, 0)}
                         </td>
                         <td className="px-4 py-2.5 text-right text-emerald-700">
-                          ${totalUsd.toFixed(2)}
-                        </td>
-                        <td className="px-4 py-2.5 text-right text-blue-700">
-                          {Math.round(totalKhr).toLocaleString()}៛
+                          ${groupRows.reduce((s, g) => s + g.verifiedUsd + g.verifiedKhr / 4100, 0).toFixed(2)}
                         </td>
                         <td className="px-4 py-2.5 text-right">
-                          ${combinedUsd.toFixed(2)}
+                          ${totalUsd.toFixed(2)} / {Math.round(totalKhr).toLocaleString()}៛
                         </td>
-                        <td className="px-4 py-2.5" colSpan={2}></td>
+                        <td className="px-4 py-2.5 text-right text-rose-600">
+                          ${groupRows.reduce((s, g) => s + g.pendingOrdersTotal, 0).toFixed(2)}
+                        </td>
+                        <td className="px-4 py-2.5"></td>
                       </tr>
                     </tfoot>
                   </table>
@@ -968,6 +1085,75 @@ export default function JenyBotManagerView({
 
         return (
           <div className="space-y-4">
+            {/* Period Filter Strip (Applies to All Cards, Group Table & Slips) */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { key: 'all', label: '🌐 ទាំងអស់' },
+                  { key: 'today', label: '📅 ថ្ងៃនេះ' },
+                  { key: 'yesterday', label: '📆 ម្សិលមិញ' },
+                  { key: 'month', label: '🗓️ ខែនេះ' },
+                  { key: 'year', label: '📆 ឆ្នាំនេះ' },
+                  { key: 'custom', label: '📌 រើសថ្ងៃ' },
+                ].map((df) => (
+                  <button
+                    key={df.key}
+                    type="button"
+                    onClick={() => setSlipDateFilter(df.key)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer transition ${
+                      slipDateFilter === df.key
+                        ? 'bg-slate-900 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {df.label}
+                  </button>
+                ))}
+                {slipDateFilter === 'custom' && (
+                  <input
+                    type="date"
+                    value={slipCustomDate}
+                    onChange={(e) => setSlipCustomDate(e.target.value)}
+                    className="px-3 py-1 rounded-xl border border-slate-300 text-xs font-bold"
+                  />
+                )}
+              </div>
+              <span className="text-[11px] font-bold text-slate-500">
+                បង្ហាញទិន្នន័យតាមកាលបរិច្ឆេទដែលបានជ្រើស
+              </span>
+            </div>
+
+            {/* Day / Month / Year Full-Option Summary */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {[
+                { title: '📅 ប្រចាំថ្ងៃនេះ', stats: dayStats, bg: 'from-sky-50 to-indigo-50 border-indigo-200' },
+                { title: '🗓️ ប្រចាំខែនេះ', stats: monthStats, bg: 'from-amber-50 to-orange-50 border-orange-200' },
+                { title: '📆 ប្រចាំឆ្នាំនេះ', stats: yearStats, bg: 'from-emerald-50 to-teal-50 border-emerald-200' },
+              ].map((p) => (
+                <div key={p.title} className={`bg-gradient-to-br ${p.bg} border rounded-2xl p-4 space-y-2`}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-slate-900">{p.title}</span>
+                    <span className="text-[11px] font-black bg-white/80 px-2 py-0.5 rounded-full text-slate-700">
+                      {p.stats.ordersCount} Orders • {p.stats.qtySold} មុខ/គូ
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+                    <div className="bg-white/80 rounded-xl p-2">
+                      <div className="text-[10px] font-bold text-slate-500">សរុបលុយ</div>
+                      <div className="text-xs font-black text-slate-900">${p.stats.totalMoney.toFixed(2)}</div>
+                    </div>
+                    <div className="bg-white/80 rounded-xl p-2">
+                      <div className="text-[10px] font-bold text-emerald-700">Slip ជោគជ័យ</div>
+                      <div className="text-xs font-black text-emerald-700">${p.stats.verifiedSlipUsd.toFixed(2)}</div>
+                    </div>
+                    <div className="bg-white/80 rounded-xl p-2">
+                      <div className="text-[10px] font-bold text-rose-600">លុយជំពាក់</div>
+                      <div className="text-xs font-black text-rose-600">${p.stats.debtMoney.toFixed(2)}</div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
             <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
               <input
                 type="text"
@@ -1513,7 +1699,7 @@ export default function JenyBotManagerView({
                 <div>
                   <h3 className="text-base font-black text-slate-900">👥 ព័ត៌មានលម្អិតគ្រុប៖ {selectedGroupDetail}</h3>
                   <p className="text-xs text-slate-500">
-                    Orders: {gOrders.length} • Slips: {gSlips.length}
+                    Orders: {gOrders.length} • ទំនិញលក់បាន: {gOrders.reduce((s, o) => s + (Array.isArray(o.items) ? o.items.reduce((a, i) => a + (Number(i?.quantity || i?.qty) || 1), 0) : 1), 0)} មុខ • Slips: {gSlips.length}
                   </p>
                 </div>
                 <button
@@ -1524,6 +1710,60 @@ export default function JenyBotManagerView({
                   ✕
                 </button>
               </div>
+
+              {(() => {
+                const toK = (d) => new Date(new Date(d).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+                const tStr = toK(Date.now());
+                const mStr = tStr.slice(0, 7);
+                const yStr = tStr.slice(0, 4);
+                const gQty = (o) => (Array.isArray(o.items) ? o.items.reduce((a, i) => a + (Number(i?.quantity || i?.qty) || 1), 0) : 1);
+                const summarize = (mode) => {
+                  const ords = gOrders.filter((o) => {
+                    const st = String(o.status || 'Pending').toLowerCase();
+                    if (st === 'cancelled' || st === 'refunded') return false;
+                    const ds = o.created_at ? toK(o.created_at) : '';
+                    return mode === 'all' ? true : mode === 'day' ? ds === tStr : mode === 'month' ? ds.startsWith(mStr) : ds.startsWith(yStr);
+                  });
+                  const slps = gSlips.filter((s) => {
+                    const ds = s.transaction_date || (s.created_at ? toK(s.created_at) : '');
+                    return mode === 'all' ? true : mode === 'day' ? ds === tStr : mode === 'month' ? ds.startsWith(mStr) : ds.startsWith(yStr);
+                  });
+                  const totalMoney = ords.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+                  const debtMoney = ords.filter((o) => String(o.status || 'Pending').toLowerCase() === 'pending').reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+                  const slipPaid = slps.filter((s) => s.status === 'verified').reduce((sum, s) => {
+                    const rawA = String(s.amount || '');
+                    const isK = String(s.currency || '').toUpperCase() === 'KHR' || rawA.includes('៛');
+                    const n = Number(s.amount_usd) || parseFloat(rawA.replace(/[^0-9.]/g, '')) || 0;
+                    return sum + (isK && !s.amount_usd ? n / 4100 : n);
+                  }, 0);
+                  return {
+                    orders: ords.length,
+                    qty: ords.reduce((sum, o) => sum + gQty(o), 0),
+                    totalMoney,
+                    slipPaid,
+                    debtMoney,
+                  };
+                };
+                const rows = [
+                  { label: '📅 ថ្ងៃនេះ', ...summarize('day') },
+                  { label: '🗓️ ខែនេះ', ...summarize('month') },
+                  { label: '📆 ឆ្នាំនេះ', ...summarize('year') },
+                  { label: '🌐 សរុបទាំងអស់', ...summarize('all') },
+                ];
+                return (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {rows.map((r) => (
+                      <div key={r.label} className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1 text-xs">
+                        <div className="font-black text-slate-900">{r.label}</div>
+                        <div className="text-[11px] text-slate-600">Orders: <b>{r.orders}</b> • ទំនិញ: <b>{r.qty}</b></div>
+                        <div className="text-[11px] text-slate-800">សរុប: <b>${r.totalMoney.toFixed(2)}</b></div>
+                        <div className="text-[11px] text-emerald-700">Slip ជោគជ័យ: <b>${r.slipPaid.toFixed(2)}</b></div>
+                        <div className="text-[11px] text-rose-600">ជំពាក់: <b>${r.debtMoney.toFixed(2)}</b></div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
 
               <div className="space-y-2">
                 <div className="text-xs font-black text-slate-800">💳 បង្កាន់ដៃ Slip ({gSlips.length})</div>
