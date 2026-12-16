@@ -246,7 +246,7 @@ export default function JenyBotManagerView({
             `━━━━━━━━━━━━━━━━━━\n` +
             (targetSlip.amount ? `💰 ចំនួនទឹកប្រាក់៖ **${targetSlip.amount}**\n` : '') +
             (targetSlip.reference ? `🔖 លេខ Ref៖ \`${targetSlip.reference}\`\n` : '') +
-            `🙏 បានអនុម័តដោយ **មេ SNA** រួចរាល់ — អរគុណច្រើនបង! 💐💖`
+            `🙏 អរគុណច្រើនបង! 💐💖`
           : '';
       let sentDirect = false;
       const botTok = String(config?.telegramBotToken || '').trim();

@@ -2913,7 +2913,7 @@ function enqueueChatTask(chatId, fn) {
                   (numList
                     ? `🟢 កាត់បញ្ជីកុម្ម៉ង់ **${numList}** ជា **ជោគជ័យ (Delivered)** រួចរាល់!\n`
                     : '') +
-                  `🙏 បានអនុម័តដោយ **មេ SNA** រួចរាល់ — អរគុណច្រើនបង! 💐💖`,
+                  `🙏 អរគុណច្រើនបង! 💐💖`,
                 { chat_id: cId, message_id: msgId, parse_mode: 'Markdown' }
               )
               .catch(() => {});
