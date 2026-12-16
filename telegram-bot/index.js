@@ -1692,6 +1692,105 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     return;
   }
 
+  // Order & Delivery Tracking Lookup by phone or #orderNumber
+  if (
+    text &&
+    !hasPhoto &&
+    !hasVoice &&
+    /(?:ដល់ណា|ផ្ញើចេញ|ចេញដំណើរ|ដឹកជញ្ជូន|ស្ថានភាព|ឆែក|តាមដាន|tracking|status)/i.test(text)
+  ) {
+    const trackPhoneM = text.match(/\b(0\d{8,9})\b/);
+    const trackNumM = text.match(/#\s*(\d+)/);
+    if (trackPhoneM || trackNumM) {
+      const targetPhone = trackPhoneM ? trackPhoneM[1] : null;
+      const targetNum = trackNumM ? trackNumM[1] : null;
+      let matchedOrders = [];
+
+      if (supabase && storeId) {
+        try {
+          let q = supabase
+            .from('orders')
+            .select('order_id, customer_name, phone, address, total_amount, status, note, items, created_at')
+            .eq('store_id', storeId)
+            .order('created_at', { ascending: false })
+            .limit(10);
+          if (targetPhone) {
+            q = q.or(`phone.eq.${targetPhone},phone_number.eq.${targetPhone}`);
+          } else if (targetNum) {
+            q = q.like('order_id', `TG-${Math.abs(chatId)}-${targetNum}-%`);
+          }
+          const { data: rows } = await q;
+          if (Array.isArray(rows) && rows.length > 0) matchedOrders = rows;
+        } catch (_) {}
+      }
+
+      if (matchedOrders.length === 0) {
+        const localDb = loadOrders();
+        matchedOrders = localDb.orders
+          .filter((o) => {
+            if (targetPhone) return String(o.phone || '').replace(/\D/g, '') === targetPhone;
+            if (targetNum) return String(o.chatId) === String(chatId) && String(o.orderNumber) === String(targetNum);
+            return false;
+          })
+          .slice(-3)
+          .reverse()
+          .map((o) => ({
+            order_id: o.orderId,
+            phone: o.phone,
+            address: o.location,
+            total_amount: o.price,
+            status: o.status,
+            note: '',
+            items: [{ name: o.productName, size: o.size, qty: o.qty }],
+          }));
+      }
+
+      if (matchedOrders.length > 0) {
+        const ord = matchedOrders[0];
+        const stRaw = String(ord.status || 'Pending').toLowerCase();
+        const stLabel =
+          stRaw === 'completed'
+            ? '🟢 Completed (ដឹកដល់ដៃភ្ញៀវរួចរាល់)'
+            : stRaw === 'shipping' || stRaw === 'shipped'
+            ? '🚚 កំពុងដឹកជញ្ជូន'
+            : stRaw === 'paid'
+            ? '✅ Paid (បង់លុយរួច — កំពុងរៀបចំ/ដឹកចេញ)'
+            : stRaw === 'cancelled'
+            ? '❌ Cancelled (បានលុបចោល)'
+            : '⏳ Pending (រង់ចាំវេរលុយ/រៀបចំ)';
+        const noteStr = String(ord.note || '');
+        const courierMatch = noteStr.match(/(វីរៈប៊ុនថាំ|virak\s*buntham|j\s*&\s*t|jt\s*express|កាពីតូល|capitol)/i);
+        const courierText = courierMatch ? courierMatch[1] : 'វីរៈប៊ុនថាំ / J&T (តាមទីតាំងដឹក)';
+        const itemsStr = Array.isArray(ord.items)
+          ? ord.items.map((i) => `${i?.name || 'ទំនិញ'}${i?.size ? ` (Size ${i.size})` : ''} x${i?.qty || i?.quantity || 1}`).join(', ')
+          : 'ទំនិញ';
+
+        const trackReply =
+          `🔎 **ព័ត៌មានតាមដានកុម្ម៉ង់**\n` +
+          `━━━━━━━━━━━━━━━━━━\n` +
+          `🆔 លេខកុម្ម៉ង់៖ \`${ord.order_id}\`\n` +
+          `📦 ម៉ូត៖ ${itemsStr}\n` +
+          `📞 លេខទូរស័ព្ទ៖ ${ord.phone || '-'}\n` +
+          `📍 ទីតាំង៖ ${ord.address || '-'}\n` +
+          `🚚 ក្រុមហ៊ុនដឹកជញ្ជូន៖ ${courierText}\n` +
+          `📌 ស្ថានភាព៖ **${stLabel}**`;
+
+        await bot.sendMessage(chatId, trackReply, {
+          reply_to_message_id: msg.message_id,
+          parse_mode: 'Markdown',
+        });
+        return;
+      }
+
+      await bot.sendMessage(
+        chatId,
+        `🔎 អូនរកមិនឃើញកុម្ម៉ង់${targetPhone ? ` លេខ ${targetPhone}` : ` #${targetNum}`} ក្នុងប្រព័ន្ធទេបង! បងជួយពិនិត្យលេខម្ដងទៀតណា 🙏`,
+        { reply_to_message_id: msg.message_id }
+      );
+      return;
+    }
+  }
+
   // Handle text Yes/No confirmation for duplicate order in this group
   const pendingDupId = pendingDuplicateByChat.get(String(chatId));
   if (pendingDupId && text) {
