@@ -668,6 +668,22 @@ async function deductStockInSupabase({ storeId, product, size, color, qty = 1 })
   }
 }
 
+async function reactToTelegramMessage(bot, chatId, messageId, emoji) {
+  const token = bot?.token;
+  if (!token || !chatId || !messageId || !emoji) return;
+  try {
+    await fetch(`https://api.telegram.org/bot${token}/setMessageReaction`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        message_id: messageId,
+        reaction: [{ type: 'emoji', emoji }],
+      }),
+    });
+  } catch {}
+}
+
 async function synthesizeKhmerVoice(rawText) {
   const cleanText = String(rawText || '')
     .replace(/[*_`~]/g, '')
@@ -929,6 +945,7 @@ ${
 ទម្រង់ JSON៖
 {
   "type": "order" | "payment" | "question" | "edit_order" | "cancel_order" | "profanity" | "ignore",
+  "reaction": "❤️" | "👍" | "😂" | "🙏" | "🔥" | null, // រើស emoji ចុច Reaction លើសារភ្ញៀវ/មេ (ឧ. សរសើរ/មេ -> ❤️, កំប្លែង -> 😂, Order -> 👍, អរគុណ/Slip -> 🙏) ឬ null
   "target_order_number": null, // លេខរៀង Order បើមាន (ឧ. បើគេសរសេរ #17 ដាក់ 17 ឬ null)
   "sku": "កូដ SKU ដែលត្រូវនឹងរូបភាព ឬ null",
   "product_name": "ឈ្មោះទំនិញ ឬ null",
@@ -1223,6 +1240,20 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     });
     if (text) pushGroupHistory(chatId, senderName, text, storeId);
     recordAndMaybeLearnFromCustomer(storeId, text, botConfig).catch(() => {});
+
+    const allowedReactions = new Set(['❤️', '👍', '😂', '🙏', '🔥', '🎉', '😍']);
+    const chosenReaction = allowedReactions.has(result.reaction)
+      ? result.reaction
+      : isBoss && result.type !== 'profanity'
+      ? '❤️'
+      : result.type === 'order'
+      ? '👍'
+      : result.type === 'payment'
+      ? '🙏'
+      : null;
+    if (chosenReaction && result.type !== 'profanity') {
+      reactToTelegramMessage(bot, chatId, msg.message_id, chosenReaction).catch(() => {});
+    }
 
     if (result.type === 'ignore') return;
 
