@@ -1040,7 +1040,7 @@ ${
 {
   "type": "order" | "payment" | "question" | "edit_order" | "cancel_order" | "profanity" | "ignore",
   "emotion": "happy" | "excited" | "surprised" | "sad" | "shy",
-  "reaction": "❤️" | "👍" | "😂" | "🙏" | "🔥" | "🎉" | "😍" | "😢" | "😮" | null, // រើស emoji ចុច Reaction លើសារភ្ញៀវ/មេ (ឧ. សរសើរ/មេ -> ❤️, កំប្លែង -> 😂, Order -> 👍, អរគុណ/Slip -> 🙏, រំភើប -> 🎉, ភ្ញាក់ផ្អើល -> 😮, កើតទុក្ខ -> 😢) ឬ null
+  "reaction": "❤️" | "🥰" | "👍" | "😂" | "🙏" | "🔥" | "🎉" | "😍" | "😢" | "💔" | "😮" | "😱" | null, // រើស emoji ចុច Reaction លើសារភ្ញៀវ/មេ (sad -> 😢/💔, surprised -> 😮/😱, excited -> 🎉/🔥, happy -> ❤️/🥰, កំប្លែង -> 😂, Order -> 👍, Slip -> 🙏) ឬ null
   "target_order_number": null, // លេខរៀង Order បើមាន (ឧ. បើគេសរសេរ #17 ដាក់ 17 ឬ null)
   "sku": "កូដ SKU ដែលត្រូវនឹងរូបភាព ឬ null",
   "product_name": "ឈ្មោះទំនិញ ឬ null",
@@ -2002,16 +2002,19 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     }
     recordAndMaybeLearnFromCustomer(storeId, text, botConfig).catch(() => {});
 
-    const allowedReactions = new Set(['❤️', '👍', '😂', '🙏', '🔥', '🎉', '😍', '😢', '😮', '💔']);
+    const allowedReactions = new Set(['❤️', '🥰', '👍', '😂', '🙏', '🔥', '🎉', '😍', '😢', '💔', '😮', '😱']);
+    const pickOne = (arr) => arr[Math.floor(Math.random() * arr.length)];
     const emotionReactionFallback =
       detectedEmotion === 'sad'
-        ? '😢'
+        ? pickOne(['😢', '💔'])
         : detectedEmotion === 'surprised'
-        ? '😮'
+        ? pickOne(['😮', '😱'])
         : detectedEmotion === 'excited'
-        ? '🎉'
+        ? pickOne(['🎉', '🔥'])
         : detectedEmotion === 'shy'
-        ? '😍'
+        ? '🥰'
+        : detectedEmotion === 'happy'
+        ? pickOne(['❤️', '🥰'])
         : null;
     const chosenReaction = allowedReactions.has(result.reaction)
       ? result.reaction
