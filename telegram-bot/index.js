@@ -1407,7 +1407,9 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         payment_method: 'TELEGRAM_GROUP',
         status: 'Pending',
         order_type: 'telegram',
-        note: hasStatedPrice ? `COD: $${codPrice}` : (botConfig.prioritizeWholesale ? 'COD: NONE' : ''),
+        note: priceBreakdownMatch
+          ? `COD: ${priceBreakdownMatch[0].trim()}`
+          : (hasStatedPrice ? `COD: $${codPrice}` : (botConfig.prioritizeWholesale ? 'COD: NONE' : '')),
         items: [
           {
             id: matchedProd?.id || undefined,

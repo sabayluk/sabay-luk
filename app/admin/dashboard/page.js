@@ -20380,6 +20380,7 @@ export default function UnifiedAdminDashboard() {
     const location = order.shipping_address || order.address || order.location || '';
     const rawNote = String(order.note || order.notes || '');
     const hasNoCod = /COD:\s*NONE/i.test(rawNote);
+    const codBreakdownMatch = rawNote.match(/COD:\s*([^\n|]*\+[^\n|]*=[^\n|]*)/i);
     const codMatch = rawNote.match(/COD:\s*\$?([\d.]+)/i);
     const isTelegramOrder =
       order.order_type === 'telegram' ||
@@ -20387,6 +20388,8 @@ export default function UnifiedAdminDashboard() {
       String(order.order_id || '').startsWith('TG-');
     const totalAmt = hasNoCod
       ? ''
+      : codBreakdownMatch
+      ? codBreakdownMatch[1].trim()
       : codMatch
       ? `$${Number(codMatch[1]).toFixed(2)}`
       : isTelegramOrder
