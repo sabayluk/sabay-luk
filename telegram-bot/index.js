@@ -1589,9 +1589,9 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           db.bankNotifications = db.bankNotifications.slice(-500);
         }
 
-        // Reverse Auto-Verify: check if any member sent a Slip 1-2 mins ago waiting for this bank alert
+        // Reverse Auto-Verify: check if any member sent a Slip within the last 10 hours waiting for this bank alert
         db.pendingBankSlips = Array.isArray(db.pendingBankSlips) ? db.pendingBankSlips : [];
-        const cutoffMs = Date.now() - 2 * 3600 * 1000;
+        const cutoffMs = Date.now() - 10 * 3600 * 1000;
         const matchIdx = db.pendingBankSlips.findIndex((ps) => {
           if (ps.storeId !== storeId) return false;
           if (new Date(ps.createdAt || 0).getTime() < cutoffMs) return false;
@@ -2418,11 +2418,14 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         }
       }
 
+      let pendingSlipToken = '';
       if (bankMatched) {
         reply += `✅ **ផ្ទៀងផ្ទាត់៖** ឃើញលុយចូលក្នុងគ្រុបធនាគាររួចហើយ!\n`;
       } else if (!isDuplicate && !isBlurrySlip && slipAmt > 0) {
+        pendingSlipToken = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         db.pendingBankSlips = Array.isArray(db.pendingBankSlips) ? db.pendingBankSlips : [];
         db.pendingBankSlips.push({
+          token: pendingSlipToken,
           storeId,
           chatId,
           replyToMessageId: msg.message_id,
@@ -2435,7 +2438,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           db.pendingBankSlips = db.pendingBankSlips.slice(-100);
         }
         saveOrders(db);
-        reply += `⏳ **កំពុងរង់ចាំលុយចូលគ្រុបធនាគារ!** ពេល Bot ធនាគារលោតសារលុយចូល អូននឹងកាត់បញ្ជីកុម្ម៉ង់ជា **Paid** ដោយស្វ័យប្រវត្តិភ្លាមៗចា៎!\n`;
+        reply += `⏳ **កំពុងរង់ចាំលុយចូលគ្រុបធនាគារ (១០ ម៉ោង)!** ពេល Bot ធនាគារលោតសារលុយចូល អូននឹងកាត់បញ្ជីកុម្ម៉ង់ជា **Paid** ស្វ័យប្រវត្តិ ឬ **មេ SNA** អាចចុចប៊ូតុងខាងក្រោមដើម្បីពិនិត្យផ្ទាល់ចា៎!\n`;
       }
 
       await saveTelegramSlipToSupabase({
@@ -2468,7 +2471,18 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         saveOrders(db);
       }
 
-      await bot.sendMessage(chatId, reply, { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' });
+      const sendOpts = { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' };
+      if (pendingSlipToken) {
+        sendOpts.reply_markup = {
+          inline_keyboard: [
+            [
+              { text: '✅ ត្រឹមត្រូវ (មេ SNA)', callback_data: `slip_ok:${pendingSlipToken}` },
+              { text: '❌ អត់ត្រឹមត្រូវ (មេ SNA)', callback_data: `slip_bad:${pendingSlipToken}` },
+            ],
+          ],
+        };
+      }
+      await bot.sendMessage(chatId, reply, sendOpts);
     } else if (result.type === 'cancel_order' || result.type === 'edit_order') {
       const replyNumMatch = String(replyToText || '').match(/#(\d+)/);
       const textNumMatch = String(text || '').match(/#(\d+)/);
@@ -2798,7 +2812,132 @@ function enqueueChatTask(chatId, fn) {
     const data = String(query.data || '');
     const cId = query.message?.chat?.id;
     const msgId = query.message?.message_id;
-    if (!cId || (!data.startsWith('dup_yes:') && !data.startsWith('dup_no:'))) return;
+    if (!cId) return;
+
+    if (data.startsWith('slip_ok:') || data.startsWith('slip_bad:')) {
+      const clickUser = String(query.from?.username || '').toLowerCase();
+      const clickFirst = String(query.from?.first_name || '');
+      const isBossClicker = clickUser === 'sengsoveasna' || /mr\.?\s*sna|បង\s*sna/i.test(clickFirst);
+      if (!isBossClicker) {
+        await bot
+          .answerCallbackQuery(query.id, {
+            text: '⛔ ប៊ូតុងនេះសម្រាប់តែមេ SNA (@sengsoveasna) ម្នាក់គត់ដែលអាចចុចបានចា៎!',
+            show_alert: true,
+          })
+          .catch(() => {});
+        return;
+      }
+
+      await bot.answerCallbackQuery(query.id).catch(() => {});
+      const isApprove = data.startsWith('slip_ok:');
+      const slipToken = data.split(':')[1] || '';
+
+      enqueueChatTask(cId, async () => {
+        const db = loadOrders();
+        db.pendingBankSlips = Array.isArray(db.pendingBankSlips) ? db.pendingBankSlips : [];
+        const idx = db.pendingBankSlips.findIndex((p) => p.token === slipToken);
+        if (idx < 0) {
+          if (msgId) {
+            await bot
+              .editMessageText('⌛ Slip នេះត្រូវបានផ្ទៀងផ្ទាត់ ឬចាត់ការរួចហើយចា៎។', {
+                chat_id: cId,
+                message_id: msgId,
+              })
+              .catch(() => {});
+          }
+          return;
+        }
+
+        const ps = db.pendingBankSlips.splice(idx, 1)[0];
+        if (isApprove) {
+          const unpaidOrds = (Array.isArray(db.orders) ? db.orders : []).filter(
+            (o) =>
+              (o.storeId || DEFAULT_STORE_ID) === ps.storeId &&
+              String(o.chatId) === String(ps.chatId) &&
+              !['cancelled', 'paid', 'completed', 'delivered'].includes(String(o.status || '').toLowerCase())
+          );
+          const totalUnpaid = unpaidOrds.reduce((s, o) => s + (Number(o.price) || 0), 0);
+          const latestOrd = unpaidOrds[unpaidOrds.length - 1];
+          let toSettle = [];
+          if (unpaidOrds.length > 1 && totalUnpaid > 0 && Math.abs(ps.slipAmt - totalUnpaid) < 0.05) {
+            toSettle = unpaidOrds;
+          } else if (latestOrd && Number(latestOrd.price) > 0 && Math.abs(ps.slipAmt - Number(latestOrd.price)) < 0.05) {
+            toSettle = [latestOrd];
+          }
+          for (const ord of toSettle) {
+            ord.status = 'Paid';
+            ord.paidAt = new Date().toISOString();
+          }
+          const settledIds = toSettle.map((o) => o.orderId).filter(Boolean);
+          if (supabase && settledIds.length > 0) {
+            await supabase.from('orders').update({ status: 'Paid' }).in('order_id', settledIds).catch(() => {});
+          }
+          if (supabase && ps.refRaw) {
+            try {
+              const { data: sRow } = await supabase.from('stores').select('settings').eq('id', ps.storeId).maybeSingle();
+              const curSettings = sRow?.settings && typeof sRow.settings === 'object' ? sRow.settings : {};
+              const slipsArr = Array.isArray(curSettings.telegram_slips) ? curSettings.telegram_slips : [];
+              const updatedSlips = slipsArr.map((sl) =>
+                String(sl.reference || '').toLowerCase() === ps.refRaw.toLowerCase()
+                  ? { ...sl, status: 'verified', bank_matched: true, matched_order_ids: settledIds }
+                  : sl
+              );
+              await supabase
+                .from('stores')
+                .update({ settings: { ...curSettings, telegram_slips: updatedSlips }, updated_at: new Date().toISOString() })
+                .eq('id', ps.storeId);
+            } catch (_) {}
+          }
+          saveOrders(db);
+          const numList = toSettle.map((o) => `#${o.orderNumber}`).join(', ');
+          if (msgId) {
+            await bot
+              .editMessageText(
+                `✅ **មេ SNA បានពិនិត្យ៖ ត្រឹមត្រូវ!**\n` +
+                  `💰 ទឹកប្រាក់៖ **$${Number(ps.slipAmt).toFixed(2)}**\n` +
+                  (ps.refRaw ? `🔖 Ref៖ \`${ps.refRaw}\`\n` : '') +
+                  (numList ? `✅ កាត់បញ្ជីកុម្ម៉ង់ **${numList}** ជា **Paid** រួចរាល់ចា៎! 🎉` : `✅ Slip ត្រូវបានអនុម័ត (verified) រួចរាល់ចា៎!`),
+                { chat_id: cId, message_id: msgId, parse_mode: 'Markdown' }
+              )
+              .catch(() => {});
+          }
+        } else {
+          if (ps.refRaw && db.usedSlips) {
+            delete db.usedSlips[`${ps.storeId}:${ps.refRaw.toLowerCase()}`];
+          }
+          if (supabase && ps.refRaw) {
+            try {
+              const { data: sRow } = await supabase.from('stores').select('settings').eq('id', ps.storeId).maybeSingle();
+              const curSettings = sRow?.settings && typeof sRow.settings === 'object' ? sRow.settings : {};
+              const slipsArr = Array.isArray(curSettings.telegram_slips) ? curSettings.telegram_slips : [];
+              const updatedSlips = slipsArr.map((sl) =>
+                String(sl.reference || '').toLowerCase() === ps.refRaw.toLowerCase()
+                  ? { ...sl, status: 'rejected' }
+                  : sl
+              );
+              await supabase
+                .from('stores')
+                .update({ settings: { ...curSettings, telegram_slips: updatedSlips }, updated_at: new Date().toISOString() })
+                .eq('id', ps.storeId);
+            } catch (_) {}
+          }
+          saveOrders(db);
+          if (msgId) {
+            await bot
+              .editMessageText(
+                `❌ **មេ SNA បានពិនិត្យ៖ អត់ត្រឹមត្រូវ!**\n` +
+                  (ps.refRaw ? `🔖 Ref៖ \`${ps.refRaw}\`\n` : '') +
+                  `🚫 Slip នេះត្រូវបានបដិសេធ (rejected) ហើយកុម្ម៉ង់នៅរក្សាទុកជា **Pending** ដដែលចា៎។`,
+                { chat_id: cId, message_id: msgId, parse_mode: 'Markdown' }
+              )
+              .catch(() => {});
+          }
+        }
+      });
+      return;
+    }
+
+    if (!data.startsWith('dup_yes:') && !data.startsWith('dup_no:')) return;
 
     await bot.answerCallbackQuery(query.id).catch(() => {});
     const isYes = data.startsWith('dup_yes:');
