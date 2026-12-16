@@ -20614,7 +20614,9 @@ export default function UnifiedAdminDashboard() {
             const stId = (typeof window !== 'undefined' && localStorage.getItem('sabay_active_store_id')) || 'store_default_sabayluk';
             if (newOrder.store_id && newOrder.store_id !== stId) return;
             const statusLower = String(newOrder.status || '').toLowerCase();
-            if (statusLower !== 'paid') return;
+            if (statusLower === 'cancelled' || statusLower === 'refunded') return;
+            const isNewInsert = payload?.eventType === 'INSERT';
+            if (!isNewInsert && statusLower !== 'paid') return;
             const key = String(newOrder.order_id || newOrder.id || '');
             if (!key || autoPrintedIdsRef.current.has(key)) return;
             autoPrintedIdsRef.current.add(key);
@@ -22005,7 +22007,7 @@ export default function UnifiedAdminDashboard() {
                       ? 'bg-orange-500 text-white border-orange-600 shadow-sm'
                       : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
                   }`}
-                  title="បិទ/បើក Auto-Print Delivery Card ពេលមាន Order បង់លុយរួច (Paid)"
+                  title="បិទ/បើក Auto-Print Delivery Card ភ្លាមៗពេលមាន Order ថ្មីចូល"
                 >
                   <span>🖨️</span>
                   <span>Auto-Print ដឹកជញ្ជូន: {autoPrintDeliveryCard ? 'បើក ✅' : 'បិទ'}</span>
@@ -47357,10 +47359,24 @@ export default function UnifiedAdminDashboard() {
         {!isStorePlanLockedToPaymentTab && activeTab === 'coupons' && hasStaffPermission('storefront') && CouponsManagementView()}
         {!isStorePlanLockedToPaymentTab && activeTab === 'api' && hasStaffPermission('api') && ApiView()}
         {!isStorePlanLockedToPaymentTab && activeTab === 'telegram_slips' && hasStaffPermission('orders') && (
-          <JenyBotManagerView activeStore={activeStore} onNotify={(m) => setToastNotification(m)} initialSection="slips" />
+          <JenyBotManagerView
+            activeStore={activeStore}
+            onNotify={(m) => setToastNotification(m)}
+            initialSection="slips"
+            autoPrintDeliveryCard={autoPrintDeliveryCard}
+            onToggleAutoPrint={toggleAutoPrintDeliveryCard}
+            onPrintDeliveryCard={(ord) => openDeliveryCardEditor(ord, 'order')}
+          />
         )}
         {!isStorePlanLockedToPaymentTab && activeTab === 'jeny_bot' && hasStaffPermission('api') && (
-          <JenyBotManagerView activeStore={activeStore} onNotify={(m) => setToastNotification(m)} initialSection="settings" />
+          <JenyBotManagerView
+            activeStore={activeStore}
+            onNotify={(m) => setToastNotification(m)}
+            initialSection="settings"
+            autoPrintDeliveryCard={autoPrintDeliveryCard}
+            onToggleAutoPrint={toggleAutoPrintDeliveryCard}
+            onPrintDeliveryCard={(ord) => openDeliveryCardEditor(ord, 'order')}
+          />
         )}
         {!isStorePlanLockedToPaymentTab && activeTab === 'settings' && hasStaffPermission('settings') && StoreSettingsView()}
         {!isStorePlanLockedToPaymentTab && activeTab === 'invoice' && hasStaffPermission('invoice') && InvoiceSettingsView()}

@@ -63,7 +63,14 @@ function createDefaultConfig(store) {
   };
 }
 
-export default function JenyBotManagerView({ activeStore, onNotify, initialSection = 'settings' }) {
+export default function JenyBotManagerView({
+  activeStore,
+  onNotify,
+  initialSection = 'settings',
+  autoPrintDeliveryCard = false,
+  onToggleAutoPrint = null,
+  onPrintDeliveryCard = null,
+}) {
   const storeId = activeStore?.id || 'store_default_sabayluk';
   const storeName = activeStore?.name || 'SABAY LUK';
   const [loading, setLoading] = useState(true);
@@ -354,14 +361,31 @@ export default function JenyBotManagerView({ activeStore, onNotify, initialSecti
         </div>
 
         {(section === 'slips' || section === 'orders') && (
-          <button
-            type="button"
-            onClick={loadTelegramData}
-            disabled={loadingTgData}
-            className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black cursor-pointer transition disabled:opacity-50"
-          >
-            {loadingTgData ? '⏳ កំពុងទាញ...' : '🔄 ទាញទិន្នន័យថ្មី'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onToggleAutoPrint && (
+              <button
+                type="button"
+                onClick={onToggleAutoPrint}
+                className={`px-3.5 py-2 rounded-xl text-xs font-black border transition cursor-pointer inline-flex items-center gap-1.5 ${
+                  autoPrintDeliveryCard
+                    ? 'bg-orange-500 text-white border-orange-600 shadow-xs'
+                    : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                }`}
+                title="បិទ/បើក Auto-Print Delivery Card ភ្លាមៗពេលមាន Order ថ្មីចូល"
+              >
+                <span>🖨️</span>
+                <span>Auto-Print ដឹកជញ្ជូន: {autoPrintDeliveryCard ? 'បើក ✅' : 'បិទ'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={loadTelegramData}
+              disabled={loadingTgData}
+              className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black cursor-pointer transition disabled:opacity-50"
+            >
+              {loadingTgData ? '⏳ កំពុងទាញ...' : '🔄 ទាញទិន្នន័យថ្មី'}
+            </button>
+          </div>
         )}
       </div>
 
@@ -695,6 +719,16 @@ export default function JenyBotManagerView({ activeStore, onNotify, initialSecti
                             </span>
                           </td>
                           <td className="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                            {onPrintDeliveryCard && (
+                              <button
+                                type="button"
+                                onClick={() => onPrintDeliveryCard(ord)}
+                                className="px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 text-[11px] font-black cursor-pointer"
+                                title="ពិនិត្យ & Print Delivery Card"
+                              >
+                                🚚 Print
+                              </button>
+                            )}
                             {String(ord.status).toLowerCase() === 'pending' && (
                               <button
                                 type="button"
