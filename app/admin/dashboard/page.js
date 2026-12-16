@@ -20461,7 +20461,9 @@ export default function UnifiedAdminDashboard() {
     const borderColor = /^#[0-9a-fA-F]{3,8}$/.test(String(tpl.borderColor || '').trim())
       ? tpl.borderColor.trim()
       : '#f97316';
-    const isLandscape = tpl.orientation === 'landscape';
+    const orientation = tpl.orientation || 'portrait';
+    const isLandscape = orientation === 'landscape';
+    const isThermalRotated = orientation === 'thermal-rotated';
     const orderLabel = order?.order_id || order?.id || 'Preview';
 
     const socialsHtml = [tpl.social1, tpl.social2, tpl.social3]
@@ -20482,14 +20484,27 @@ export default function UnifiedAdminDashboard() {
       )
       .join('');
 
-    const html = `<!DOCTYPE html>
-<html lang="km">
-<head>
-  <meta charset="UTF-8" />
-  <title>Delivery Card - ${escapeDeliveryHtml(orderLabel)}</title>
-  <style>
-    @import url('https://fonts.googleapis.com/css2?family=Battambang:wght@400;700&display=swap');
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    const cardCss = isThermalRotated
+      ? `
+    body { font-family: 'Battambang', sans-serif; background: #fff; display: flex; justify-content: center; padding: 6px; }
+    .thermal-wrap { width: 262px; height: 400px; display: flex; align-items: center; justify-content: center; margin: 0 auto; }
+    .card { width: 392px; height: 256px; flex-shrink: 0; transform: rotate(90deg); transform-origin: center center; border: 8px solid ${borderColor}; border-radius: 18px; padding: 10px 14px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 2px; }
+    .brand { color: ${borderColor}; font-size: 20px; font-weight: 900; line-height: 1; font-family: Georgia, serif; }
+    .brand-sub { color: ${borderColor}; font-size: 10px; font-weight: 800; text-align: right; margin-top: 1px; }
+    .socials { font-size: 9px; font-weight: 700; color: #111; line-height: 1.35; text-align: left; }
+    .title { text-align: center; font-size: 15px; font-weight: 900; margin: 2px 0 6px; color: #111; }
+    .rows { display: flex; flex-direction: column; gap: 5px; }
+    .row { display: flex; align-items: flex-end; gap: 6px; font-size: 11px; font-weight: 700; color: #111; }
+    .label { min-width: 68px; white-space: nowrap; }
+    .line { flex: 1; border-bottom: 1.5px dotted #333; min-height: 16px; padding: 0 3px; font-weight: 700; color: #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .paid-box { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 10px; }
+    .box { width: 13px; height: 13px; border: 1.5px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; }
+    .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px; margin: 6px 0 2px; font-size: 10px; font-weight: 700; }
+    .footer { text-align: center; font-size: 10px; font-weight: 700; color: #333; }
+    @media print { body { padding: 0; } @page { size: 80mm auto; margin: 2mm; } }
+      `
+      : `
     body { font-family: 'Battambang', sans-serif; background: #fff; display: flex; justify-content: center; padding: 12px; }
     .card { width: ${isLandscape ? '640px' : '420px'}; max-width: 100%; border: ${isLandscape ? '10px' : '14px'} solid ${borderColor}; border-radius: 22px; padding: ${isLandscape ? '14px 18px' : '20px 22px'}; background: #fff; }
     .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: ${isLandscape ? '8px' : '14px'}; }
@@ -20507,9 +20522,9 @@ export default function UnifiedAdminDashboard() {
     .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 16px; margin: ${isLandscape ? '12px 0 8px' : '18px 0 12px'}; font-size: 13px; font-weight: 700; }
     .footer { text-align: center; font-size: 12px; font-weight: 700; color: #333; margin-top: 6px; }
     @media print { body { padding: 0; } @page { ${isLandscape ? 'size: landscape; margin: 4mm;' : 'margin: 6mm;'} } }
-  </style>
-</head>
-<body>
+      `;
+
+    const cardInnerHtml = `
   <div class="card">
     <div class="header">
       <div>
@@ -20536,12 +20551,30 @@ export default function UnifiedAdminDashboard() {
       ${carriersHtml}
     </div>
     <div class="footer">${escapeDeliveryHtml(tpl.footerText)}</div>
-  </div>
+  </div>`;
+
+    const html = `<!DOCTYPE html>
+<html lang="km">
+<head>
+  <meta charset="UTF-8" />
+  <title>Delivery Card - ${escapeDeliveryHtml(orderLabel)}</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Battambang:wght@400;700&display=swap');
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    ${cardCss}
+  </style>
+</head>
+<body>
+  ${isThermalRotated ? `<div class="thermal-wrap">${cardInnerHtml}</div>` : cardInnerHtml}
   <script>window.onload = () => { setTimeout(() => { window.print(); }, 250); };</script>
 </body>
 </html>`;
 
-    const win = window.open('', '_blank', isLandscape ? 'width=760,height=520' : 'width=500,height=700');
+    const win = window.open(
+      '',
+      '_blank',
+      isLandscape ? 'width=760,height=520' : isThermalRotated ? 'width=360,height=560' : 'width=500,height=700'
+    );
     if (win) {
       win.document.open();
       win.document.write(html);
@@ -53169,10 +53202,11 @@ export default function UnifiedAdminDashboard() {
                       <label className="text-xs font-bold text-slate-700 block mb-1">
                         ទិសដៅ Print (Orientation)
                       </label>
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-3 gap-1.5">
                         {[
-                          { key: 'portrait', label: '📱 បញ្ឈរ (Portrait)' },
-                          { key: 'landscape', label: '💳 ផ្ដេក (Landscape)' },
+                          { key: 'portrait', label: '📱 បញ្ឈរ' },
+                          { key: 'landscape', label: '💳 ផ្ដេក' },
+                          { key: 'thermal-rotated', label: '🧾 80mm បង្វិល 90°' },
                         ].map((opt) => (
                           <button
                             key={opt.key}
@@ -53183,7 +53217,7 @@ export default function UnifiedAdminDashboard() {
                                 orientation: opt.key,
                               }))
                             }
-                            className={`px-3 py-2 rounded-lg text-xs font-black border transition cursor-pointer ${
+                            className={`px-2 py-2 rounded-lg text-[11px] font-black border transition cursor-pointer ${
                               (deliveryCardTemplateDraft.orientation || 'portrait') === opt.key
                                 ? 'bg-orange-500 text-white border-orange-600 shadow-xs'
                                 : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
@@ -53255,54 +53289,64 @@ export default function UnifiedAdminDashboard() {
 
               {/* Right: Live Preview */}
               <div className="flex flex-col items-center justify-center bg-slate-100 border border-slate-200 rounded-2xl p-4">
-                <div className="w-full flex items-center justify-between gap-2 mb-3">
+                <div className="w-full flex flex-wrap items-center justify-between gap-2 mb-3">
                   <span className="text-[11px] font-black text-slate-500 uppercase tracking-wider">
-                    Live Preview ({deliveryCardTemplateDraft.orientation === 'landscape' ? 'ផ្ដេក' : 'បញ្ឈរ'})
+                    Live Preview (
+                    {deliveryCardTemplateDraft.orientation === 'landscape'
+                      ? 'ផ្ដេក'
+                      : deliveryCardTemplateDraft.orientation === 'thermal-rotated'
+                      ? '80mm បង្វិល 90°'
+                      : 'បញ្ឈរ'}
+                    )
                   </span>
                   <div className="inline-flex rounded-lg bg-white border border-slate-200 p-0.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDeliveryCardTemplateDraft((prev) => ({
-                          ...prev,
-                          orientation: 'portrait',
-                        }))
-                      }
-                      className={`px-2 py-1 rounded-md text-[10px] font-black cursor-pointer transition ${
-                        (deliveryCardTemplateDraft.orientation || 'portrait') === 'portrait'
-                          ? 'bg-orange-500 text-white'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      📱 បញ្ឈរ
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDeliveryCardTemplateDraft((prev) => ({
-                          ...prev,
-                          orientation: 'landscape',
-                        }))
-                      }
-                      className={`px-2 py-1 rounded-md text-[10px] font-black cursor-pointer transition ${
-                        deliveryCardTemplateDraft.orientation === 'landscape'
-                          ? 'bg-orange-500 text-white'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      💳 ផ្ដេក
-                    </button>
+                    {[
+                      { key: 'portrait', label: '📱 បញ្ឈរ' },
+                      { key: 'landscape', label: '💳 ផ្ដេក' },
+                      { key: 'thermal-rotated', label: '🧾 80mm 90°' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() =>
+                          setDeliveryCardTemplateDraft((prev) => ({
+                            ...prev,
+                            orientation: opt.key,
+                          }))
+                        }
+                        className={`px-2 py-1 rounded-md text-[10px] font-black cursor-pointer transition ${
+                          (deliveryCardTemplateDraft.orientation || 'portrait') === opt.key
+                            ? 'bg-orange-500 text-white'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
+                <div
+                  className={
+                    deliveryCardTemplateDraft.orientation === 'thermal-rotated'
+                      ? 'w-[240px] h-[360px] flex items-center justify-center border-2 border-dashed border-slate-300 rounded-xl bg-white/60 overflow-hidden'
+                      : 'w-full flex justify-center'
+                  }
+                >
                 <div
                   className={`w-full bg-white rounded-[22px] shadow-md transition-all ${
                     deliveryCardTemplateDraft.orientation === 'landscape'
                       ? 'max-w-[520px] p-4'
+                      : deliveryCardTemplateDraft.orientation === 'thermal-rotated'
+                      ? 'w-[340px] shrink-0 rotate-90 p-3'
                       : 'max-w-[380px] p-5'
                   }`}
                   style={{
                     border: `${
-                      deliveryCardTemplateDraft.orientation === 'landscape' ? '10px' : '12px'
+                      deliveryCardTemplateDraft.orientation === 'thermal-rotated'
+                        ? '8px'
+                        : deliveryCardTemplateDraft.orientation === 'landscape'
+                        ? '10px'
+                        : '12px'
                     } solid ${deliveryCardTemplateDraft.borderColor || '#f97316'}`,
                   }}
                 >
@@ -53426,6 +53470,7 @@ export default function UnifiedAdminDashboard() {
                   <div className="text-center text-[11px] font-bold text-slate-700">
                     {deliveryCardTemplateDraft.footerText}
                   </div>
+                </div>
                 </div>
               </div>
             </div>
