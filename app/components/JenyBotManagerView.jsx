@@ -60,6 +60,8 @@ function createDefaultConfig(store) {
     enableSalesReport: true,
     enableDailySummary: true,
     dailySummaryTime: '18:00',
+    enablePaymentReminder: true,
+    paymentReminderHours: 2,
     storePolicy: DEFAULT_POLICY,
     trainingExamples: DEFAULT_EXAMPLES,
   };
@@ -1427,6 +1429,11 @@ export default function JenyBotManagerView({
               title: '🕕 សរុបបញ្ជីលុយប្រចាំថ្ងៃស្វ័យប្រវត្តិក្នុងគ្រុប',
               desc: 'ដល់ម៉ោងកំណត់ Jeny ផ្ញើសារសរុប Order, ទំនិញ, ថ្លៃបោះដុំ, Slip និងលុយនៅខ្វះចូលគ្រុបនីមួយៗ',
             },
+            {
+              key: 'enablePaymentReminder',
+              title: '⏰ រំលឹកម៉ូយភ្លេចវេរលុយស្វ័យប្រវត្តិ (Auto Payment Reminder)',
+              desc: 'បើ Order នៅ Pending លើសម៉ោងកំណត់មិនទាន់មាន Slip Jeny នឹងរំលឹកដោយសុភាពក្នុងគ្រុប',
+            },
           ].map((item) => (
             <label
               key={item.key}
@@ -1458,6 +1465,26 @@ export default function JenyBotManagerView({
                 onChange={(e) => setConfig((p) => ({ ...p, dailySummaryTime: e.target.value }))}
                 className="px-3 py-1.5 rounded-lg border border-indigo-300 bg-white text-xs font-black"
               />
+            </div>
+          )}
+          {config.enablePaymentReminder !== false && (
+            <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3 bg-amber-50/70 p-3 rounded-xl border border-amber-200">
+              <div>
+                <div className="text-xs font-black text-amber-950">⏳ រយៈពេលរង់ចាំមុននឹងរំលឹកម៉ូយ (ម៉ោង)</div>
+                <div className="text-[11px] text-amber-800">
+                  ដំណើរការចន្លោះម៉ោង 8:00 ព្រឹក – 9:30 យប់។ បងក៏អាចវាយ <code>Jeny រំលឹកលុយ</code> ឬ <code>/remind</code> ក្នុងគ្រុបបានដែរ។
+                </div>
+              </div>
+              <select
+                value={Number(config.paymentReminderHours) || 2}
+                onChange={(e) => setConfig((p) => ({ ...p, paymentReminderHours: Number(e.target.value) || 2 }))}
+                className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-black"
+              >
+                <option value={1}>1 ម៉ោង</option>
+                <option value={2}>2 ម៉ោង (Recommended)</option>
+                <option value={3}>3 ម៉ោង</option>
+                <option value={4}>4 ម៉ោង</option>
+              </select>
             </div>
           )}
         </div>

@@ -110,6 +110,8 @@ function getDefaultConfig(storeId, storeName = 'បង SNA', ownerName = 'បង
     enableSalesReport: true,
     enableDailySummary: true,
     dailySummaryTime: '18:00',
+    enablePaymentReminder: true,
+    paymentReminderHours: 2,
     storePolicy: storeId === DEFAULT_STORE_ID ? loadLocalStorePolicy() : '',
     trainingExamples: [],
   };
@@ -1001,6 +1003,15 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
   // In groups, ignore admin messages unless they include an explicit command/signal for Jeny
   if (await isGroupAdmin(bot, chatId, msg)) {
+    if (/^(?:\/remind|jeny\s*រំលឹក|រំលឹកលុយ)/i.test(text || '')) {
+      const sent = await sendGroupPaymentReminder(storeId, chatId, bot, botConfig, true);
+      if (!sent) {
+        await bot.sendMessage(chatId, `✅ ថ្ងៃនេះគ្រុបយើងគ្មាន Order ជំពាក់ (Pending) ទេបង!`, {
+          reply_to_message_id: msg.message_id,
+        });
+      }
+      return;
+    }
     if (/^(?:\/summary|jeny\s*សរុប|សរុបប្រចាំថ្ងៃ|សរុបលុយថ្ងៃនេះ)/i.test(text || '')) {
       const todayKey = toPhnomPenhDateKey(new Date());
       const summaryMsg = await buildDetailedGroupDailySummary(storeId, chatId, chatTitle, todayKey);
@@ -1702,6 +1713,106 @@ async function runDailyGroupSummaryCheck() {
 setInterval(() => {
   runDailyGroupSummaryCheck().catch(() => {});
 }, 60 * 1000);
+
+async function sendGroupPaymentReminder(storeId, chatId, botInst, botConfig, forceAllToday = false) {
+  if (!supabase || !botInst) return false;
+  const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
+  const todayKey = nowPP.toISOString().slice(0, 10);
+  const startIso = new Date(`${todayKey}T00:00:00+07:00`).toISOString();
+  const hoursThreshold = Math.max(1, Number(botConfig?.paymentReminderHours) || 2);
+  const cutoffMs = Date.now() - hoursThreshold * 3600 * 1000;
+
+  const { data: pendingOrders } = await supabase
+    .from('orders')
+    .select('order_id, phone, items, total_amount, created_at')
+    .eq('store_id', storeId)
+    .eq('status', 'Pending')
+    .like('order_id', `TG-${Math.abs(chatId)}-%`)
+    .gte('created_at', startIso)
+    .order('created_at', { ascending: true })
+    .limit(50);
+
+  if (!Array.isArray(pendingOrders) || pendingOrders.length === 0) return false;
+
+  const db = loadOrders();
+  db.remindedOrders = db.remindedOrders && typeof db.remindedOrders === 'object' ? db.remindedOrders : {};
+
+  const dueOrders = pendingOrders.filter((o) => {
+    if (!forceAllToday && db.remindedOrders[o.order_id]) return false;
+    if (forceAllToday) return true;
+    const cMs = o.created_at ? new Date(o.created_at).getTime() : 0;
+    return cMs > 0 && cMs <= cutoffMs;
+  });
+
+  if (dueOrders.length === 0) return false;
+
+  const totalDue = dueOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const lines = dueOrders.slice(0, 12).map((o) => {
+    const itemStr = Array.isArray(o.items)
+      ? o.items.map((i) => `${i.name || 'ទំនិញ'} x${i.quantity || i.qty || 1}`).join(', ')
+      : 'ទំនិញ';
+    return `• ${o.phone || 'គ្មានលេខ'} — ${itemStr} — **$${Number(o.total_amount || 0).toFixed(2)}**`;
+  });
+
+  const msgText =
+    `⏰ **សួស្ដីបងៗសមាជិក! អូន ${botConfig?.botName || 'Jeny'} សុំរំលឹកបន្តិចចាស 🙏**\n` +
+    `មានកុម្ម៉ង់ថ្ងៃនេះដែលនៅរង់ចាំការវេរថ្លៃបោះដុំ${forceAllToday ? '' : ` (លើស ${hoursThreshold} ម៉ោងហើយ)`}៖\n` +
+    lines.join('\n') +
+    (dueOrders.length > 12 ? `\n...និង ${dueOrders.length - 12} Order ទៀត` : '') +
+    `\n\n💰 សរុបនៅរង់ចាំ៖ **$${totalDue.toFixed(2)}**\n` +
+    `👉 បើបងៗវេររួចហើយ សូមជួយទម្លាក់រូប Slip ចូលគ្រុបផងណា ដើម្បីអូនកាត់បញ្ជី និងរៀបចំអីវ៉ាន់ដឹកជូនទាន់ម៉ោង! 💐`;
+
+  await botInst.sendMessage(chatId, msgText, { parse_mode: 'Markdown' }).catch(() => {});
+  for (const o of dueOrders) {
+    db.remindedOrders[o.order_id] = new Date().toISOString();
+  }
+  saveOrders(db);
+  return true;
+}
+
+async function runAutoPaymentReminderCheck() {
+  if (!supabase) return;
+  const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
+  const hourPP = nowPP.getUTCHours();
+  // Only remind between 08:00 and 21:30 Phnom Penh time
+  if (hourPP < 8 || hourPP >= 22) return;
+
+  const todayKey = nowPP.toISOString().slice(0, 10);
+  const startIso = new Date(`${todayKey}T00:00:00+07:00`).toISOString();
+
+  for (const [storeId, cfg] of storeConfigsById.entries()) {
+    if (cfg.enabled === false || cfg.enablePaymentReminder === false) continue;
+    let botInst = null;
+    for (const inst of activeBotInstances.values()) {
+      if (inst.storeId === storeId || inst.isCentral) {
+        botInst = inst.bot;
+        if (inst.storeId === storeId) break;
+      }
+    }
+    if (!botInst) continue;
+
+    const { data: pendingRows } = await supabase
+      .from('orders')
+      .select('order_id')
+      .eq('store_id', storeId)
+      .eq('status', 'Pending')
+      .gte('created_at', startIso)
+      .limit(100);
+
+    const groupIds = new Set();
+    for (const r of pendingRows || []) {
+      const m = String(r.order_id || '').match(/^TG-(\d+)-/);
+      if (m) groupIds.add(`-${m[1]}`);
+    }
+    for (const gid of groupIds) {
+      await sendGroupPaymentReminder(storeId, gid, botInst, cfg, false);
+    }
+  }
+}
+
+setInterval(() => {
+  runAutoPaymentReminderCheck().catch(() => {});
+}, 5 * 60 * 1000);
 
 async function syncAllStoresFromSupabase() {
   if (!supabase) return;
