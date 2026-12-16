@@ -20487,22 +20487,22 @@ export default function UnifiedAdminDashboard() {
     const cardCss = isThermalRotated
       ? `
     body { font-family: 'Battambang', sans-serif; background: #fff; display: flex; justify-content: center; padding: 2px; }
-    .thermal-wrap { width: 272px; height: 424px; display: flex; align-items: center; justify-content: center; margin: 0 auto; }
-    .card { width: 420px; height: 270px; flex-shrink: 0; transform: rotate(90deg); transform-origin: center center; border: 8px solid ${borderColor}; border-radius: 18px; padding: 8px 14px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; }
+    .thermal-wrap { width: 278px; height: 430px; display: flex; align-items: center; justify-content: center; margin: 0 auto; }
+    .card { width: 426px; height: 276px; flex-shrink: 0; transform: rotate(90deg); transform-origin: center center; border: 8px solid ${borderColor}; border-radius: 18px; padding: 8px 14px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; }
     .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0; }
     .brand { color: ${borderColor}; font-size: 18px; font-weight: 900; line-height: 1; font-family: Georgia, serif; }
     .brand-sub { color: ${borderColor}; font-size: 9px; font-weight: 800; text-align: right; margin-top: 1px; }
     .socials { font-size: 8.5px; font-weight: 700; color: #111; line-height: 1.3; text-align: left; }
-    .title { text-align: center; font-size: 13px; font-weight: 900; margin: 1px 0 4px; color: #111; }
+    .title { text-align: center; font-size: 14px; font-weight: 900; margin: 1px 0 4px; color: #111; }
     .rows { display: flex; flex-direction: column; gap: 4px; }
-    .row { display: flex; align-items: flex-end; gap: 6px; font-size: 10px; font-weight: 700; color: #111; }
-    .label { min-width: 64px; white-space: nowrap; font-size: 10px; }
-    .line { flex: 1; border-bottom: 1.5px dotted #333; min-height: 15px; padding: 0 3px; font-weight: 700; font-size: 10px; color: #000; }
-    .line-highlight { font-size: 15px; font-weight: 900; line-height: 1.2; letter-spacing: 0.2px; }
-    .paid-box { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 9.5px; }
-    .box { width: 12px; height: 12px; border: 1.5px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 9px; }
-    .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px; margin: 4px 0 1px; font-size: 9.5px; font-weight: 700; }
-    .footer { text-align: center; font-size: 9px; font-weight: 700; color: #333; padding-bottom: 1px; }
+    .row { display: flex; align-items: flex-end; gap: 6px; font-size: 11px; font-weight: 700; color: #111; }
+    .label { min-width: 68px; white-space: nowrap; font-size: 11px; }
+    .line { flex: 1; border-bottom: 1.5px dotted #333; min-height: 16px; padding: 0 3px; font-weight: 700; font-size: 11px; color: #000; }
+    .line-highlight { font-size: 20px; font-weight: 900; line-height: 1.18; letter-spacing: 0.3px; }
+    .paid-box { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 10.5px; }
+    .box { width: 13px; height: 13px; border: 1.5px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; }
+    .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px; margin: 4px 0 1px; font-size: 10.5px; font-weight: 700; }
+    .footer { text-align: center; font-size: 10px; font-weight: 700; color: #333; padding-bottom: 1px; }
     @media print { body { padding: 0; } @page { size: 80mm auto; margin: 2mm; } }
       `
       : `
@@ -20514,11 +20514,11 @@ export default function UnifiedAdminDashboard() {
     .socials { font-size: 10px; font-weight: 700; color: #111; line-height: 1.45; ${isLandscape ? 'display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end;' : ''} }
     .title { text-align: center; font-size: ${isLandscape ? '17px' : '20px'}; font-weight: 900; margin: ${isLandscape ? '4px 0 10px' : '6px 0 14px'}; color: #111; }
     .rows { ${isLandscape ? 'display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px;' : ''} }
-    .row { display: flex; align-items: flex-end; gap: 8px; margin-bottom: ${isLandscape ? '0' : '12px'}; font-size: ${isLandscape ? '12px' : '12.5px'}; font-weight: 700; color: #111; }
+    .row { display: flex; align-items: flex-end; gap: 8px; margin-bottom: ${isLandscape ? '0' : '12px'}; font-size: ${isLandscape ? '12.5px' : '13px'}; font-weight: 700; color: #111; }
     .row-full { ${isLandscape ? 'grid-column: 1 / -1;' : ''} }
-    .label { min-width: ${isLandscape ? '78px' : '90px'}; white-space: nowrap; font-size: ${isLandscape ? '11.5px' : '12px'}; }
-    .line { flex: 1; border-bottom: 2px dotted #333; min-height: 20px; padding: 0 4px; font-weight: 700; font-size: ${isLandscape ? '12px' : '12.5px'}; color: #000; }
-    .line-highlight { font-size: ${isLandscape ? '17px' : '18px'}; font-weight: 900; line-height: 1.25; }
+    .label { min-width: ${isLandscape ? '80px' : '92px'}; white-space: nowrap; font-size: ${isLandscape ? '12px' : '12.5px'}; }
+    .line { flex: 1; border-bottom: 2px dotted #333; min-height: 20px; padding: 0 4px; font-weight: 700; font-size: ${isLandscape ? '12.5px' : '13px'}; color: #000; }
+    .line-highlight { font-size: ${isLandscape ? '22px' : '23px'}; font-weight: 900; line-height: 1.25; }
     .paid-box { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 11.5px; }
     .box { width: 15px; height: 15px; border: 2px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
     .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 14px; margin: ${isLandscape ? '12px 0 8px' : '16px 0 10px'}; font-size: 11.5px; font-weight: 700; }
@@ -53425,8 +53425,8 @@ export default function UnifiedAdminDashboard() {
                       <span
                         className={`flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1 font-black text-black ${
                           deliveryCardTemplateDraft.orientation === 'thermal-rotated'
-                            ? 'text-[14px] leading-tight'
-                            : 'text-[15px] leading-tight'
+                            ? 'text-[18px] leading-tight'
+                            : 'text-[20px] leading-tight'
                         }`}
                       >
                         {deliveryCardDraft.receiverPhone}
@@ -53441,8 +53441,8 @@ export default function UnifiedAdminDashboard() {
                       <span
                         className={`flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1 font-black text-black ${
                           deliveryCardTemplateDraft.orientation === 'thermal-rotated'
-                            ? 'text-[13px] leading-tight'
-                            : 'text-[15px] leading-tight'
+                            ? 'text-[17px] leading-tight'
+                            : 'text-[20px] leading-tight'
                         }`}
                       >
                         {deliveryCardDraft.location}
