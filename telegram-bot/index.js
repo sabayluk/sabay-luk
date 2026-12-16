@@ -1313,10 +1313,12 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       const replyText =
         (result.reply_khmer || '').trim() ||
         `ចាសបង! អូននៅទីនេះជួយបងជានិច្ច តើបងចង់សួរព័ត៌មានអំពីទំនិញណាមួយដែរទេបង? 😊`;
-      await bot.sendMessage(chatId, replyText, { reply_to_message_id: msg.message_id });
 
       const asksPhotoOrSku = /រូប|photo|pic|image|កូដ|sku|[a-z]{1,4}-\d{2,4}/i.test(text || '');
-      if (botConfig.enableVoiceSupport !== false && (hasVoice || (!asksPhotoOrSku && replyText.length <= 450))) {
+      const asksForText = /សរសេរ|វាយអក្សរ|ផ្ញើអក្សរ|ជាអក្សរ|type|write|text/i.test(text || '');
+      let sentVoice = false;
+
+      if (botConfig.enableVoiceSupport !== false && !asksForText && (hasVoice || (!asksPhotoOrSku && replyText.length <= 450))) {
         const voiceBuf = await synthesizeKhmerVoice(replyText);
         if (voiceBuf) {
           await bot
@@ -1326,8 +1328,15 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
               { reply_to_message_id: msg.message_id },
               { filename: 'jeny-voice.mp3', contentType: 'audio/mpeg' }
             )
+            .then(() => {
+              sentVoice = true;
+            })
             .catch(() => {});
         }
+      }
+
+      if (!sentVoice || asksForText || asksPhotoOrSku) {
+        await bot.sendMessage(chatId, replyText, { reply_to_message_id: msg.message_id });
       }
       if (asksPhotoOrSku) {
         const candidateSkus = new Set([
