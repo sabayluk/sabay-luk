@@ -1460,6 +1460,8 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         let groupTotalItems = 0;
         let groupUnpaidTotal = 0;
         let queriedFromSupa = false;
+        const todayKeyPP = toPhnomPenhDateKey(new Date());
+        const todayStartIsoPP = new Date(`${todayKeyPP}T00:00:00+07:00`).toISOString();
 
         if (supabase && storeId) {
           try {
@@ -1468,6 +1470,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
               .select('order_id, total_amount, status, items')
               .eq('store_id', storeId)
               .like('order_id', `TG-${Math.abs(chatId)}-%`)
+              .gte('created_at', todayStartIsoPP)
               .neq('status', 'Cancelled');
             if (Array.isArray(grpOrders)) {
               queriedFromSupa = true;
@@ -1493,7 +1496,10 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
         if (!queriedFromSupa) {
           const localGrp = db.orders.filter(
-            (o) => String(o.chatId) === String(chatId) && String(o.status || 'Pending').toLowerCase() !== 'cancelled'
+            (o) =>
+              String(o.chatId) === String(chatId) &&
+              String(o.status || 'Pending').toLowerCase() !== 'cancelled' &&
+              toPhnomPenhDateKey(new Date(o.created_at || o.timestamp || Date.now())) === todayKeyPP
           );
           groupTotalItems = localGrp.reduce((s, o) => s + (Number(o.qty) || 1), 0);
           groupUnpaidTotal = localGrp
@@ -1891,7 +1897,9 @@ function enqueueChatTask(chatId, fn) {
 async function buildDetailedGroupDailySummary(storeId, chatId, chatTitle, todayKey) {
   if (!supabase) return null;
   try {
-    const startIso = new Date(`${todayKey}T00:00:00+07:00`).toISOString();
+    const startMs = new Date(`${todayKey}T00:00:00+07:00`).getTime();
+    const startIso = new Date(startMs).toISOString();
+    const endIso = new Date(startMs + 86400000).toISOString();
     const [{ data: ordRows }, { data: storeRow }] = await Promise.all([
       supabase
         .from('orders')
@@ -1899,6 +1907,7 @@ async function buildDetailedGroupDailySummary(storeId, chatId, chatTitle, todayK
         .eq('store_id', storeId)
         .like('order_id', `TG-${Math.abs(chatId)}-%`)
         .gte('created_at', startIso)
+        .lt('created_at', endIso)
         .neq('status', 'Cancelled')
         .order('created_at', { ascending: true }),
       supabase.from('stores').select('settings').eq('id', storeId).maybeSingle(),
@@ -1993,16 +2002,16 @@ async function buildDetailedGroupDailySummary(storeId, chatId, chatTitle, todayK
 async function runDailyGroupSummaryCheck() {
   if (!supabase) return;
   const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
-  const todayKey = nowPP.toISOString().slice(0, 10);
   const hhmm = nowPP.toISOString().slice(11, 16);
+  // Send once per day right after 12:00 midnight (00:00–00:15 Phnom Penh time) for the day that just ended
+  if (hhmm >= '00:15') return;
+  const todayKey = new Date(nowPP.getTime() - 86400000).toISOString().slice(0, 10);
   const db = loadOrders();
   db.dailySummarySent = db.dailySummarySent && typeof db.dailySummarySent === 'object' ? db.dailySummarySent : {};
 
   let changed = false;
   for (const [storeId, cfg] of storeConfigsById.entries()) {
     if (cfg.enabled === false || cfg.enableDailySummary === false) continue;
-    const targetTime = String(cfg.dailySummaryTime || '18:00').trim();
-    if (hhmm < targetTime) continue;
 
     // Find bot instance for this store (dedicated or central)
     let botInst = null;
@@ -2014,20 +2023,23 @@ async function runDailyGroupSummaryCheck() {
     }
     if (!botInst) continue;
 
-    // Collect group IDs from allowedGroupIds + today's orders
+    // Collect group IDs from allowedGroupIds + that day's orders
     const groupIds = new Set(
       String(cfg.allowedGroupIds || '')
         .split(/[\s,]+/)
         .map((x) => x.trim())
         .filter((x) => x.startsWith('-'))
     );
-    const startIso = new Date(`${todayKey}T00:00:00+07:00`).toISOString();
+    const startMs = new Date(`${todayKey}T00:00:00+07:00`).getTime();
+    const startIso = new Date(startMs).toISOString();
+    const endIso = new Date(startMs + 86400000).toISOString();
     const { data: todayOrds } = await supabase
       .from('orders')
       .select('order_id, customer_name')
       .eq('store_id', storeId)
       .gte('created_at', startIso)
-      .limit(100);
+      .lt('created_at', endIso)
+      .limit(200);
     const chatTitles = new Map();
     for (const o of todayOrds || []) {
       const m = String(o.order_id || '').match(/^TG-(\d+)-/);
