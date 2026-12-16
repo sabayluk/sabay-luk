@@ -1048,6 +1048,334 @@ function hasAdminCommandSignal(text, msg) {
   return false;
 }
 
+// Pending duplicate order confirmations awaiting Yes / No
+const pendingDuplicateOrders = new Map(); // dupId -> payload
+const pendingDuplicateByChat = new Map(); // chatId -> dupId
+
+function normalizeDupStr(v) {
+  return String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function normalizeDupPhone(v) {
+  return String(v || '').replace(/\D/g, '');
+}
+
+async function findDuplicateTelegramOrder({
+  storeId,
+  chatId,
+  phone,
+  sku,
+  productName,
+  size,
+  color,
+  location,
+  comparePrice,
+}) {
+  const normPhone = normalizeDupPhone(phone);
+  if (!normPhone) return null;
+
+  const normSku = normalizeDupStr(sku);
+  const normProd = normalizeDupStr(productName);
+  const normSize = normalizeDupStr(size);
+  const normColor = normalizeDupStr(color);
+  const normLoc = normalizeDupStr(location);
+
+  const isMatch = (cand) => {
+    const cPhone = normalizeDupPhone(cand.phone);
+    if (!cPhone || cPhone !== normPhone) return false;
+    const cSize = normalizeDupStr(cand.size);
+    const cColor = normalizeDupStr(cand.color);
+    const cLoc = normalizeDupStr(cand.location);
+    if (cSize !== normSize || cColor !== normColor || cLoc !== normLoc) return false;
+
+    const cSku = normalizeDupStr(cand.sku);
+    const cProd = normalizeDupStr(cand.productName);
+    const prodMatch = (normSku && cSku && normSku === cSku) || (normProd && cProd && normProd === cProd);
+    if (!prodMatch) return false;
+
+    const cPrice = Number(cand.price || 0);
+    if (Math.abs(cPrice - Number(comparePrice || 0)) >= 0.01) return false;
+    return true;
+  };
+
+  const db = loadOrders();
+  const cutoffMs = Date.now() - 48 * 3600 * 1000;
+  for (let i = db.orders.length - 1; i >= 0; i -= 1) {
+    const o = db.orders[i];
+    if (String(o.chatId) !== String(chatId)) continue;
+    if (String(o.status || 'Pending').toLowerCase() === 'cancelled') continue;
+    const tMs = new Date(o.createdAt || o.created_at || 0).getTime();
+    if (tMs && tMs < cutoffMs) continue;
+    const candPrice = Number(o.codPrice) > 0 ? Number(o.codPrice) : Number(o.price || 0);
+    if (
+      isMatch({
+        phone: o.phone,
+        sku: o.sku,
+        productName: o.productName,
+        size: o.size,
+        color: o.color,
+        location: o.location,
+        price: candPrice,
+      })
+    ) {
+      return { orderId: o.orderId, orderNumber: o.orderNumber };
+    }
+  }
+
+  if (supabase && storeId) {
+    try {
+      const sinceIso = new Date(cutoffMs).toISOString();
+      const { data: rows } = await supabase
+        .from('orders')
+        .select('order_id, phone, address, total_amount, note, status, items')
+        .eq('store_id', storeId)
+        .like('order_id', `TG-${Math.abs(chatId)}-%`)
+        .gte('created_at', sinceIso)
+        .neq('status', 'Cancelled')
+        .limit(100);
+      if (Array.isArray(rows)) {
+        for (const r of rows) {
+          const it = Array.isArray(r.items) && r.items[0] ? r.items[0] : {};
+          const noteStr = String(r.note || '');
+          const codEqM = noteStr.match(/COD:[^=]*=\s*\$?\s*([\d.]+)/i);
+          const codM = noteStr.match(/COD:\s*\$?\s*([\d.]+)/i);
+          const candPrice = codEqM
+            ? parseFloat(codEqM[1])
+            : codM
+            ? parseFloat(codM[1])
+            : Number(r.total_amount || 0);
+          if (
+            isMatch({
+              phone: r.phone,
+              sku: it.sku,
+              productName: it.name,
+              size: it.size,
+              color: it.color,
+              location: r.address,
+              price: candPrice,
+            })
+          ) {
+            return { orderId: r.order_id };
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  return null;
+}
+
+async function finalizePendingTelegramOrder({ bot, pending }) {
+  const {
+    storeId,
+    chatId,
+    chatTitle,
+    senderName,
+    senderUsername,
+    userKey,
+    replyToMessageId,
+    todayKey,
+    botConfig,
+    result,
+    matchedProd,
+    qty,
+    unitPrice,
+    totalPrice,
+    codPrice,
+    productName,
+    priceBreakdownMatch,
+    hasStatedPrice,
+  } = pending;
+
+  const db = loadOrders();
+  const dailyCounterKey = `${storeId}:${chatId}:${todayKey}`;
+  const localDailyCount = Number(db.counters[dailyCounterKey] || 0);
+  let supaDailyCount = 0;
+  if (supabase) {
+    try {
+      const startIso = new Date(`${todayKey}T00:00:00+07:00`).toISOString();
+      const { count } = await supabase
+        .from('orders')
+        .select('id', { count: 'exact', head: true })
+        .eq('store_id', storeId)
+        .like('order_id', `TG-${Math.abs(chatId)}-%`)
+        .gte('created_at', startIso);
+      supaDailyCount = Number(count || 0);
+    } catch {}
+  }
+  const prevCount = Math.max(localDailyCount, supaDailyCount);
+  const nextNum = prevCount + 1;
+  db.counters[dailyCounterKey] = nextNum;
+
+  const orderId = `TG-${Math.abs(chatId)}-${nextNum}-${Date.now().toString().slice(-4)}`;
+
+  db.orders.push({
+    orderId,
+    storeId,
+    orderNumber: nextNum,
+    chatId,
+    chatTitle,
+    senderName,
+    sku: result.sku,
+    productName,
+    price: totalPrice,
+    codPrice,
+    phone: result.phone,
+    size: result.size,
+    color: result.color,
+    qty,
+    location: result.location,
+    status: 'Pending',
+    createdAt: new Date().toISOString(),
+  });
+  saveOrders(db);
+
+  if (userKey) {
+    const pMap = customerProfilesByStore.get(storeId) || new Map();
+    const prevP = pMap.get(userKey) || { name: senderName, orderCount: 0 };
+    pMap.set(userKey, {
+      name: senderName,
+      username: senderUsername || prevP.username || '',
+      orderCount: (Number(prevP.orderCount) || 0) + 1,
+      lastSku: result.sku || prevP.lastSku || '',
+      lastSize: result.size || prevP.lastSize || '',
+      lastLocation: result.location || prevP.lastLocation || '',
+      lastPhone: result.phone || prevP.lastPhone || '',
+      lastSeenAt: new Date().toISOString(),
+    });
+    customerProfilesByStore.set(storeId, pMap);
+    dirtyChatHistoryStores.add(storeId);
+  }
+
+  const supaRes = await saveOrderToSupabase({
+    order_id: orderId,
+    store_id: storeId,
+    customer_name: `${chatTitle} (#${nextNum})`,
+    phone: result.phone || '',
+    phone_number: result.phone || '',
+    address: result.location || '',
+    delivery_address: result.location || '',
+    total_amount: totalPrice,
+    subtotal: totalPrice,
+    discount: 0,
+    payment_method: 'TELEGRAM_GROUP',
+    status: 'Pending',
+    order_type: 'telegram',
+    note: priceBreakdownMatch
+      ? `COD: ${priceBreakdownMatch[0].trim()}`
+      : (hasStatedPrice ? `COD: $${codPrice}` : (botConfig.prioritizeWholesale ? 'COD: NONE' : '')),
+    items: [
+      {
+        id: matchedProd?.id || undefined,
+        name: productName,
+        sku: result.sku || '',
+        size: result.size || '',
+        color: result.color || '',
+        qty,
+        price: unitPrice,
+        image: matchedProd?.image_url || '',
+        image_url: matchedProd?.image_url || '',
+      },
+    ],
+    created_at: new Date().toISOString(),
+  });
+
+  let stockRes = null;
+  if (matchedProd && botConfig.autoDeductStock !== false) {
+    stockRes = await deductStockInSupabase({
+      storeId,
+      product: matchedProd,
+      size: result.size,
+      color: result.color,
+      qty,
+    });
+  }
+
+  let reply = `✅ ទទួលបានការកុម្ម៉ង់ **#${nextNum}**\n`;
+  if (result.sku || result.product_name) reply += `📦 ម៉ូត៖ ${productName}\n`;
+  if (result.phone) reply += `📞 លេខទូរស័ព្ទ៖ ${result.phone}\n`;
+  if (result.size) reply += `👟 Size៖ ${result.size}${result.color ? ` | ពណ៌៖ ${result.color}` : ''}\n`;
+  if (result.location) reply += `📍 ទីតាំង៖ ${result.location}\n`;
+  if (supaRes.ok) reply += `🌐 បានបញ្ជូនចូលប្រពន្ធ័រួចរាល់!\n`;
+  if (stockRes?.ok) {
+    const rem = stockRes.variantInfo ? stockRes.variantInfo.remaining : stockRes.remainingProductQty;
+    if (rem !== null && rem !== undefined) {
+      reply += `📉 កាត់ស្តុករួចរាល់ (នៅសល់៖ ${rem})\n`;
+    }
+  }
+  if (result.missing_info && result.missing_info.length > 0) {
+    reply += `\n⚠️ ខ្វះព័ត៌មាន៖ ${result.missing_info.join(', ')}`;
+  }
+
+  if (botConfig.prioritizeWholesale) {
+    const fmtP = (n) => Number(n).toFixed(2).replace(/\.00$/, '');
+    const wholesaleFmt = fmtP(totalPrice);
+
+    let groupTotalItems = 0;
+    let groupUnpaidTotal = 0;
+    let queriedFromSupa = false;
+    const todayKeyPP = toPhnomPenhDateKey(new Date());
+    const todayStartIsoPP = new Date(`${todayKeyPP}T00:00:00+07:00`).toISOString();
+
+    if (supabase && storeId) {
+      try {
+        const { data: grpOrders } = await supabase
+          .from('orders')
+          .select('order_id, total_amount, status, items')
+          .eq('store_id', storeId)
+          .like('order_id', `TG-${Math.abs(chatId)}-%`)
+          .gte('created_at', todayStartIsoPP)
+          .neq('status', 'Cancelled');
+        if (Array.isArray(grpOrders)) {
+          queriedFromSupa = true;
+          let sawCurrent = false;
+          for (const o of grpOrders) {
+            if (o.order_id === orderId) sawCurrent = true;
+            const itemsArr = Array.isArray(o.items) ? o.items : [];
+            const oQty = itemsArr.length > 0
+              ? itemsArr.reduce((s, it) => s + (Number(it.qty) || 1), 0)
+              : 1;
+            groupTotalItems += oQty;
+            if (String(o.status || 'Pending').toLowerCase() === 'pending') {
+              groupUnpaidTotal += Number(o.total_amount || 0);
+            }
+          }
+          if (!sawCurrent) {
+            groupTotalItems += qty;
+            groupUnpaidTotal += totalPrice;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (!queriedFromSupa) {
+      const localGrp = db.orders.filter(
+        (o) =>
+          String(o.chatId) === String(chatId) &&
+          String(o.status || 'Pending').toLowerCase() !== 'cancelled' &&
+          toPhnomPenhDateKey(new Date(o.created_at || o.timestamp || Date.now())) === todayKeyPP
+      );
+      groupTotalItems = localGrp.reduce((s, o) => s + (Number(o.qty) || 1), 0);
+      groupUnpaidTotal = localGrp
+        .filter((o) => String(o.status || 'Pending').toLowerCase() === 'pending')
+        .reduce((s, o) => s + (Number(o.price) || 0), 0);
+    }
+
+    const unpaidFmt = fmtP(groupUnpaidTotal);
+    reply =
+      `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់\n` +
+      `📦 ចំនួនសរុប៖ **${groupTotalItems} ទំនិញ**\n` +
+      `━━━━━━━━━━━━━━━━━━\n` +
+      `💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចា៎! ✨\n` +
+      `💵 ប្រាក់មិនទាន់បានបង់លុយសរុប៖ **$${unpaidFmt}**`;
+  }
+
+  await bot.sendMessage(chatId, reply, {
+    reply_to_message_id: replyToMessageId,
+    parse_mode: 'Markdown',
+  });
+}
+
 // Core message handler scoped strictly to resolved storeId
 async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
   const chatId = msg.chat.id;
@@ -1155,6 +1483,31 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       parse_mode: 'Markdown',
     });
     return;
+  }
+
+  // Handle text Yes/No confirmation for duplicate order in this group
+  const pendingDupId = pendingDuplicateByChat.get(String(chatId));
+  if (pendingDupId && text) {
+    const trimmedAns = text.trim();
+    const isYes = /^(?:yes|y|បាទ|ចាស|ចា៎|យល់ព្រម)$/i.test(trimmedAns);
+    const isNo = /^(?:no|n|ទេ|អត់|លុប|cancel)$/i.test(trimmedAns);
+    if (isYes || isNo) {
+      const pending = pendingDuplicateOrders.get(pendingDupId);
+      pendingDuplicateOrders.delete(pendingDupId);
+      pendingDuplicateByChat.delete(String(chatId));
+      if (pending) {
+        if (isYes) {
+          await finalizePendingTelegramOrder({ bot, pending });
+        } else {
+          await bot.sendMessage(
+            chatId,
+            '🗑️ បានលុបការកុម្ម៉ង់ជាន់គ្នានេះចោលរួចរាល់ចា៎! (មិនបានកត់ត្រាចូលប្រព័ន្ធទេ)',
+            { reply_to_message_id: msg.message_id }
+          );
+        }
+        return;
+      }
+    }
   }
 
   // Quick /setnum <N> command isolated by `${storeId}:${chatId}`
@@ -1296,35 +1649,12 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         }
       }
 
-      const dailyCounterKey = `${storeId}:${chatId}:${todayKey}`;
-      const localDailyCount = Number(db.counters[dailyCounterKey] || 0);
-      let supaDailyCount = 0;
-      if (supabase) {
-        try {
-          const startIso = new Date(`${todayKey}T00:00:00+07:00`).toISOString();
-          const { count } = await supabase
-            .from('orders')
-            .select('id', { count: 'exact', head: true })
-            .eq('store_id', storeId)
-            .like('order_id', `TG-${Math.abs(chatId)}-%`)
-            .gte('created_at', startIso);
-          supaDailyCount = Number(count || 0);
-        } catch {}
-      }
-      const prevCount = Math.max(localDailyCount, supaDailyCount);
-      const nextNum = prevCount + 1;
-      db.counters[dailyCounterKey] = nextNum;
-
-      const orderId = `TG-${Math.abs(chatId)}-${nextNum}-${Date.now().toString().slice(-4)}`;
       const matchedProd = result.sku
         ? products.find((p) => p.sku && p.sku.toLowerCase() === String(result.sku).toLowerCase())
         : null;
       const qty = Math.max(1, Number(result.qty) || 1);
       const wholesaleUnit = Number(matchedProd?.wholesale_price || matchedProd?.price || 0);
       const retailUnit = Number(matchedProd?.price || 0);
-      const textUsdMatch = String(text || '').match(
-        /(?:\$|USD\s*)(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*(?:\$|USD|ដុល្លារ?|រៀល|khr)?(?:(?=\s|$)|(?<=[\d]))/i
-      );
       const explicitPriceMatch = String(text || '').match(
         /(?:\$|USD\s*)(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*(?:\$|USD|ដុល្លារ?)|(?:តម្លៃ|លក់|cod)\s*[:៖]?\s*\$?\s*(\d+(?:\.\d{1,2})?)/i
       );
@@ -1355,171 +1685,82 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         ? `${result.product_name || matchedProd?.name || 'ទំនិញ'} (${result.sku})`
         : result.product_name || 'ទំនិញពី Telegram';
 
-      db.orders.push({
-        orderId,
+      const pendingPayload = {
         storeId,
-        orderNumber: nextNum,
         chatId,
         chatTitle,
         senderName,
+        senderUsername: msg.from?.username || '',
+        userKey,
+        replyToMessageId: msg.message_id,
+        todayKey,
+        botConfig,
+        result,
+        matchedProd,
+        qty,
+        unitPrice,
+        totalPrice,
+        codPrice,
+        productName,
+        priceBreakdownMatch,
+        hasStatedPrice,
+      };
+
+      const dupOrder = await findDuplicateTelegramOrder({
+        storeId,
+        chatId,
+        phone: result.phone,
         sku: result.sku,
         productName,
-        price: totalPrice,
-        codPrice,
-        phone: result.phone,
         size: result.size,
         color: result.color,
-        qty,
         location: result.location,
-        status: 'Pending',
-        createdAt: new Date().toISOString(),
-      });
-      saveOrders(db);
-
-      if (userKey) {
-        const pMap = customerProfilesByStore.get(storeId) || new Map();
-        const prevP = pMap.get(userKey) || { name: senderName, orderCount: 0 };
-        pMap.set(userKey, {
-          name: senderName,
-          username: senderUsername || prevP.username || '',
-          orderCount: (Number(prevP.orderCount) || 0) + 1,
-          lastSku: result.sku || prevP.lastSku || '',
-          lastSize: result.size || prevP.lastSize || '',
-          lastLocation: result.location || prevP.lastLocation || '',
-          lastPhone: result.phone || prevP.lastPhone || '',
-          lastSeenAt: new Date().toISOString(),
-        });
-        customerProfilesByStore.set(storeId, pMap);
-        dirtyChatHistoryStores.add(storeId);
-      }
-
-      const supaRes = await saveOrderToSupabase({
-        order_id: orderId,
-        store_id: storeId,
-        customer_name: `${chatTitle} (#${nextNum})`,
-        phone: result.phone || '',
-        phone_number: result.phone || '',
-        address: result.location || '',
-        delivery_address: result.location || '',
-        total_amount: totalPrice,
-        subtotal: totalPrice,
-        discount: 0,
-        payment_method: 'TELEGRAM_GROUP',
-        status: 'Pending',
-        order_type: 'telegram',
-        note: priceBreakdownMatch
-          ? `COD: ${priceBreakdownMatch[0].trim()}`
-          : (hasStatedPrice ? `COD: $${codPrice}` : (botConfig.prioritizeWholesale ? 'COD: NONE' : '')),
-        items: [
-          {
-            id: matchedProd?.id || undefined,
-            name: productName,
-            sku: result.sku || '',
-            size: result.size || '',
-            color: result.color || '',
-            qty,
-            price: unitPrice,
-            image: matchedProd?.image_url || '',
-            image_url: matchedProd?.image_url || '',
-          },
-        ],
-        created_at: new Date().toISOString(),
+        comparePrice: hasStatedPrice ? codPrice : totalPrice,
       });
 
-      let stockRes = null;
-      if (matchedProd && botConfig.autoDeductStock !== false) {
-        stockRes = await deductStockInSupabase({
-          storeId,
-          product: matchedProd,
-          size: result.size,
-          color: result.color,
-          qty,
-        });
-      }
+      if (dupOrder) {
+        const dupId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        pendingDuplicateOrders.set(dupId, pendingPayload);
+        pendingDuplicateByChat.set(String(chatId), dupId);
+        setTimeout(() => {
+          pendingDuplicateOrders.delete(dupId);
+          if (pendingDuplicateByChat.get(String(chatId)) === dupId) {
+            pendingDuplicateByChat.delete(String(chatId));
+          }
+        }, 10 * 60 * 1000);
 
-      let reply = `✅ ទទួលបានការកុម្ម៉ង់ **#${nextNum}**\n`;
-      if (result.sku || result.product_name) reply += `📦 ម៉ូត៖ ${productName}\n`;
-      if (result.phone) reply += `📞 លេខទូរស័ព្ទ៖ ${result.phone}\n`;
-      if (result.size) reply += `👟 Size៖ ${result.size}${result.color ? ` | ពណ៌៖ ${result.color}` : ''}\n`;
-      if (result.location) reply += `📍 ទីតាំង៖ ${result.location}\n`;
-      if (supaRes.ok) reply += `🌐 បានបញ្ជូនចូលប្រពន្ធ័រួចរាល់!\n`;
-      if (stockRes?.ok) {
-        const rem = stockRes.variantInfo ? stockRes.variantInfo.remaining : stockRes.remainingProductQty;
-        if (rem !== null && rem !== undefined) {
-          reply += `📉 កាត់ស្តុករួចរាល់ (នៅសល់៖ ${rem})\n`;
-        }
-      }
-      if (result.missing_info && result.missing_info.length > 0) {
-        reply += `\n⚠️ ខ្វះព័ត៌មាន៖ ${result.missing_info.join(', ')}`;
-      }
-
-      if (botConfig.prioritizeWholesale) {
         const fmtP = (n) => Number(n).toFixed(2).replace(/\.00$/, '');
-        const wholesaleFmt = fmtP(totalPrice);
-
-        let groupTotalItems = 0;
-        let groupUnpaidTotal = 0;
-        let queriedFromSupa = false;
-        const todayKeyPP = toPhnomPenhDateKey(new Date());
-        const todayStartIsoPP = new Date(`${todayKeyPP}T00:00:00+07:00`).toISOString();
-
-        if (supabase && storeId) {
-          try {
-            const { data: grpOrders } = await supabase
-              .from('orders')
-              .select('order_id, total_amount, status, items')
-              .eq('store_id', storeId)
-              .like('order_id', `TG-${Math.abs(chatId)}-%`)
-              .gte('created_at', todayStartIsoPP)
-              .neq('status', 'Cancelled');
-            if (Array.isArray(grpOrders)) {
-              queriedFromSupa = true;
-              let sawCurrent = false;
-              for (const o of grpOrders) {
-                if (o.order_id === orderId) sawCurrent = true;
-                const itemsArr = Array.isArray(o.items) ? o.items : [];
-                const oQty = itemsArr.length > 0
-                  ? itemsArr.reduce((s, it) => s + (Number(it.qty) || 1), 0)
-                  : 1;
-                groupTotalItems += oQty;
-                if (String(o.status || 'Pending').toLowerCase() === 'pending') {
-                  groupUnpaidTotal += Number(o.total_amount || 0);
-                }
-              }
-              if (!sawCurrent) {
-                groupTotalItems += qty;
-                groupUnpaidTotal += totalPrice;
-              }
-            }
-          } catch (_) {}
-        }
-
-        if (!queriedFromSupa) {
-          const localGrp = db.orders.filter(
-            (o) =>
-              String(o.chatId) === String(chatId) &&
-              String(o.status || 'Pending').toLowerCase() !== 'cancelled' &&
-              toPhnomPenhDateKey(new Date(o.created_at || o.timestamp || Date.now())) === todayKeyPP
-          );
-          groupTotalItems = localGrp.reduce((s, o) => s + (Number(o.qty) || 1), 0);
-          groupUnpaidTotal = localGrp
-            .filter((o) => String(o.status || 'Pending').toLowerCase() === 'pending')
-            .reduce((s, o) => s + (Number(o.price) || 0), 0);
-        }
-
-        const unpaidFmt = fmtP(groupUnpaidTotal);
-        reply =
-          `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់\n` +
-          `📦 ចំនួនសរុប៖ **${groupTotalItems} ទំនិញ**\n` +
+        const dupPriceText = priceBreakdownMatch
+          ? priceBreakdownMatch[0].trim()
+          : hasStatedPrice
+          ? `$${fmtP(codPrice)}`
+          : `$${fmtP(totalPrice)}`;
+        const confirmMsg =
+          `⚠️ **រកឃើញការកុម្ម៉ង់ជាន់គ្នា!** (មានក្នុងប្រព័ន្ធរួចហើយ)\n` +
           `━━━━━━━━━━━━━━━━━━\n` +
-          `💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចា៎! ✨\n` +
-          `💵 ប្រាក់មិនទាន់បានបង់លុយសរុប៖ **$${unpaidFmt}**`;
+          `📦 ម៉ូត៖ ${productName}\n` +
+          `📞 លេខទូរស័ព្ទ៖ ${result.phone || '-'}\n` +
+          (result.size ? `👟 Size៖ ${result.size}${result.color ? ` | ពណ៌៖ ${result.color}` : ''}\n` : '') +
+          `📍 ទីតាំង៖ ${result.location || '-'}\n` +
+          `💵 តម្លៃ៖ ${dupPriceText}\n\n` +
+          `❓ តើបងចង់ទទួលយកការកុម្ម៉ង់នេះ ឬលុបចោល? (សូមចុចប៊ូតុង **Yes** ឬ **No**)`;
+
+        await bot.sendMessage(chatId, confirmMsg, {
+          reply_to_message_id: msg.message_id,
+          parse_mode: 'Markdown',
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: '✅ Yes (ទទួលកុម្ម៉ង់)', callback_data: `dup_yes:${dupId}` },
+                { text: '❌ No (លុបចោល)', callback_data: `dup_no:${dupId}` },
+              ],
+            ],
+          },
+        });
+        return;
       }
 
-      await bot.sendMessage(chatId, reply, {
-        reply_to_message_id: msg.message_id,
-        parse_mode: 'Markdown',
-      });
+      await finalizePendingTelegramOrder({ bot, pending: pendingPayload });
     } else if (result.type === 'payment') {
       if (botConfig.enablePaymentSlipCheck === false) return;
 
@@ -1886,6 +2127,53 @@ function enqueueChatTask(chatId, fn) {
 }
 
   bot.on('message', (msg) => enqueueChatTask(msg.chat.id, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg })));
+  bot.on('callback_query', async (query) => {
+    const data = String(query.data || '');
+    const cId = query.message?.chat?.id;
+    const msgId = query.message?.message_id;
+    if (!cId || (!data.startsWith('dup_yes:') && !data.startsWith('dup_no:'))) return;
+
+    await bot.answerCallbackQuery(query.id).catch(() => {});
+    const isYes = data.startsWith('dup_yes:');
+    const dupId = data.split(':')[1] || '';
+
+    enqueueChatTask(cId, async () => {
+      const pending = pendingDuplicateOrders.get(dupId);
+      pendingDuplicateOrders.delete(dupId);
+      if (pendingDuplicateByChat.get(String(cId)) === dupId) {
+        pendingDuplicateByChat.delete(String(cId));
+      }
+
+      if (!pending) {
+        if (msgId) {
+          await bot.editMessageText('⌛ សំណើបញ្ជាក់ការកុម្ម៉ង់នេះផុតកំណត់ ឬត្រូវបានចាត់ការរួចហើយចា៎។', {
+            chat_id: cId,
+            message_id: msgId,
+          }).catch(() => {});
+        }
+        return;
+      }
+
+      if (isYes) {
+        if (msgId) {
+          await bot.editMessageText('✅ បានជ្រើសរើស **Yes** — កំពុងកត់ត្រាការកុម្ម៉ង់ជូនចា៎...', {
+            chat_id: cId,
+            message_id: msgId,
+            parse_mode: 'Markdown',
+          }).catch(() => {});
+        }
+        await finalizePendingTelegramOrder({ bot, pending });
+      } else {
+        if (msgId) {
+          await bot.editMessageText('🗑️ បានជ្រើសរើស **No** — លុបការកុម្ម៉ង់ជាន់គ្នានេះចោលរួចរាល់ចា៎! (មិនបានកត់ត្រាចូលប្រព័ន្ធទេ)', {
+            chat_id: cId,
+            message_id: msgId,
+            parse_mode: 'Markdown',
+          }).catch(() => {});
+        }
+      }
+    });
+  });
   activeBotInstances.set(botToken, { bot, storeId: fixedStoreId, isCentral });
   console.log(
     isCentral
