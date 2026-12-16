@@ -136,6 +136,85 @@ async function fetchStoreProducts(storeId) {
   }
 }
 
+async function saveTelegramSlipToSupabase({
+  storeId,
+  chatId,
+  chatTitle,
+  senderName,
+  photoBase64,
+  reference,
+  amount,
+  amountUsd,
+  currency,
+  recipientName,
+  transactionDate,
+  transactionTime,
+  bankMatched,
+  isDuplicate,
+  matchedOrderIds,
+  status,
+}) {
+  if (!supabase || !storeId) return { ok: false };
+  try {
+    let imageUrl = '';
+    if (photoBase64) {
+      const filePath = `telegram-slips/${storeId}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+      const imgBuf = Buffer.from(photoBase64, 'base64');
+      const { error: upErr } = await supabase.storage
+        .from('products')
+        .upload(filePath, imgBuf, { contentType: 'image/jpeg', upsert: false });
+      if (!upErr) {
+        const { data: pub } = supabase.storage.from('products').getPublicUrl(filePath);
+        imageUrl = pub?.publicUrl || '';
+      }
+    }
+
+    const { data: storeRow } = await supabase
+      .from('stores')
+      .select('settings')
+      .eq('id', storeId)
+      .maybeSingle();
+
+    const curSettings = storeRow?.settings && typeof storeRow.settings === 'object' ? storeRow.settings : {};
+    const prevSlips = Array.isArray(curSettings.telegram_slips) ? curSettings.telegram_slips : [];
+
+    const newSlip = {
+      id: `SLIP-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      store_id: storeId,
+      chat_id: String(chatId || ''),
+      group_name: chatTitle || 'Telegram Group',
+      sender_name: senderName || 'Customer',
+      image_url: imageUrl,
+      reference: reference || '',
+      amount: amount || '',
+      amount_usd: Number(amountUsd || 0),
+      currency: currency || 'USD',
+      recipient_name: recipientName || '',
+      transaction_date: transactionDate || '',
+      transaction_time: transactionTime || '',
+      bank_matched: Boolean(bankMatched),
+      is_duplicate: Boolean(isDuplicate),
+      matched_order_ids: Array.isArray(matchedOrderIds) ? matchedOrderIds : [],
+      status: status || 'pending',
+      created_at: new Date().toISOString(),
+    };
+
+    const nextSlips = [newSlip, ...prevSlips].slice(0, 200);
+    await supabase
+      .from('stores')
+      .update({
+        settings: { ...curSettings, telegram_slips: nextSlips },
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', storeId);
+
+    return { ok: true, slip: newSlip };
+  } catch (err) {
+    console.warn(`⚠️ [${storeId}] Could not save Telegram slip:`, err.message);
+    return { ok: false };
+  }
+}
+
 async function saveOrderToSupabase(orderPayload) {
   if (!supabase) return { ok: false, reason: 'No Supabase client' };
   const payload = { ...orderPayload };
@@ -1036,6 +1115,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       }
       if (refRaw) reply += `🔖 Ref៖ \`${refRaw}\`\n`;
 
+      let settledOrderIds = [];
       if (!isDuplicate && unpaidChatOrders.length > 0 && slipAmt > 0) {
         let settledOrders = [];
         if (unpaidChatOrders.length > 1 && totalUnpaidAmt > 0 && Math.abs(slipAmt - totalUnpaidAmt) < 0.05) {
@@ -1050,11 +1130,9 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
             ord.paidAt = new Date().toISOString();
           }
           saveOrders(db);
-          if (supabase) {
-            const orderIds = settledOrders.map((o) => o.orderId).filter(Boolean);
-            if (orderIds.length > 0) {
-              await supabase.from('orders').update({ status: 'Paid' }).in('order_id', orderIds).catch(() => {});
-            }
+          settledOrderIds = settledOrders.map((o) => o.orderId).filter(Boolean);
+          if (supabase && settledOrderIds.length > 0) {
+            await supabase.from('orders').update({ status: 'Paid' }).in('order_id', settledOrderIds).catch(() => {});
           }
           const numList = settledOrders.map((o) => `#${o.orderNumber}`).join(', ');
           reply += `✅ **បង់រួច (ត្រៀមរៀបចំវ៉ាន់)** — កាត់បញ្ជីកុម្ម៉ង់ ${numList} រួចរាល់!\n`;
@@ -1072,6 +1150,25 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       if (bankMatched) {
         reply += `✅ **ផ្ទៀងផ្ទាត់៖** ឃើញលុយចូលក្នុងគ្រុបធនាគាររួចហើយ!\n`;
       }
+
+      await saveTelegramSlipToSupabase({
+        storeId,
+        chatId,
+        chatTitle,
+        senderName,
+        photoBase64,
+        reference: refRaw,
+        amount: result.amount || (slipAmt > 0 ? `$${slipAmt.toFixed(2)}` : ''),
+        amountUsd: slipAmt,
+        currency: isKHR ? 'KHR' : 'USD',
+        recipientName: result.recipient_name || '',
+        transactionDate: result.transaction_date || todayKey,
+        transactionTime: result.transaction_time || '',
+        bankMatched: Boolean(bankMatched),
+        isDuplicate: Boolean(isDuplicate),
+        matchedOrderIds: settledOrderIds,
+        status: isDuplicate ? 'duplicate' : settledOrderIds.length > 0 || bankMatched ? 'verified' : 'pending',
+      });
 
       if (!isDuplicate && slipKey) {
         db.usedSlips[slipKey] = {

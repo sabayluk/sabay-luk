@@ -63,7 +63,7 @@ function createDefaultConfig(store) {
   };
 }
 
-export default function JenyBotManagerView({ activeStore, onNotify }) {
+export default function JenyBotManagerView({ activeStore, onNotify, initialSection = 'settings' }) {
   const storeId = activeStore?.id || 'store_default_sabayluk';
   const storeName = activeStore?.name || 'SABAY LUK';
   const [loading, setLoading] = useState(true);
@@ -71,7 +71,46 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
   const [savedNotice, setSavedNotice] = useState('');
   const [showBotToken, setShowBotToken] = useState(false);
 
+  const [section, setSection] = useState(initialSection || 'settings');
+  useEffect(() => {
+    if (initialSection) setSection(initialSection);
+  }, [initialSection]);
+
+  const [telegramSlips, setTelegramSlips] = useState([]);
+  const [telegramOrders, setTelegramOrders] = useState([]);
+  const [loadingTgData, setLoadingTgData] = useState(false);
+  const [slipSearch, setSlipSearch] = useState('');
+  const [slipStatusFilter, setSlipStatusFilter] = useState('all');
+  const [tgOrderSearch, setTgOrderSearch] = useState('');
+  const [tgOrderStatusFilter, setTgOrderStatusFilter] = useState('all');
+  const [lightboxSlip, setLightboxSlip] = useState(null);
+
   const [config, setConfig] = useState(() => createDefaultConfig(activeStore));
+
+  const loadTelegramData = async () => {
+    setLoadingTgData(true);
+    try {
+      const [{ data: storeRow }, { data: ordRows }] = await Promise.all([
+        supabase.from('stores').select('settings').eq('id', storeId).maybeSingle(),
+        supabase
+          .from('orders')
+          .select('*')
+          .eq('store_id', storeId)
+          .or('order_type.eq.telegram,payment_method.eq.TELEGRAM_GROUP')
+          .order('created_at', { ascending: false })
+          .limit(200),
+      ]);
+      const slips = Array.isArray(storeRow?.settings?.telegram_slips)
+        ? storeRow.settings.telegram_slips
+        : [];
+      setTelegramSlips(slips);
+      setTelegramOrders(Array.isArray(ordRows) ? ordRows : []);
+    } catch (err) {
+      console.warn('Could not load Telegram slips/orders:', err?.message);
+    } finally {
+      setLoadingTgData(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -87,7 +126,11 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
           .maybeSingle();
 
         const saved = data?.settings?.jeny_bot_config;
+        const slips = Array.isArray(data?.settings?.telegram_slips)
+          ? data.settings.telegram_slips
+          : [];
         if (active) {
+          setTelegramSlips(slips);
           if (saved) {
             setConfig({
               ...baseDefaults,
@@ -105,10 +148,49 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
       }
     }
     loadBotConfig();
+    loadTelegramData();
     return () => {
       active = false;
     };
   }, [storeId, activeStore]);
+
+  const updateSlipStatus = async (slipId, nextStatus) => {
+    try {
+      const { data: currentRow } = await supabase
+        .from('stores')
+        .select('settings')
+        .eq('id', storeId)
+        .maybeSingle();
+      const curSettings = currentRow?.settings || {};
+      const list = Array.isArray(curSettings.telegram_slips) ? curSettings.telegram_slips : [];
+      const updated = list.map((s) => (s.id === slipId ? { ...s, status: nextStatus } : s));
+      await supabase
+        .from('stores')
+        .update({
+          settings: { ...curSettings, telegram_slips: updated },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', storeId);
+      setTelegramSlips(updated);
+      if (onNotify) {
+        onNotify(nextStatus === 'verified' ? '✅ បានអនុម័ត Slip រួចរាល់!' : '❌ បានបដិសេធ Slip រួចរាល់!');
+      }
+    } catch (err) {
+      alert('❌ មិនអាចកែប្រែស្ថានភាព Slip បានទេ៖ ' + (err?.message || 'Unknown error'));
+    }
+  };
+
+  const updateTelegramOrderStatus = async (orderId, nextStatus) => {
+    try {
+      await supabase.from('orders').update({ status: nextStatus }).eq('order_id', orderId);
+      setTelegramOrders((prev) =>
+        prev.map((o) => (o.order_id === orderId ? { ...o, status: nextStatus } : o))
+      );
+      if (onNotify) onNotify(`✅ បានប្តូរស្ថានភាព ${orderId} ទៅ ${nextStatus}`);
+    } catch (err) {
+      alert('❌ មិនអាចប្តូរស្ថានភាព Order បានទេ៖ ' + (err?.message || 'Unknown error'));
+    }
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -229,6 +311,423 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
           {savedNotice}
         </div>
       )}
+
+      {/* Navigation Tabs: Slips | Telegram Orders | Bot Settings */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-2 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSection('slips')}
+            className={`px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer inline-flex items-center gap-2 ${
+              section === 'slips'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <span>💳</span>
+            <span>បង្កាន់ដៃ Slip & Ref ({telegramSlips.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSection('orders')}
+            className={`px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer inline-flex items-center gap-2 ${
+              section === 'orders'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <span>📦</span>
+            <span>ការកុម្ម៉ង់ Telegram ({telegramOrders.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSection('settings')}
+            className={`px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer inline-flex items-center gap-2 ${
+              section === 'settings'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <span>⚙️</span>
+            <span>កំណត់ Bot & បង្វឹក Jeny</span>
+          </button>
+        </div>
+
+        {(section === 'slips' || section === 'orders') && (
+          <button
+            type="button"
+            onClick={loadTelegramData}
+            disabled={loadingTgData}
+            className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black cursor-pointer transition disabled:opacity-50"
+          >
+            {loadingTgData ? '⏳ កំពុងទាញ...' : '🔄 ទាញទិន្នន័យថ្មី'}
+          </button>
+        )}
+      </div>
+
+      {/* ================= SLIPS TAB ================= */}
+      {section === 'slips' && (() => {
+        const q = slipSearch.trim().toLowerCase();
+        const filteredSlips = telegramSlips.filter((s) => {
+          if (slipStatusFilter !== 'all' && s.status !== slipStatusFilter) return false;
+          if (!q) return true;
+          return (
+            String(s.reference || '').toLowerCase().includes(q) ||
+            String(s.group_name || '').toLowerCase().includes(q) ||
+            String(s.sender_name || '').toLowerCase().includes(q) ||
+            String(s.amount || '').toLowerCase().includes(q) ||
+            String(s.recipient_name || '').toLowerCase().includes(q) ||
+            (Array.isArray(s.matched_order_ids) && s.matched_order_ids.join(' ').toLowerCase().includes(q))
+          );
+        });
+        const verifiedCount = telegramSlips.filter((s) => s.status === 'verified').length;
+        const pendingCount = telegramSlips.filter((s) => s.status === 'pending').length;
+        const dupCount = telegramSlips.filter((s) => s.status === 'duplicate' || s.is_duplicate).length;
+
+        return (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-white border border-slate-200 rounded-2xl p-4">
+                <div className="text-[11px] font-bold text-slate-500">សរុប Slip ទាំងអស់</div>
+                <div className="text-2xl font-black text-slate-900 mt-1">{telegramSlips.length}</div>
+              </div>
+              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4">
+                <div className="text-[11px] font-bold text-emerald-700">✅ បានផ្ទៀងផ្ទាត់</div>
+                <div className="text-2xl font-black text-emerald-800 mt-1">{verifiedCount}</div>
+              </div>
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4">
+                <div className="text-[11px] font-bold text-amber-700">⏳ រង់ចាំពិនិត្យ</div>
+                <div className="text-2xl font-black text-amber-800 mt-1">{pendingCount}</div>
+              </div>
+              <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4">
+                <div className="text-[11px] font-bold text-rose-700">🚨 Slip ស្ទួន</div>
+                <div className="text-2xl font-black text-rose-800 mt-1">{dupCount}</div>
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+              <input
+                type="text"
+                value={slipSearch}
+                onChange={(e) => setSlipSearch(e.target.value)}
+                placeholder="🔍 ស្វែងរកលេខ Ref, ឈ្មោះគ្រុប, អ្នកផ្ញើ, ចំនួនលុយ..."
+                className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold outline-none focus:border-indigo-500"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { key: 'all', label: 'ទាំងអស់' },
+                  { key: 'pending', label: '⏳ រង់ចាំ' },
+                  { key: 'verified', label: '✅ ត្រឹមត្រូវ' },
+                  { key: 'duplicate', label: '🚨 ស្ទួន' },
+                  { key: 'rejected', label: '❌ បដិសេធ' },
+                ].map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setSlipStatusFilter(f.key)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition ${
+                      slipStatusFilter === f.key
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {filteredSlips.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-2">
+                <div className="text-4xl">💳</div>
+                <div className="text-sm font-black text-slate-700">មិនទាន់មានទិន្នន័យ Slip ពី Telegram ទេ</div>
+                <p className="text-xs text-slate-500">
+                  ពេលសមាជិកផ្ញើរូប Slip បង់ប្រាក់ចូលគ្រុប Telegram រូបភាព និងលេខ Ref នឹងមកបង្ហាញនៅទីនេះដោយស្វ័យប្រវត្តិ។
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {filteredSlips.map((slip) => (
+                  <div
+                    key={slip.id}
+                    className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs flex flex-col gap-3"
+                  >
+                    <div className="flex gap-3">
+                      <button
+                        type="button"
+                        onClick={() => slip.image_url && setLightboxSlip(slip)}
+                        className="w-24 h-28 rounded-xl border border-slate-200 bg-slate-100 overflow-hidden shrink-0 flex items-center justify-center cursor-pointer hover:opacity-90"
+                        title="ចុចមើលរូបភាពធំ"
+                      >
+                        {slip.image_url ? (
+                          <img
+                            src={slip.image_url}
+                            alt="Slip"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <span className="text-2xl text-slate-400">🧾</span>
+                        )}
+                      </button>
+
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-base font-black text-slate-900">
+                            {slip.amount || `$${Number(slip.amount_usd || 0).toFixed(2)}`}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                              slip.status === 'verified'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : slip.status === 'duplicate'
+                                ? 'bg-rose-100 text-rose-800'
+                                : slip.status === 'rejected'
+                                ? 'bg-slate-200 text-slate-700'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {slip.status === 'verified'
+                              ? '✅ ត្រឹមត្រូវ'
+                              : slip.status === 'duplicate'
+                              ? '🚨 Slip ស្ទួន'
+                              : slip.status === 'rejected'
+                              ? '❌ បដិសេធ'
+                              : '⏳ រង់ចាំ'}
+                          </span>
+                        </div>
+
+                        <div className="text-xs font-bold text-slate-700 truncate">
+                          👥 {slip.group_name} ({slip.sender_name})
+                        </div>
+
+                        <div className="flex items-center gap-1.5 text-[11px] font-mono bg-slate-100 px-2 py-1 rounded-lg">
+                          <span className="truncate font-bold text-slate-800">
+                            Ref: {slip.reference || 'គ្មាន Ref'}
+                          </span>
+                          {slip.reference && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(slip.reference);
+                                if (onNotify) onNotify(`📋 Copy Ref: ${slip.reference}`);
+                              }}
+                              className="text-indigo-600 hover:text-indigo-800 font-black shrink-0 cursor-pointer"
+                              title="Copy Ref"
+                            >
+                              📋
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="text-[11px] text-slate-500">
+                          📅 {slip.transaction_date || ''}{' '}
+                          {slip.transaction_time || ''}
+                          {slip.bank_matched && (
+                            <span className="ml-1.5 text-emerald-700 font-black">• 🏦 ធនាគារ Match</span>
+                          )}
+                        </div>
+
+                        {Array.isArray(slip.matched_order_ids) && slip.matched_order_ids.length > 0 && (
+                          <div className="text-[11px] font-bold text-indigo-700 truncate">
+                            🔗 Order: {slip.matched_order_ids.join(', ')}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => slip.image_url && setLightboxSlip(slip)}
+                        disabled={!slip.image_url}
+                        className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-xs font-bold cursor-pointer"
+                      >
+                        🔍 មើលរូបធំ
+                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {slip.status !== 'verified' && (
+                          <button
+                            type="button"
+                            onClick={() => updateSlipStatus(slip.id, 'verified')}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
+                          >
+                            ✅ អនុម័ត
+                          </button>
+                        )}
+                        {slip.status !== 'rejected' && (
+                          <button
+                            type="button"
+                            onClick={() => updateSlipStatus(slip.id, 'rejected')}
+                            className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                          >
+                            ❌ បដិសេធ
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* ================= TELEGRAM ORDERS TAB ================= */}
+      {section === 'orders' && (() => {
+        const q = tgOrderSearch.trim().toLowerCase();
+        const filteredOrders = telegramOrders.filter((o) => {
+          const st = String(o.status || 'Pending').toLowerCase();
+          if (tgOrderStatusFilter !== 'all' && st !== tgOrderStatusFilter) return false;
+          if (!q) return true;
+          const itemsStr = Array.isArray(o.items)
+            ? o.items.map((i) => `${i.name || ''} ${i.sku || ''}`).join(' ')
+            : '';
+          return (
+            String(o.order_id || '').toLowerCase().includes(q) ||
+            String(o.customer_name || '').toLowerCase().includes(q) ||
+            String(o.phone || '').toLowerCase().includes(q) ||
+            String(o.address || '').toLowerCase().includes(q) ||
+            itemsStr.toLowerCase().includes(q)
+          );
+        });
+
+        return (
+          <div className="space-y-4">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+              <input
+                type="text"
+                value={tgOrderSearch}
+                onChange={(e) => setTgOrderSearch(e.target.value)}
+                placeholder="🔍 ស្វែងរក Order ID, ឈ្មោះគ្រុប, លេខទូរស័ព្ទ, ទីតាំង, ម៉ូត..."
+                className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold outline-none focus:border-indigo-500"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { key: 'all', label: 'ទាំងអស់' },
+                  { key: 'pending', label: '⏳ Pending' },
+                  { key: 'paid', label: '✅ Paid' },
+                  { key: 'completed', label: '🟢 Completed' },
+                  { key: 'cancelled', label: '❌ Cancelled' },
+                ].map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setTgOrderStatusFilter(f.key)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition ${
+                      tgOrderStatusFilter === f.key
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {filteredOrders.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-2">
+                <div className="text-4xl">📦</div>
+                <div className="text-sm font-black text-slate-700">មិនទាន់មាន Order ពី Telegram ទេ</div>
+              </div>
+            ) : (
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-black">
+                    <tr>
+                      <th className="px-4 py-3">Order ID</th>
+                      <th className="px-4 py-3">គ្រុប / អ្នកកុម្ម៉ង់</th>
+                      <th className="px-4 py-3">លេខទទួល & ទីតាំង</th>
+                      <th className="px-4 py-3">ទំនិញ</th>
+                      <th className="px-4 py-3">បោះដុំ / លក់ (COD)</th>
+                      <th className="px-4 py-3">ស្ថានភាព</th>
+                      <th className="px-4 py-3 text-right">សកម្មភាព</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredOrders.map((ord) => {
+                      const noteStr = String(ord.note || '');
+                      const codMatch = noteStr.match(/COD:\s*\$?([\d.]+)/i);
+                      const noCod = /COD:\s*NONE/i.test(noteStr);
+                      const itemsText = Array.isArray(ord.items)
+                        ? ord.items.map((i) => `${i.name || 'ទំនិញ'} x${i.quantity || i.qty || 1}`).join(', ')
+                        : '';
+                      return (
+                        <tr key={ord.id || ord.order_id} className="hover:bg-slate-50/80">
+                          <td className="px-4 py-3 font-mono font-bold text-slate-900 whitespace-nowrap">
+                            <div>{ord.order_id}</div>
+                            <div className="text-[10px] text-slate-400 font-sans">
+                              {ord.created_at ? new Date(ord.created_at).toLocaleString() : ''}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 font-bold text-slate-800">{ord.customer_name}</td>
+                          <td className="px-4 py-3">
+                            <div className="font-black text-slate-900">{ord.phone || '-'}</div>
+                            <div className="text-[11px] text-slate-500 max-w-[200px] truncate">{ord.address || '-'}</div>
+                          </td>
+                          <td className="px-4 py-3 font-bold text-slate-700 max-w-[200px] truncate">{itemsText || '-'}</td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <div className="font-black text-emerald-700">
+                              បោះដុំ: ${Number(ord.total_amount || 0).toFixed(2)}
+                            </div>
+                            <div className="text-[11px] font-bold text-slate-500">
+                              {noCod
+                                ? 'លក់: អត់ដាក់'
+                                : codMatch
+                                ? `COD: $${Number(codMatch[1]).toFixed(2)}`
+                                : ''}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-black ${
+                                String(ord.status).toLowerCase() === 'paid'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : String(ord.status).toLowerCase() === 'completed'
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : String(ord.status).toLowerCase() === 'cancelled'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {ord.status || 'Pending'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                            {String(ord.status).toLowerCase() === 'pending' && (
+                              <button
+                                type="button"
+                                onClick={() => updateTelegramOrderStatus(ord.order_id, 'Paid')}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer"
+                              >
+                                ✅ Paid
+                              </button>
+                            )}
+                            {String(ord.status).toLowerCase() === 'paid' && (
+                              <button
+                                type="button"
+                                onClick={() => updateTelegramOrderStatus(ord.order_id, 'Completed')}
+                                className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-black cursor-pointer"
+                              >
+                                🟢 ជោគជ័យ
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* ================= BOT SETTINGS TAB ================= */}
+      {section === 'settings' && (
+        <>
 
       {/* 0. Store-Specific Telegram Bot & Group Isolation */}
       <div className="bg-white rounded-2xl border-2 border-indigo-200 p-5 shadow-xs space-y-4">
@@ -547,6 +1046,46 @@ export default function JenyBotManagerView({ activeStore, onNotify }) {
           </button>
         </div>
       </div>
+        </>
+      )}
+
+      {/* Full-size Slip Image Lightbox */}
+      {lightboxSlip && (
+        <div
+          onClick={() => setLightboxSlip(null)}
+          className="fixed inset-0 z-[9999] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-lg w-full p-4 space-y-3 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+              <div>
+                <div className="text-sm font-black text-slate-900">
+                  💳 {lightboxSlip.amount || `$${Number(lightboxSlip.amount_usd || 0).toFixed(2)}`} — {lightboxSlip.group_name}
+                </div>
+                <div className="text-xs text-slate-500 font-mono">
+                  Ref: {lightboxSlip.reference || 'គ្មាន Ref'} • {lightboxSlip.transaction_date} {lightboxSlip.transaction_time}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLightboxSlip(null)}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            {lightboxSlip.image_url && (
+              <img
+                src={lightboxSlip.image_url}
+                alt="Slip Full"
+                className="w-full max-h-[70vh] object-contain rounded-xl bg-slate-100"
+              />
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

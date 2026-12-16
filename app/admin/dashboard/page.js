@@ -46533,6 +46533,7 @@ export default function UnifiedAdminDashboard() {
                   { id: 'cover', name: isEn ? 'Store Cover' : 'គ្រប់គ្រង Cover ហាង', icon: '🖼️', perm: 'storefront', iconColor: 'text-pink-400' },
                   { id: 'settings', name: isEn ? 'Store Info & Logo' : 'កំណត់ហាង & Logo', icon: '🏪', perm: 'settings', iconColor: 'text-orange-400' },
                   { id: 'invoice', name: isEn ? 'Invoice Settings' : 'កំណត់វិក្កយបត្រ', icon: '🧾', perm: 'invoice', iconColor: 'text-rose-400' },
+                  { id: 'telegram_slips', name: isEn ? 'Telegram Slips & Orders' : 'Slip & Order Telegram', icon: '💳', perm: 'orders', tag: 'TG', iconColor: 'text-emerald-400' },
                   { id: 'jeny_bot', name: isEn ? 'Jeny AI Bot' : 'គ្រប់គ្រង AI Bot (Jeny)', icon: '🤖', perm: 'api', tag: 'AI', iconColor: 'text-sky-400' },
                   { id: 'api', name: isEn ? 'API & Telegram Bot' : 'ការតភ្ជាប់ (API & Bot)', icon: '🔌', perm: 'api', iconColor: 'text-violet-400' }
                 ]
@@ -46940,6 +46941,7 @@ export default function UnifiedAdminDashboard() {
                    activeTab === 'loyalty_system' ? 'ប្រព័ន្ធ Loyalty & Rewards' :
                    activeTab === 'expenses' ? 'កត់ត្រាចំណាយ' :
                    activeTab === 'settings' ? 'ការកំណត់ហាង' :
+                   activeTab === 'telegram_slips' ? 'គ្រប់គ្រង Slip & Order Telegram' :
                    activeTab === 'jeny_bot' ? 'គ្រប់គ្រង AI Bot (Jeny)' :
                    activeTab === 'upgrade_plan' ? 'ដំឡើងគម្រោង' :
                    'ផ្ទាំងគ្រប់គ្រង'}
@@ -47354,8 +47356,11 @@ export default function UnifiedAdminDashboard() {
         {!isStorePlanLockedToPaymentTab && activeTab === 'feedbacks' && hasStaffPermission('feedbacks') && FeedbacksView()}
         {!isStorePlanLockedToPaymentTab && activeTab === 'coupons' && hasStaffPermission('storefront') && CouponsManagementView()}
         {!isStorePlanLockedToPaymentTab && activeTab === 'api' && hasStaffPermission('api') && ApiView()}
+        {!isStorePlanLockedToPaymentTab && activeTab === 'telegram_slips' && hasStaffPermission('orders') && (
+          <JenyBotManagerView activeStore={activeStore} onNotify={(m) => setToastNotification(m)} initialSection="slips" />
+        )}
         {!isStorePlanLockedToPaymentTab && activeTab === 'jeny_bot' && hasStaffPermission('api') && (
-          <JenyBotManagerView activeStore={activeStore} onNotify={(m) => setToastNotification(m)} />
+          <JenyBotManagerView activeStore={activeStore} onNotify={(m) => setToastNotification(m)} initialSection="settings" />
         )}
         {!isStorePlanLockedToPaymentTab && activeTab === 'settings' && hasStaffPermission('settings') && StoreSettingsView()}
         {!isStorePlanLockedToPaymentTab && activeTab === 'invoice' && hasStaffPermission('invoice') && InvoiceSettingsView()}

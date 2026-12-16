@@ -427,6 +427,7 @@ export async function POST(request) {
       if (refRaw) reply += `🔖 Ref៖ \`${refRaw}\`\n`;
       if (bankMatched) reply += `✅ **ផ្ទៀងផ្ទាត់៖** ឃើញលុយចូលក្នុងគ្រុបធនាគាររួចហើយ!\n`;
 
+      let matchedOrderIds = [];
       if (!isDuplicate && supabase && slipAmt > 0) {
         const { data: unpaid } = await supabase
           .from('orders')
@@ -438,9 +439,59 @@ export async function POST(request) {
           .limit(10);
         const matchOne = (unpaid || []).find((o) => Math.abs(Number(o.total_amount) - slipAmt) < 0.05);
         if (matchOne) {
+          matchedOrderIds = [matchOne.order_id];
           await supabase.from('orders').update({ status: 'Paid' }).eq('order_id', matchOne.order_id);
           reply += `✅ **បង់រួច (ត្រៀមរៀបចំវ៉ាន់)** — Approve លើ Website រួចរាល់!\n`;
         }
+      }
+
+      if (supabase) {
+        try {
+          let imageUrl = '';
+          if (photoBase64) {
+            const filePath = `telegram-slips/${storeId}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+            const imgBuf = Buffer.from(photoBase64, 'base64');
+            const { error: upErr } = await supabase.storage
+              .from('products')
+              .upload(filePath, imgBuf, { contentType: 'image/jpeg', upsert: false });
+            if (!upErr) {
+              const { data: pub } = supabase.storage.from('products').getPublicUrl(filePath);
+              imageUrl = pub?.publicUrl || '';
+            }
+          }
+          const { data: storeRow } = await supabase
+            .from('stores')
+            .select('settings')
+            .eq('id', storeId)
+            .maybeSingle();
+          const curSettings = storeRow?.settings && typeof storeRow.settings === 'object' ? storeRow.settings : {};
+          const prevSlips = Array.isArray(curSettings.telegram_slips) ? curSettings.telegram_slips : [];
+          const newSlip = {
+            id: `SLIP-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            store_id: storeId,
+            chat_id: String(chatId || ''),
+            group_name: chatTitle || 'Telegram Group',
+            sender_name: msg.from?.first_name || 'Customer',
+            image_url: imageUrl,
+            reference: refRaw || '',
+            amount: result.amount || (slipAmt > 0 ? `$${slipAmt.toFixed(2)}` : ''),
+            amount_usd: Number(slipAmt.toFixed(2)),
+            currency: isKHR ? 'KHR' : 'USD',
+            recipient_name: result.recipient_name || '',
+            transaction_date: result.transaction_date || todayKey,
+            transaction_time: result.transaction_time || '',
+            bank_matched: Boolean(bankMatched),
+            is_duplicate: Boolean(isDuplicate),
+            matched_order_ids: matchedOrderIds,
+            status: isDuplicate ? 'duplicate' : matchedOrderIds.length > 0 || bankMatched ? 'verified' : 'pending',
+            created_at: new Date().toISOString(),
+          };
+          const nextSlips = [newSlip, ...prevSlips].slice(0, 200);
+          await supabase
+            .from('stores')
+            .update({ settings: { ...curSettings, telegram_slips: nextSlips }, updated_at: new Date().toISOString() })
+            .eq('id', storeId);
+        } catch {}
       }
 
       await tgCall(BOT_TOKEN, 'sendMessage', {
