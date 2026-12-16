@@ -1704,7 +1704,16 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       let sentVoice = false;
 
       if (replyMode !== 'text_only') {
-        const voiceBuf = await synthesizeKhmerVoice(replyText);
+        await bot.sendChatAction(chatId, 'record_voice').catch(() => {});
+        const recTimer = setInterval(() => {
+          bot.sendChatAction(chatId, 'record_voice').catch(() => {});
+        }, 4000);
+        let voiceBuf = null;
+        try {
+          voiceBuf = await synthesizeKhmerVoice(replyText);
+        } finally {
+          clearInterval(recTimer);
+        }
         if (voiceBuf) {
           await bot
             .sendVoice(
