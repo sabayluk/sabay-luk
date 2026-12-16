@@ -2746,7 +2746,16 @@ function enqueueChatTask(chatId, fn) {
       return;
     }
 
-    // Merge consecutive messages from the same sender into one complete message
+    const photoMsgs = list.filter((m) => Array.isArray(m.photo) && m.photo.length > 0);
+    if (photoMsgs.length >= 2) {
+      // Multiple photos (e.g. 2-3 Slips sent back-to-back or as an album) -> check EVERY ONE 1 by 1 without skipping!
+      for (const m of list) {
+        enqueueChatTask(m.chat.id, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg: m }));
+      }
+      return;
+    }
+
+    // Merge consecutive messages (e.g. 1 product photo + phone + size + location) from the same sender
     const texts = [];
     let photoMsg = null;
     let voiceMsg = null;
@@ -2795,7 +2804,7 @@ function enqueueChatTask(chatId, fn) {
     if (existing) {
       clearTimeout(existing.timer);
       existing.msgs.push(msg);
-      if (existing.msgs.length >= 6) {
+      if (existing.msgs.length >= 12) {
         flushBurst(bKey);
         return;
       }
