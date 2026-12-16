@@ -4,6 +4,7 @@ import path from 'path';
 import TelegramBot from 'node-telegram-bot-api';
 import { GoogleGenAI } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
+import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 
 const defaultToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
 const defaultGeminiKey = (process.env.GEMINI_API_KEY || '').trim();
@@ -544,6 +545,29 @@ async function deductStockInSupabase({ storeId, product, size, color, qty = 1 })
     return { ok: true, variantInfo, remainingProductQty };
   } catch (err) {
     return { ok: false, reason: err.message };
+  }
+}
+
+async function synthesizeKhmerVoice(rawText) {
+  const cleanText = String(rawText || '')
+    .replace(/[*_`~]/g, '')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleanText) return null;
+  try {
+    const tts = new MsEdgeTTS();
+    await tts.setMetadata('km-KH-SreymomNeural', OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const { audioStream } = tts.toStream(cleanText.slice(0, 450));
+    const chunks = [];
+    for await (const chunk of audioStream) {
+      chunks.push(chunk);
+    }
+    const buf = Buffer.concat(chunks);
+    return buf.length > 0 ? buf : null;
+  } catch (err) {
+    console.warn('⚠️ Edge TTS error:', err?.message || err);
+    return null;
   }
 }
 
@@ -1206,6 +1230,19 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       await bot.sendMessage(chatId, replyText, { reply_to_message_id: msg.message_id });
 
       const asksPhotoOrSku = /រូប|photo|pic|image|កូដ|sku|[a-z]{1,4}-\d{2,4}/i.test(text || '');
+      if (botConfig.enableVoiceSupport !== false && (hasVoice || (!asksPhotoOrSku && replyText.length <= 450))) {
+        const voiceBuf = await synthesizeKhmerVoice(replyText);
+        if (voiceBuf) {
+          await bot
+            .sendVoice(
+              chatId,
+              voiceBuf,
+              { reply_to_message_id: msg.message_id },
+              { filename: 'jeny-voice.mp3', contentType: 'audio/mpeg' }
+            )
+            .catch(() => {});
+        }
+      }
       if (asksPhotoOrSku) {
         const candidateSkus = new Set([
           ...(Array.isArray(result.send_product_skus) ? result.send_product_skus : []),
