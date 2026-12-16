@@ -971,13 +971,13 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         const codFmt = codPrice.toFixed(2).replace(/\.00$/, '');
         const wholesaleFmt = totalPrice.toFixed(2).replace(/\.00$/, '');
         reply =
-          `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់` +
-          (codPrice !== totalPrice ? ` (តម្លៃលើកញ្ចប់ **$${codFmt}**)` : '') +
-          `។\n💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចាស!\n` +
+          `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់។\n` +
+          `💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចាស!\n` +
           (result.sku || result.product_name ? `📦 ម៉ូត៖ ${productName}\n` : '') +
           (result.phone ? `📞 លេខទូរស័ព្ទ៖ ${result.phone}\n` : '') +
           (result.size ? `👟 Size៖ ${result.size}${result.color ? ` | ពណ៌៖ ${result.color}` : ''}\n` : '') +
-          (result.location ? `📍 ទីតាំង៖ ${result.location}\n` : '');
+          (result.location ? `📍 ទីតាំង៖ ${result.location}\n` : '') +
+          `💵 តម្លៃ៖ $${codFmt}`;
       }
 
       await bot.sendMessage(chatId, reply, {
