@@ -1114,6 +1114,7 @@ function hasAdminCommandSignal(text, msg) {
 // Pending duplicate order confirmations awaiting Yes / No
 const pendingDuplicateOrders = new Map(); // dupId -> payload
 const pendingDuplicateByChat = new Map(); // chatId -> dupId
+const incompleteOrderByChat = new Map(); // chatId -> { orderId, orderNumber, storeId, phone, size, location, missingPhone, invalidPhone, missingSize, missingLocation, expiresAt }
 
 function normalizeDupStr(v) {
   return String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -1433,6 +1434,40 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
       `💵 ប្រាក់មិនទាន់បានបង់លុយសរុប៖ **$${unpaidFmt}**`;
   }
 
+  // Missing-Info & Invalid Phone Error Resolver
+  const phoneDigits = String(result.phone || '').replace(/\D/g, '');
+  const isValidKhPhone = /^0\d{8,9}$/.test(phoneDigits);
+  const missingPhone = !phoneDigits;
+  const invalidPhone = Boolean(phoneDigits) && !isValidKhPhone;
+  const missingSize = !String(result.size || '').trim();
+  const missingLocation = !String(result.location || '').trim();
+
+  if (missingPhone || invalidPhone || missingSize || missingLocation) {
+    const issues = [];
+    if (missingPhone) issues.push('📞 លេខទូរស័ព្ទ (មិនទាន់ដាក់)');
+    else if (invalidPhone) issues.push(`📞 លេខទូរស័ព្ទ "${result.phone}" ខុសខ្ទង់ (${phoneDigits.length} ខ្ទង់ — លេខខ្មែរត្រូវមាន 9–10 ខ្ទង់)`);
+    if (missingSize) issues.push('👟 Size');
+    if (missingLocation) issues.push('📍 ទីតាំងដឹកជញ្ជូន');
+
+    incompleteOrderByChat.set(String(chatId), {
+      orderId,
+      orderNumber: nextNum,
+      storeId,
+      phone: result.phone || '',
+      size: result.size || '',
+      location: result.location || '',
+      missingPhone,
+      invalidPhone,
+      missingSize,
+      missingLocation,
+      expiresAt: Date.now() + 30 * 60 * 1000,
+    });
+
+    reply += `\n\n⚠️ **ខ្វះ / ខុសព័ត៌មាន៖** ${issues.join(' • ')}\n👉 សូមបង Reply បំពេញមកអូនវិញ អូននឹងកែចូលកុម្ម៉ង់ **#${nextNum}** ជូនស្វ័យប្រវត្តិចា៎!`;
+  } else {
+    incompleteOrderByChat.delete(String(chatId));
+  }
+
   await bot.sendMessage(chatId, reply, {
     reply_to_message_id: replyToMessageId,
     parse_mode: 'Markdown',
@@ -1535,6 +1570,115 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     }
     if (!hasAdminCommandSignal(text, msg)) {
       return;
+    }
+  }
+
+  // Handle reply to fill missing/invalid info on an existing incomplete order (no duplicate order created)
+  const incOrd = incompleteOrderByChat.get(String(chatId));
+  if (incOrd && incOrd.expiresAt > Date.now() && text && !hasPhoto && !hasVoice) {
+    const tTrim = text.trim();
+    const isReplyToBot = Boolean(msg.reply_to_message?.from?.is_bot);
+    const phoneMatch = tTrim.match(/\b(0\d{8,9})\b/);
+    const sizeMatch = tTrim.match(/^(?:size\s*[:៖]?\s*)?(\d{2}|XS|S|M|L|XL|XXL)$/i);
+    const looksLikeShortFix =
+      isReplyToBot ||
+      ((incOrd.missingPhone || incOrd.invalidPhone) && Boolean(phoneMatch) && tTrim.length <= 24) ||
+      (incOrd.missingSize && Boolean(sizeMatch) && tTrim.length <= 16);
+
+    if (looksLikeShortFix) {
+      let updatedAny = false;
+      const updatesNote = [];
+
+      if ((incOrd.missingPhone || incOrd.invalidPhone) && phoneMatch) {
+        incOrd.phone = phoneMatch[1];
+        incOrd.missingPhone = false;
+        incOrd.invalidPhone = false;
+        updatedAny = true;
+        updatesNote.push(`📞 លេខទូរស័ព្ទ៖ **${incOrd.phone}**`);
+      } else if ((incOrd.missingPhone || incOrd.invalidPhone) && /^\d+$/.test(tTrim.replace(/\s+/g, ''))) {
+        const badDigits = tTrim.replace(/\D/g, '');
+        if (badDigits.length < 9 || badDigits.length > 10 || !badDigits.startsWith('0')) {
+          await bot.sendMessage(
+            chatId,
+            `⚠️ លេខ "${tTrim}" នៅតែខុសខ្ទង់ចា៎ (${badDigits.length} ខ្ទង់)! លេខទូរស័ព្ទខ្មែរត្រូវចាប់ផ្ដើមពី 0 និងមាន 9 ឬ 10 ខ្ទង់ សូមផ្ញើម្ដងទៀតណាបង 🙏`,
+            { reply_to_message_id: msg.message_id }
+          );
+          return;
+        }
+      }
+
+      if (incOrd.missingSize && sizeMatch) {
+        incOrd.size = sizeMatch[1].toUpperCase();
+        incOrd.missingSize = false;
+        updatedAny = true;
+        updatesNote.push(`👟 Size៖ **${incOrd.size}**`);
+      }
+
+      if (
+        incOrd.missingLocation &&
+        !phoneMatch &&
+        !sizeMatch &&
+        tTrim.length >= 3 &&
+        tTrim.length <= 120 &&
+        !/^(?:សួស្ដី|hello|hi|ok|អរគុណ|បាទ|ចាស|ចា៎)/i.test(tTrim)
+      ) {
+        incOrd.location = tTrim;
+        incOrd.missingLocation = false;
+        updatedAny = true;
+        updatesNote.push(`📍 ទីតាំង៖ **${incOrd.location}**`);
+      }
+
+      if (updatedAny) {
+        const localDb = loadOrders();
+        const locOrd = localDb.orders.find((o) => o.orderId === incOrd.orderId);
+        if (locOrd) {
+          locOrd.phone = incOrd.phone;
+          locOrd.size = incOrd.size;
+          locOrd.location = incOrd.location;
+          saveOrders(localDb);
+        }
+
+        if (supabase && incOrd.storeId) {
+          try {
+            const { data: supaRow } = await supabase
+              .from('orders')
+              .select('items')
+              .eq('order_id', incOrd.orderId)
+              .eq('store_id', incOrd.storeId)
+              .maybeSingle();
+            const itemsArr = Array.isArray(supaRow?.items) ? supaRow.items : [];
+            if (itemsArr[0] && incOrd.size) itemsArr[0].size = incOrd.size;
+            await supabase
+              .from('orders')
+              .update({
+                phone: incOrd.phone || '',
+                phone_number: incOrd.phone || '',
+                address: incOrd.location || '',
+                delivery_address: incOrd.location || '',
+                items: itemsArr,
+              })
+              .eq('order_id', incOrd.orderId)
+              .eq('store_id', incOrd.storeId);
+          } catch (_) {}
+        }
+
+        const stillMissing = [];
+        if (incOrd.missingPhone || incOrd.invalidPhone) stillMissing.push('📞 លេខទូរស័ព្ទ');
+        if (incOrd.missingSize) stillMissing.push('👟 Size');
+        if (incOrd.missingLocation) stillMissing.push('📍 ទីតាំង');
+
+        if (stillMissing.length === 0) {
+          incompleteOrderByChat.delete(String(chatId));
+        }
+
+        await bot.sendMessage(
+          chatId,
+          `✅ បានបំពេញព័ត៌មានចូលកុម្ម៉ង់ **#${incOrd.orderNumber}** រួចរាល់ចា៎!\n${updatesNote.join('\n')}` +
+            (stillMissing.length > 0 ? `\n\n⚠️ នៅខ្វះ៖ ${stillMissing.join(' • ')}` : ''),
+          { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }
+        );
+        return;
+      }
     }
   }
 
