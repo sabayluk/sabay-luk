@@ -20487,40 +20487,42 @@ export default function UnifiedAdminDashboard() {
     const cardCss = isThermalRotated
       ? `
     body { font-family: 'Battambang', sans-serif; background: #fff; display: flex; justify-content: center; padding: 2px; }
-    .thermal-wrap { width: 268px; height: 424px; display: flex; align-items: center; justify-content: center; margin: 0 auto; }
-    .card { width: 420px; height: 264px; flex-shrink: 0; transform: rotate(90deg); transform-origin: center center; border: 8px solid ${borderColor}; border-radius: 18px; padding: 10px 14px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 2px; }
-    .brand { color: ${borderColor}; font-size: 20px; font-weight: 900; line-height: 1; font-family: Georgia, serif; }
-    .brand-sub { color: ${borderColor}; font-size: 10px; font-weight: 800; text-align: right; margin-top: 1px; }
-    .socials { font-size: 9px; font-weight: 700; color: #111; line-height: 1.35; text-align: left; }
-    .title { text-align: center; font-size: 15px; font-weight: 900; margin: 2px 0 6px; color: #111; }
-    .rows { display: flex; flex-direction: column; gap: 5px; }
-    .row { display: flex; align-items: flex-end; gap: 6px; font-size: 11px; font-weight: 700; color: #111; }
-    .label { min-width: 68px; white-space: nowrap; }
-    .line { flex: 1; border-bottom: 1.5px dotted #333; min-height: 16px; padding: 0 3px; font-weight: 700; color: #000; }
-    .paid-box { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 10px; }
-    .box { width: 13px; height: 13px; border: 1.5px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; }
-    .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px; margin: 6px 0 2px; font-size: 10px; font-weight: 700; }
-    .footer { text-align: center; font-size: 10px; font-weight: 700; color: #333; }
+    .thermal-wrap { width: 272px; height: 424px; display: flex; align-items: center; justify-content: center; margin: 0 auto; }
+    .card { width: 420px; height: 270px; flex-shrink: 0; transform: rotate(90deg); transform-origin: center center; border: 8px solid ${borderColor}; border-radius: 18px; padding: 8px 14px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0; }
+    .brand { color: ${borderColor}; font-size: 18px; font-weight: 900; line-height: 1; font-family: Georgia, serif; }
+    .brand-sub { color: ${borderColor}; font-size: 9px; font-weight: 800; text-align: right; margin-top: 1px; }
+    .socials { font-size: 8.5px; font-weight: 700; color: #111; line-height: 1.3; text-align: left; }
+    .title { text-align: center; font-size: 13px; font-weight: 900; margin: 1px 0 4px; color: #111; }
+    .rows { display: flex; flex-direction: column; gap: 4px; }
+    .row { display: flex; align-items: flex-end; gap: 6px; font-size: 10px; font-weight: 700; color: #111; }
+    .label { min-width: 64px; white-space: nowrap; font-size: 10px; }
+    .line { flex: 1; border-bottom: 1.5px dotted #333; min-height: 15px; padding: 0 3px; font-weight: 700; font-size: 10px; color: #000; }
+    .line-highlight { font-size: 15px; font-weight: 900; line-height: 1.2; letter-spacing: 0.2px; }
+    .paid-box { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 9.5px; }
+    .box { width: 12px; height: 12px; border: 1.5px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 9px; }
+    .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px; margin: 4px 0 1px; font-size: 9.5px; font-weight: 700; }
+    .footer { text-align: center; font-size: 9px; font-weight: 700; color: #333; padding-bottom: 1px; }
     @media print { body { padding: 0; } @page { size: 80mm auto; margin: 2mm; } }
       `
       : `
     body { font-family: 'Battambang', sans-serif; background: #fff; display: flex; justify-content: center; padding: 12px; }
     .card { width: ${isLandscape ? '640px' : '420px'}; max-width: 100%; border: ${isLandscape ? '10px' : '14px'} solid ${borderColor}; border-radius: 22px; padding: ${isLandscape ? '14px 18px' : '20px 22px'}; background: #fff; }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: ${isLandscape ? '8px' : '14px'}; }
-    .brand { color: ${borderColor}; font-size: ${isLandscape ? '26px' : '30px'}; font-weight: 900; line-height: 1; font-family: Georgia, serif; }
-    .brand-sub { color: ${borderColor}; font-size: ${isLandscape ? '12px' : '14px'}; font-weight: 800; text-align: right; margin-top: 2px; }
-    .socials { font-size: 11px; font-weight: 700; color: #111; line-height: 1.5; ${isLandscape ? 'display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end;' : ''} }
-    .title { text-align: center; font-size: ${isLandscape ? '19px' : '22px'}; font-weight: 900; margin: ${isLandscape ? '4px 0 12px' : '8px 0 18px'}; color: #111; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: ${isLandscape ? '8px' : '12px'}; }
+    .brand { color: ${borderColor}; font-size: ${isLandscape ? '24px' : '28px'}; font-weight: 900; line-height: 1; font-family: Georgia, serif; }
+    .brand-sub { color: ${borderColor}; font-size: ${isLandscape ? '11px' : '13px'}; font-weight: 800; text-align: right; margin-top: 2px; }
+    .socials { font-size: 10px; font-weight: 700; color: #111; line-height: 1.45; ${isLandscape ? 'display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end;' : ''} }
+    .title { text-align: center; font-size: ${isLandscape ? '17px' : '20px'}; font-weight: 900; margin: ${isLandscape ? '4px 0 10px' : '6px 0 14px'}; color: #111; }
     .rows { ${isLandscape ? 'display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px;' : ''} }
-    .row { display: flex; align-items: flex-end; gap: 8px; margin-bottom: ${isLandscape ? '0' : '14px'}; font-size: ${isLandscape ? '13px' : '14px'}; font-weight: 700; color: #111; }
+    .row { display: flex; align-items: flex-end; gap: 8px; margin-bottom: ${isLandscape ? '0' : '12px'}; font-size: ${isLandscape ? '12px' : '12.5px'}; font-weight: 700; color: #111; }
     .row-full { ${isLandscape ? 'grid-column: 1 / -1;' : ''} }
-    .label { min-width: ${isLandscape ? '82px' : '96px'}; white-space: nowrap; }
-    .line { flex: 1; border-bottom: 2px dotted #333; min-height: 22px; padding: 0 4px; font-weight: 700; color: #000; }
-    .paid-box { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; }
-    .box { width: 16px; height: 16px; border: 2px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
-    .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 16px; margin: ${isLandscape ? '12px 0 8px' : '18px 0 12px'}; font-size: 13px; font-weight: 700; }
-    .footer { text-align: center; font-size: 12px; font-weight: 700; color: #333; margin-top: 6px; }
+    .label { min-width: ${isLandscape ? '78px' : '90px'}; white-space: nowrap; font-size: ${isLandscape ? '11.5px' : '12px'}; }
+    .line { flex: 1; border-bottom: 2px dotted #333; min-height: 20px; padding: 0 4px; font-weight: 700; font-size: ${isLandscape ? '12px' : '12.5px'}; color: #000; }
+    .line-highlight { font-size: ${isLandscape ? '17px' : '18px'}; font-weight: 900; line-height: 1.25; }
+    .paid-box { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 11.5px; }
+    .box { width: 15px; height: 15px; border: 2px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
+    .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 14px; margin: ${isLandscape ? '12px 0 8px' : '16px 0 10px'}; font-size: 11.5px; font-weight: 700; }
+    .footer { text-align: center; font-size: 11px; font-weight: 700; color: #333; margin-top: 6px; }
     @media print { body { padding: 0; } @page { ${isLandscape ? 'size: landscape; margin: 4mm;' : 'margin: 6mm;'} } }
       `;
 
@@ -20538,8 +20540,8 @@ export default function UnifiedAdminDashboard() {
     <div class="title">${escapeDeliveryHtml(tpl.title)}</div>
     <div class="rows">
       <div class="row"><span class="label">លេខអ្នកផ្ញើ</span><span class="line">${escapeDeliveryHtml(data.senderPhone)}</span></div>
-      <div class="row"><span class="label">លេខអ្នកទទួល</span><span class="line">${escapeDeliveryHtml(data.receiverPhone)}</span></div>
-      <div class="row row-full"><span class="label">ទីតាំង</span><span class="line">${escapeDeliveryHtml(data.location)}</span></div>
+      <div class="row"><span class="label">លេខអ្នកទទួល</span><span class="line line-highlight">${escapeDeliveryHtml(data.receiverPhone)}</span></div>
+      <div class="row row-full"><span class="label">ទីតាំង</span><span class="line line-highlight">${escapeDeliveryHtml(data.location)}</span></div>
       <div class="row">
         <span class="label">តម្លៃសរុប</span>
         <span class="line">${escapeDeliveryHtml(data.totalAmt)}</span>
@@ -53420,7 +53422,13 @@ export default function UnifiedAdminDashboard() {
                     </div>
                     <div className="flex items-end gap-2">
                       <span className="min-w-[74px] whitespace-nowrap">លេខអ្នកទទួល</span>
-                      <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1">
+                      <span
+                        className={`flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1 font-black text-black ${
+                          deliveryCardTemplateDraft.orientation === 'thermal-rotated'
+                            ? 'text-[14px] leading-tight'
+                            : 'text-[15px] leading-tight'
+                        }`}
+                      >
                         {deliveryCardDraft.receiverPhone}
                       </span>
                     </div>
@@ -53430,7 +53438,13 @@ export default function UnifiedAdminDashboard() {
                       }`}
                     >
                       <span className="min-w-[74px] whitespace-nowrap">ទីតាំង</span>
-                      <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1">
+                      <span
+                        className={`flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1 font-black text-black ${
+                          deliveryCardTemplateDraft.orientation === 'thermal-rotated'
+                            ? 'text-[13px] leading-tight'
+                            : 'text-[15px] leading-tight'
+                        }`}
+                      >
                         {deliveryCardDraft.location}
                       </span>
                     </div>
