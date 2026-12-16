@@ -42,7 +42,7 @@ const storeConfigsById = new Map();      // storeId -> merged config
 const groupToStoreIdMap = new Map();     // chatId string -> storeId
 const activeBotInstances = new Map();    // botToken -> { bot, storeId, isCentral }
 
-function getDefaultConfig(storeId, storeName = 'SABAY LUK', ownerName = 'បង SNA') {
+function getDefaultConfig(storeId, storeName = 'បង SNA', ownerName = 'បង SNA') {
   return {
     storeId,
     storeName,

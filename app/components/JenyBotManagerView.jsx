@@ -72,7 +72,7 @@ export default function JenyBotManagerView({
   onPrintDeliveryCard = null,
 }) {
   const storeId = activeStore?.id || 'store_default_sabayluk';
-  const storeName = activeStore?.name || 'SABAY LUK';
+  const storeName = activeStore?.name || 'បង SNA';
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
