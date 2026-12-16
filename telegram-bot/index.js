@@ -2438,7 +2438,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           db.pendingBankSlips = db.pendingBankSlips.slice(-100);
         }
         saveOrders(db);
-        reply += `⏳ **កំពុងរង់ចាំលុយចូលគ្រុបធនាគារ (១០ ម៉ោង)!** ពេល Bot ធនាគារលោតសារលុយចូល អូននឹងកាត់បញ្ជីកុម្ម៉ង់ជា **Paid** ស្វ័យប្រវត្តិ ឬ **មេ SNA** អាចចុចប៊ូតុងខាងក្រោមដើម្បីពិនិត្យផ្ទាល់ចា៎!\n`;
+        reply += `⏳ អត់ទាន់ឃើញលុយលោតចូលកុងមេអូនទេ សូមចាំមេអូនមកពិនិត្យផ្ទាល់ចា៎!\n`;
       }
 
       await saveTelegramSlipToSupabase({
@@ -2476,8 +2476,8 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         sendOpts.reply_markup = {
           inline_keyboard: [
             [
-              { text: '✅ ត្រឹមត្រូវ (មេ SNA)', callback_data: `slip_ok:${pendingSlipToken}` },
-              { text: '❌ អត់ត្រឹមត្រូវ (មេ SNA)', callback_data: `slip_bad:${pendingSlipToken}` },
+              { text: '✅ Approve', callback_data: `slip_ok:${pendingSlipToken}` },
+              { text: '❌ Reject', callback_data: `slip_bad:${pendingSlipToken}` },
             ],
           ],
         };
