@@ -934,16 +934,24 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         }
       }
 
-      const counterKey = `${storeId}:${chatId}`;
-      // Backward compatibility for default store legacy counter key
-      const prevCount =
-        db.counters[counterKey] !== undefined
-          ? db.counters[counterKey]
-          : storeId === DEFAULT_STORE_ID
-          ? db.counters[chatId] || 0
-          : 0;
+      const dailyCounterKey = `${storeId}:${chatId}:${todayKey}`;
+      const localDailyCount = Number(db.counters[dailyCounterKey] || 0);
+      let supaDailyCount = 0;
+      if (supabase) {
+        try {
+          const startIso = new Date(`${todayKey}T00:00:00+07:00`).toISOString();
+          const { count } = await supabase
+            .from('orders')
+            .select('id', { count: 'exact', head: true })
+            .eq('store_id', storeId)
+            .like('order_id', `TG-${Math.abs(chatId)}-%`)
+            .gte('created_at', startIso);
+          supaDailyCount = Number(count || 0);
+        } catch {}
+      }
+      const prevCount = Math.max(localDailyCount, supaDailyCount);
       const nextNum = prevCount + 1;
-      db.counters[counterKey] = nextNum;
+      db.counters[dailyCounterKey] = nextNum;
 
       const orderId = `TG-${Math.abs(chatId)}-${nextNum}-${Date.now().toString().slice(-4)}`;
       const matchedProd = result.sku

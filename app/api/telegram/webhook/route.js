@@ -375,13 +375,27 @@ export async function POST(request) {
         : (hasStatedPrice ? statedUnit : Number(matchedProd?.price || 0));
       const totalPrice = unitPrice * qty;
       const codPrice = hasStatedPrice ? statedUnit * qty : (botConfig.prioritizeWholesale ? 0 : totalPrice);
-      const orderId = `TG-${Math.abs(chatId)}-${Date.now().toString().slice(-6)}`;
+      let supaDailyCount = 0;
+      if (supabase) {
+        try {
+          const startIso = new Date(`${todayKey}T00:00:00+07:00`).toISOString();
+          const { count } = await supabase
+            .from('orders')
+            .select('id', { count: 'exact', head: true })
+            .eq('store_id', storeId)
+            .like('order_id', `TG-${Math.abs(chatId)}-%`)
+            .gte('created_at', startIso);
+          supaDailyCount = Number(count || 0);
+        } catch {}
+      }
+      const nextNum = supaDailyCount + 1;
+      const orderId = `TG-${Math.abs(chatId)}-${nextNum}-${Date.now().toString().slice(-4)}`;
 
       if (supabase) {
         await supabase.from('orders').insert([{
           order_id: orderId,
           store_id: storeId,
-          customer_name: `${chatTitle} (${msg.from?.first_name || 'Customer'})`,
+          customer_name: `${chatTitle} (#${nextNum})`,
           phone: result.phone || '',
           address: result.location || '',
           total_amount: totalPrice,
@@ -397,8 +411,8 @@ export async function POST(request) {
       const codFmt = codPrice.toFixed(2).replace(/\.00$/, '');
       const wholesaleFmt = totalPrice.toFixed(2).replace(/\.00$/, '');
       const reply = botConfig.prioritizeWholesale
-        ? `⏳ កត់ត្រាកុម្ម៉ង់រួចរាល់${hasStatedPrice ? ` (តម្លៃលើកញ្ចប់ **$${codFmt}**)` : ''}។\n💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចាស!`
-        : `✅ ទទួលបានការកុម្ម៉ង់រួចរាល់! សរុប **$${wholesaleFmt}**`;
+        ? `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់${hasStatedPrice ? ` (តម្លៃលើកញ្ចប់ **$${codFmt}**)` : ''}។\n💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចាស!`
+        : `✅ ទទួលបានការកុម្ម៉ង់ **#${nextNum}** រួចរាល់! សរុប **$${wholesaleFmt}**`;
 
       await tgCall(BOT_TOKEN, 'sendMessage', {
         chat_id: chatId,
