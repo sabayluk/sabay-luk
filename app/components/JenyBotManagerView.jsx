@@ -58,6 +58,8 @@ function createDefaultConfig(store) {
     enableVoiceSupport: true,
     enablePaymentSlipCheck: true,
     enableSalesReport: true,
+    enableDailySummary: true,
+    dailySummaryTime: '18:00',
     storePolicy: DEFAULT_POLICY,
     trainingExamples: DEFAULT_EXAMPLES,
   };
@@ -1420,6 +1422,11 @@ export default function JenyBotManagerView({
               title: '📊 អនុញ្ញាតឱ្យសួររបាយការណ៍លក់ប្រចាំថ្ងៃ/ខែ',
               desc: 'បូកសរុបចំនួនកុម្ម៉ង់ និងចំណូលជាក់ស្ដែងរបស់ហាងនេះពេលសួរក្នុង Telegram',
             },
+            {
+              key: 'enableDailySummary',
+              title: '🕕 សរុបបញ្ជីលុយប្រចាំថ្ងៃស្វ័យប្រវត្តិក្នុងគ្រុប',
+              desc: 'ដល់ម៉ោងកំណត់ Jeny ផ្ញើសារសរុប Order, ទំនិញ, ថ្លៃបោះដុំ, Slip និងលុយនៅខ្វះចូលគ្រុបនីមួយៗ',
+            },
           ].map((item) => (
             <label
               key={item.key}
@@ -1437,6 +1444,22 @@ export default function JenyBotManagerView({
               />
             </label>
           ))}
+          {config.enableDailySummary !== false && (
+            <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3 bg-indigo-50/70 p-3 rounded-xl border border-indigo-200">
+              <div>
+                <div className="text-xs font-black text-indigo-950">⏰ ម៉ោងផ្ញើសរុបបញ្ជីប្រចាំថ្ងៃ (ម៉ោងភ្នំពេញ)</div>
+                <div className="text-[11px] text-indigo-700">
+                  បងក៏អាចវាយពាក្យ <code>Jeny សរុបប្រចាំថ្ងៃ</code> ឬ <code>/summary</code> ក្នុងគ្រុបដើម្បីសរុបភ្លាមៗបានគ្រប់ពេលដែរ។
+                </div>
+              </div>
+              <input
+                type="time"
+                value={config.dailySummaryTime || '18:00'}
+                onChange={(e) => setConfig((p) => ({ ...p, dailySummaryTime: e.target.value }))}
+                className="px-3 py-1.5 rounded-lg border border-indigo-300 bg-white text-xs font-black"
+              />
+            </div>
+          )}
         </div>
 
         {/* 2. Identity & Custom Replies */}

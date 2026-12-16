@@ -108,6 +108,8 @@ function getDefaultConfig(storeId, storeName = 'បង SNA', ownerName = 'បង
     enableVoiceSupport: true,
     enablePaymentSlipCheck: true,
     enableSalesReport: true,
+    enableDailySummary: true,
+    dailySummaryTime: '18:00',
     storePolicy: storeId === DEFAULT_STORE_ID ? loadLocalStorePolicy() : '',
     trainingExamples: [],
   };
@@ -999,6 +1001,16 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
   // In groups, ignore admin messages unless they include an explicit command/signal for Jeny
   if (await isGroupAdmin(bot, chatId, msg)) {
+    if (/^(?:\/summary|jeny\s*សរុប|សរុបប្រចាំថ្ងៃ|សរុបលុយថ្ងៃនេះ)/i.test(text || '')) {
+      const todayKey = toPhnomPenhDateKey(new Date());
+      const summaryMsg = await buildDetailedGroupDailySummary(storeId, chatId, chatTitle, todayKey);
+      await bot.sendMessage(
+        chatId,
+        summaryMsg || `📊 ថ្ងៃនេះ (${todayKey}) មិនទាន់មាន Order ឬ Slip ក្នុងគ្រុបនៅឡើយទេបង!`,
+        { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }
+      );
+      return;
+    }
     if (!hasAdminCommandSignal(text, msg)) {
       return;
     }
@@ -1521,6 +1533,176 @@ function enqueueChatTask(chatId, fn) {
 }
 
 // Sync all stores & their isolated bot configs every 60 seconds
+async function buildDetailedGroupDailySummary(storeId, chatId, chatTitle, todayKey) {
+  if (!supabase) return null;
+  try {
+    const startIso = new Date(`${todayKey}T00:00:00+07:00`).toISOString();
+    const [{ data: ordRows }, { data: storeRow }] = await Promise.all([
+      supabase
+        .from('orders')
+        .select('*')
+        .eq('store_id', storeId)
+        .like('order_id', `TG-${Math.abs(chatId)}-%`)
+        .gte('created_at', startIso)
+        .neq('status', 'Cancelled')
+        .order('created_at', { ascending: true }),
+      supabase.from('stores').select('settings').eq('id', storeId).maybeSingle(),
+    ]);
+
+    const orders = Array.isArray(ordRows) ? ordRows : [];
+    const allSlips = Array.isArray(storeRow?.settings?.telegram_slips) ? storeRow.settings.telegram_slips : [];
+    const groupSlips = allSlips.filter((s) => {
+      if (String(s.chat_id || '') !== String(chatId)) return false;
+      const dStr = s.transaction_date || (s.created_at ? toPhnomPenhDateKey(new Date(s.created_at)) : '');
+      return dStr === todayKey && s.status !== 'duplicate' && s.status !== 'rejected';
+    });
+
+    if (orders.length === 0 && groupSlips.length === 0) return null;
+
+    let totalQty = 0;
+    let totalWholesale = 0;
+    let pendingCount = 0;
+    let paidCount = 0;
+    let pendingWholesale = 0;
+    const itemCounts = new Map();
+
+    for (const o of orders) {
+      const st = String(o.status || 'Pending').toLowerCase();
+      const amt = Number(o.total_amount || 0);
+      totalWholesale += amt;
+      if (st === 'pending') {
+        pendingCount += 1;
+        pendingWholesale += amt;
+      } else {
+        paidCount += 1;
+      }
+      if (Array.isArray(o.items) && o.items.length > 0) {
+        for (const it of o.items) {
+          const q = Number(it?.quantity || it?.qty || 1);
+          totalQty += q;
+          const label = it?.sku || it?.name || 'ទំនិញ';
+          itemCounts.set(label, (itemCounts.get(label) || 0) + q);
+        }
+      } else {
+        totalQty += 1;
+      }
+    }
+
+    let slipUsd = 0;
+    let slipKhr = 0;
+    let verifiedSlipUsd = 0;
+    for (const s of groupSlips) {
+      const rawA = String(s.amount || '');
+      const isK = String(s.currency || '').toUpperCase() === 'KHR' || rawA.includes('៛');
+      const rawN = parseFloat(rawA.replace(/[^0-9.]/g, '')) || 0;
+      const usdVal = isK ? (Number(s.amount_usd) || rawN / 4100) : (Number(s.amount_usd) || rawN);
+      if (isK) slipKhr += rawN > 0 ? rawN : Math.round(usdVal * 4100);
+      else slipUsd += usdVal;
+      if (s.status === 'verified') verifiedSlipUsd += usdVal;
+    }
+
+    const totalPaidApprox = slipUsd + slipKhr / 4100;
+    const balanceDiff = totalWholesale - totalPaidApprox;
+    const topItems = Array.from(itemCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([k, q]) => `${k} x${q}`)
+      .join(', ');
+
+    let msgText =
+      `📊 **របាយការណ៍សរុបប្រចាំថ្ងៃ (${todayKey})**\n` +
+      `👥 គ្រុប៖ ${chatTitle || chatId}\n` +
+      `━━━━━━━━━━━━━━━━━━\n` +
+      `📦 កុម្ម៉ង់សរុប៖ **${orders.length} Order** (${paidCount} Paid ✅ | ${pendingCount} Pending ⏳)\n` +
+      `👟 ទំនិញលក់បានសរុប៖ **${totalQty} មុខ/គូ**\n` +
+      (topItems ? `🧾 មុខទំនិញ៖ ${topItems}\n` : '') +
+      `💰 ថ្លៃបោះដុំសរុប៖ **$${totalWholesale.toFixed(2)}**\n` +
+      `💳 វេរតាម Slip ថ្ងៃនេះ៖ **$${slipUsd.toFixed(2)}**` +
+      (slipKhr > 0 ? ` + **${Math.round(slipKhr).toLocaleString()}៛**` : '') +
+      ` (សរុប ~$${totalPaidApprox.toFixed(2)})\n` +
+      (verifiedSlipUsd > 0 ? `✅ Slip ផ្ទៀងផ្ទាត់រួច៖ **$${verifiedSlipUsd.toFixed(2)}**\n` : '');
+
+    if (pendingWholesale > 0 || balanceDiff > 0.05) {
+      const oweAmt = Math.max(pendingWholesale, balanceDiff > 0 ? balanceDiff : 0);
+      msgText += `⚠️ នៅខ្វះ / ជំពាក់៖ **$${oweAmt.toFixed(2)}**\n\n🙏 សូមបងៗជួយវេរនិងទម្លាក់ Slip បង្គ្រប់ចូលគ្រុបផងណា ចាស! 💐`;
+    } else {
+      msgText += `✅ **ទូទាត់គ្រប់ ១០០% រួចរាល់!** 🙏 អរគុណបងៗទាំងអស់ចាស! 💐`;
+    }
+
+    return msgText;
+  } catch {
+    return null;
+  }
+}
+
+async function runDailyGroupSummaryCheck() {
+  if (!supabase) return;
+  const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
+  const todayKey = nowPP.toISOString().slice(0, 10);
+  const hhmm = nowPP.toISOString().slice(11, 16);
+  const db = loadOrders();
+  db.dailySummarySent = db.dailySummarySent && typeof db.dailySummarySent === 'object' ? db.dailySummarySent : {};
+
+  let changed = false;
+  for (const [storeId, cfg] of storeConfigsById.entries()) {
+    if (cfg.enabled === false || cfg.enableDailySummary === false) continue;
+    const targetTime = String(cfg.dailySummaryTime || '18:00').trim();
+    if (hhmm < targetTime) continue;
+
+    // Find bot instance for this store (dedicated or central)
+    let botInst = null;
+    for (const inst of activeBotInstances.values()) {
+      if (inst.storeId === storeId || inst.isCentral) {
+        botInst = inst.bot;
+        if (inst.storeId === storeId) break;
+      }
+    }
+    if (!botInst) continue;
+
+    // Collect group IDs from allowedGroupIds + today's orders
+    const groupIds = new Set(
+      String(cfg.allowedGroupIds || '')
+        .split(/[\s,]+/)
+        .map((x) => x.trim())
+        .filter((x) => x.startsWith('-'))
+    );
+    const startIso = new Date(`${todayKey}T00:00:00+07:00`).toISOString();
+    const { data: todayOrds } = await supabase
+      .from('orders')
+      .select('order_id, customer_name')
+      .eq('store_id', storeId)
+      .gte('created_at', startIso)
+      .limit(100);
+    const chatTitles = new Map();
+    for (const o of todayOrds || []) {
+      const m = String(o.order_id || '').match(/^TG-(\d+)-/);
+      if (m) {
+        const gid = `-${m[1]}`;
+        groupIds.add(gid);
+        if (!chatTitles.has(gid) && o.customer_name) {
+          chatTitles.set(gid, String(o.customer_name).replace(/\s*\(#\d+\)\s*$/, '').trim());
+        }
+      }
+    }
+
+    for (const gid of groupIds) {
+      const sentKey = `${storeId}:${gid}:${todayKey}`;
+      if (db.dailySummarySent[sentKey]) continue;
+      const summaryMsg = await buildDetailedGroupDailySummary(storeId, gid, chatTitles.get(gid) || gid, todayKey);
+      if (summaryMsg) {
+        await botInst.sendMessage(gid, summaryMsg, { parse_mode: 'Markdown' }).catch(() => {});
+        db.dailySummarySent[sentKey] = new Date().toISOString();
+        changed = true;
+      }
+    }
+  }
+  if (changed) saveOrders(db);
+}
+
+setInterval(() => {
+  runDailyGroupSummaryCheck().catch(() => {});
+}, 60 * 1000);
+
 async function syncAllStoresFromSupabase() {
   if (!supabase) return;
   try {
