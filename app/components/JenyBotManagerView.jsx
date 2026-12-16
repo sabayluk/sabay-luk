@@ -85,6 +85,7 @@ export default function JenyBotManagerView({
 
   const [telegramSlips, setTelegramSlips] = useState([]);
   const [telegramOrders, setTelegramOrders] = useState([]);
+  const [learnedNotes, setLearnedNotes] = useState([]);
   const [loadingTgData, setLoadingTgData] = useState(false);
   const [slipSearch, setSlipSearch] = useState('');
   const [slipStatusFilter, setSlipStatusFilter] = useState('all');
@@ -136,8 +137,12 @@ export default function JenyBotManagerView({
         const slips = Array.isArray(data?.settings?.telegram_slips)
           ? data.settings.telegram_slips
           : [];
+        const notes = Array.isArray(data?.settings?.jeny_learned_notes)
+          ? data.settings.jeny_learned_notes
+          : [];
         if (active) {
           setTelegramSlips(slips);
+          setLearnedNotes(notes);
           if (saved) {
             setConfig({
               ...baseDefaults,
@@ -1079,6 +1084,62 @@ export default function JenyBotManagerView({
             {saving ? '⏳ កំពុងរក្សាទុក...' : `💾 រក្សាទុកការកែប្រែសម្រាប់ហាង ${storeName}`}
           </button>
         </div>
+      </div>
+
+      {/* 🧠 Self-Learned Insights Card */}
+      <div className="bg-white rounded-2xl border border-purple-200 p-5 shadow-xs space-y-3">
+        <div className="flex items-center justify-between gap-2 border-b border-purple-100 pb-2.5">
+          <div>
+            <h3 className="text-sm font-black text-purple-950">
+              🧠 ចំណេះដឹងដែល {config.botName || 'Jeny'} បានសិក្សាដោយខ្លួនឯង ({learnedNotes.length})
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Jeny សង្កេត និងសិក្សាពាក្យពេចន៍ ពាក្យកាត់ទីតាំង និងទម្លាប់របស់អតិថិជនក្នុងគ្រុបដោយស្វ័យប្រវត្តិ ដើម្បីកែលម្អខ្លួនឯងឱ្យកាន់តែឆ្លាត។
+            </p>
+          </div>
+        </div>
+        {learnedNotes.length === 0 ? (
+          <div className="text-xs text-slate-500 italic py-2">
+            មិនទាន់មានចំណេះដឹងថ្មីនៅឡើយទេ — Jeny នឹងសិក្សាសន្សំដោយស្វ័យប្រវត្តិពេលមានសារអតិថិជនចូលក្នុងគ្រុប។
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            {learnedNotes.map((note, idx) => (
+              <div
+                key={idx}
+                className="flex items-center justify-between gap-2 bg-purple-50/70 border border-purple-100 rounded-xl px-3 py-2 text-xs font-bold text-slate-800"
+              >
+                <span>• {note}</span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const nextNotes = learnedNotes.filter((_, i) => i !== idx);
+                    setLearnedNotes(nextNotes);
+                    try {
+                      const { data: cur } = await supabase
+                        .from('stores')
+                        .select('settings')
+                        .eq('id', storeId)
+                        .maybeSingle();
+                      await supabase
+                        .from('stores')
+                        .update({
+                          settings: { ...(cur?.settings || {}), jeny_learned_notes: nextNotes },
+                          updated_at: new Date().toISOString(),
+                        })
+                        .eq('id', storeId);
+                      if (onNotify) onNotify('🗑️ បានលុបចំណេះដឹងចេញរួចរាល់');
+                    } catch {}
+                  }}
+                  className="text-rose-600 hover:bg-rose-100 px-2 py-1 rounded-lg text-xs cursor-pointer shrink-0"
+                  title="លុបចំណុចនេះ"
+                >
+                  🗑️
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
         </>
       )}

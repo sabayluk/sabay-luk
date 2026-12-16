@@ -42,6 +42,8 @@ const lastPhotoByChat = new Map();   // `${storeId}:${chatId}` -> { base64, time
 const storeConfigsById = new Map();      // storeId -> merged config
 const groupToStoreIdMap = new Map();     // chatId string -> storeId
 const activeBotInstances = new Map();    // botToken -> { bot, storeId, isCentral }
+const recentMsgsForLearning = new Map(); // storeId -> string[]
+const lastLearnAtByStore = new Map();    // storeId -> timestamp ms
 
 function getDefaultConfig(storeId, storeName = 'បង SNA', ownerName = 'បង SNA') {
   return {
@@ -578,6 +580,78 @@ async function getFileBase64(bot, fileId) {
   return Buffer.from(arrayBuffer).toString('base64');
 }
 
+async function recordAndMaybeLearnFromCustomer(storeId, text, botConfig) {
+  const clean = String(text || '').trim();
+  if (!clean || clean.length < 4 || !supabase) return;
+
+  const list = recentMsgsForLearning.get(storeId) || [];
+  // Redact phone numbers before storing for reflection
+  const safeSnippet = clean.replace(/\b0\d{7,9}\b/g, '[PHONE]').slice(0, 180);
+  list.push(safeSnippet);
+  if (list.length > 20) list.shift();
+  recentMsgsForLearning.set(storeId, list);
+
+  const lastAt = lastLearnAtByStore.get(storeId) || 0;
+  if (list.length < 12 || Date.now() - lastAt < 10 * 60 * 1000) return;
+
+  lastLearnAtByStore.set(storeId, Date.now());
+  const batch = list.splice(0, list.length);
+  recentMsgsForLearning.set(storeId, []);
+
+  try {
+    const apiKey = (botConfig?.geminiApiKey || defaultGeminiKey || '').trim();
+    if (!apiKey) return;
+    const ai = new GoogleGenAI({ apiKey });
+    const existing = Array.isArray(botConfig?.learnedNotes) ? botConfig.learnedNotes : [];
+    const learnPrompt = `អ្នកគឺជា "${botConfig?.botName || 'Jeny'}"។ ខាងក្រោមជាសារពិតៗដែលអតិថិជនទើបសរសេរក្នុងគ្រុប Telegram៖
+${batch.map((m, i) => `${i + 1}. ${m}`).join('\n')}
+
+ចំណេះដឹងដែលអូនចេះរួចហើយ៖
+${existing.length > 0 ? existing.map((n) => `- ${n}`).join('\n') : '(មិនទាន់មាន)'}
+
+សូមសិក្សា និងសង្ខេបចំណុចថ្មីៗ (យ៉ាងច្រើន 3 ចំណុច) ដែលជួយឱ្យអូនយល់ពាក្យពេចន៍អតិថិជន ពាក្យកាត់ទីតាំង របៀបសរសេរ Order ឬចំណង់ចំណូលចិត្តភ្ញៀវបានឆ្លាតជាងមុន (ហាមដាក់លេខទូរស័ព្ទ ឬរឿងឥតប្រយោជន៍)។
+ឆ្លើយជា JSON Array នៃឃ្លាខ្មែរខ្លីៗតែប៉ុណ្ណោះ (ឧ. ["ពាក្យកាត់ បត = ខេត្តបាត់ដំបង", "ម៉ូយច្រើនសួររកស្បែកជើង Size 40-42"]) បើគ្មានអ្វីថ្មីទេ ឆ្លើយ []។`;
+
+    const resp = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: [{ text: learnPrompt }],
+    });
+    const raw = (resp.text || '').replace(/```json/gi, '').replace(/```/g, '').trim();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return;
+
+    const { data: storeRow } = await supabase
+      .from('stores')
+      .select('settings')
+      .eq('id', storeId)
+      .maybeSingle();
+    const curSettings = storeRow?.settings && typeof storeRow.settings === 'object' ? storeRow.settings : {};
+    const prevNotes = Array.isArray(curSettings.jeny_learned_notes) ? curSettings.jeny_learned_notes : [];
+    const merged = Array.from(
+      new Set([
+        ...parsed.map((x) => String(x || '').trim()).filter((x) => x.length >= 6),
+        ...prevNotes,
+      ])
+    ).slice(0, 30);
+
+    await supabase
+      .from('stores')
+      .update({
+        settings: { ...curSettings, jeny_learned_notes: merged },
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', storeId);
+
+    const cfg = storeConfigsById.get(storeId);
+    if (cfg) {
+      storeConfigsById.set(storeId, { ...cfg, learnedNotes: merged });
+    }
+    console.log(`🧠 [${storeId}] Jeny learned ${parsed.length} new customer insight(s)!`);
+  } catch (err) {
+    console.warn(`⚠️ [${storeId}] Self-learning skipped:`, err?.message || err);
+  }
+}
+
 async function analyzeWithGemini(text, photoBase64 = null, products = [], voiceData = null, salesSummary = '', botConfig = {}) {
   const contents = [];
 
@@ -618,6 +692,14 @@ async function analyzeWithGemini(text, photoBase64 = null, products = [], voiceD
           .map((ex) => `- បើម៉ូយសរសេរ៖ "${ex.input}"\n  ➡️ ត្រូវយល់/ឆ្លើយថា៖ "${ex.output}"`)
           .join('\n')
       : '';
+  const learnedBlock =
+    Array.isArray(botConfig.learnedNotes) && botConfig.learnedNotes.length > 0
+      ? botConfig.learnedNotes
+          .filter(Boolean)
+          .slice(0, 30)
+          .map((n) => `- ${n}`)
+          .join('\n')
+      : '';
 
   const prompt = `
 អ្នកគឺជាជំនួយការ AI ឈ្មោះ "${botName}" (ជាមនុស្សស្រីវ័យក្មេង រួសរាយ រាក់ទាក់ ពូកែនិយាយលេង កំប្លែងស្រាលៗ គួរឱ្យស្រឡាញ់ ប្រើពាក្យ "ចាស" ឬ "ចា៎" និង emoji ស្អាតៗ) ប្រចាំហាង "${botConfig.storeName || ''}" ក្នុង Telegram Group។
@@ -632,6 +714,7 @@ ${botConfig.prioritizeWholesale ? '- បើម៉ូយក្នុងគ្រ�
 គោលការណ៍ និងព័ត៌មានហាង (សៀវភៅគោលការណ៍ហាង)៖
 ${storePolicy || '(មិនទាន់មានគោលការណ៍)'}
 ${examplesBlock ? `\nឧទាហរណ៍បង្វឹកបន្ថែមពីម្ចាស់ហាង (Few-Shot Examples)៖\n${examplesBlock}` : ''}
+${learnedBlock ? `\n🧠 ចំណេះដឹងដែលអូនបានសិក្សាពីពាក្យពេចន៍អតិថិជនក្នុងគ្រុប (Self-Learned Insights)៖\n${learnedBlock}` : ''}
 
 បញ្ជីទំនិញពិតរបស់ហាងនេះ៖
 ${catalogText || '(មិនទាន់មានទំនិញក្នុងហាងនេះ)'}
@@ -923,6 +1006,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     ]);
 
     const result = await analyzeWithGemini(text, photoBase64, products, voiceData, salesSummary, botConfig);
+    recordAndMaybeLearnFromCustomer(storeId, text, botConfig).catch(() => {});
 
     if (result.type === 'ignore') return;
 
@@ -1327,6 +1411,7 @@ async function syncAllStoresFromSupabase() {
       const cfg = {
         ...getDefaultConfig(s.id, s.name, s.owner_name || 'បង SNA'),
         ...(s.settings?.jeny_bot_config || {}),
+        learnedNotes: Array.isArray(s.settings?.jeny_learned_notes) ? s.settings.jeny_learned_notes : [],
         storeId: s.id,
         storeName: s.name || s.id,
       };
