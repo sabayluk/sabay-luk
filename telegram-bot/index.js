@@ -47,6 +47,8 @@ const lastLearnAtByStore = new Map();    // storeId -> timestamp ms
 const chatHistoryByGroup = new Map();    // chatId -> [{ sender, text }]
 const customerProfilesByStore = new Map(); // storeId -> Map<userKey, profile>
 const dailyEventsByStore = new Map();      // storeId -> Map<chatId, [{ date, summary }]>
+const insideJokesByStore = new Map();      // storeId -> Map<chatId, string[]>
+const lastActivityByGroup = new Map();     // chatId -> { ts, storeId, title }
 const dirtyChatHistoryStores = new Set();
 
 function pushGroupHistory(chatId, sender, text, storeId = null) {
@@ -82,10 +84,12 @@ setInterval(async () => {
       const profObj = profMap ? Object.fromEntries(Array.from(profMap.entries()).slice(-150)) : (cur.jeny_customer_profiles || {});
       const evMap = dailyEventsByStore.get(sId);
       const evObj = evMap ? Object.fromEntries(Array.from(evMap.entries()).slice(-20)) : (cur.jeny_daily_events || {});
+      const jokeMap = insideJokesByStore.get(sId);
+      const jokeObj = jokeMap ? Object.fromEntries(Array.from(jokeMap.entries()).slice(-20)) : (cur.jeny_inside_jokes || {});
       await supabase
         .from('stores')
         .update({
-          settings: { ...cur, jeny_group_chats: chatsObj, jeny_customer_profiles: profObj, jeny_daily_events: evObj },
+          settings: { ...cur, jeny_group_chats: chatsObj, jeny_customer_profiles: profObj, jeny_daily_events: evObj, jeny_inside_jokes: jokeObj },
           updated_at: new Date().toISOString(),
         })
         .eq('id', sId);
@@ -893,6 +897,11 @@ async function analyzeWithGemini(
       ? `📖 កំណត់ហេតុរឿងរ៉ាវប្រចាំថ្ងៃក្នុងគ្រុប (អតីតកាល ៧ ថ្ងៃចុងក្រោយ)៖\n` +
         dailyEventsList.map((e) => `- [${e.date}] ${e.summary}`).join('\n')
       : '';
+  const insideJokesList = Array.isArray(chatContext?.insideJokes) ? chatContext.insideJokes.slice(-10) : [];
+  const insideJokesBlock =
+    insideJokesList.length > 0
+      ? `🎭 ពាក្យញ៉ោះលេង & រឿងកំប្លែងប្រចាំគ្រុប (Inside Jokes)៖ ${insideJokesList.join(' • ')}`
+      : '';
 
   const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
   const hourPP = nowPP.getUTCHours();
@@ -915,8 +924,9 @@ async function analyzeWithGemini(
 - ត្រូវប្រើពាក្យនិយាយទន់ភ្លន់ ធម្មជាតិ ស្និទ្ធស្នាលដូចមនុស្សស្រីខ្មែរនិយាយផ្ទាល់មាត់ (ឧ. "ចា៎បង~", "ហិហិ", "អូហូ ឡូយម៉េសបង!", "ចាំអូនជួយមើលជូនណា", "បាទ/ចា៎ អូខេបង!", "អរគុណច្រើនណាបង!") ជំនួសឱ្យពាក្យសរសេរផ្លូវការរឹងទទឹង (ហាមប្រើពាក្យរឹងៗដូចជា "សូមមេត្តា", "សូមជម្រាបជូន", "យើងខ្ញុំសូមថ្លែងអំណរគុណ") ដើម្បីឱ្យសំឡេងដែលអានចេញមកស្ដាប់ទៅកាន់តែដូចមនុស្សពិត។
 - សរសេរប្រយោគឱ្យខ្លីៗ រលូន មានចង្វាក់ធម្មជាតិ ងាយអានជាសំឡេង។
 **ច្បាប់សព្វនាមសំខាន់បំផុត៖ ហាមប្រើពាក្យ "ខ្ញុំ" ដាច់ខាត! រាល់ពេល ${botName} និយាយជាមួយគេ ត្រូវហៅខ្លួនឯងថា "អូន" ជានិច្ច ហើយហៅអតិថិជនថា "បង"។**
-**ចរិតលក្ខណៈពេលភ្ញៀវនិយាយលេង ឬសួរសុខទុក្ខ៖**
-- បើបងៗភ្ញៀវនិយាយលេង សួរសុខទុក្ខ ញ៉ោះលេង ឬសរសើរ/កំប្លែងជាមួយ ${botName} (ដោយមិនបានសួររឿងទំនិញ) ត្រូវឆ្លើយតបនិយាយលេងទៅវិញបែបរាក់ទាក់ កំប្លែងស្រាលៗ ស្និទ្ធស្នាល និងធម្មជាតិ **ដោយមិនបាច់ទាញចូលរឿងលក់អីវ៉ាន់ទេ** (លុះត្រាតែភ្ញៀវសួររឿងទំនិញ ឬតម្លៃ ទើបឆ្លើយរឿងអីវ៉ាន់)។
+**ចរិតលក្ខណៈពេលភ្ញៀវនិយាយលេង ឬសួរសុខទុក្ខ (Playful Moods & Humor)៖**
+- បើបងៗភ្ញៀវនិយាយលេង សួរសុខទុក្ខ ញ៉ោះលេង ឬសរសើរ/កំប្លែងជាមួយ ${botName} (ដោយមិនបានសួររឿងទំនិញ) ត្រូវឆ្លើយតបនិយាយលេងទៅវិញបែបរាក់ទាក់ កំប្លែងស្រាលៗ ស្និទ្ធស្នាល ងរង៉ក់តិចៗគួរឱ្យស្រឡាញ់ (ឧ. "ហិហិ បងឯងញ៉ោះអូនទៀតហើយ! ប្រយ័ត្នអូនប្រាប់មេ ${ownerName} ណា 😝") និងធម្មជាតិ **ដោយមិនបាច់ទាញចូលរឿងលក់អីវ៉ាន់ទេ** (លុះត្រាតែភ្ញៀវសួររឿងទំនិញ ឬតម្លៃ ទើបឆ្លើយរឿងអីវ៉ាន់)។
+- អាចយកពាក្យញ៉ោះលេងប្រចាំគ្រុប (Inside Jokes) មកលេងបន្តឱ្យសប្បាយដូចមិត្តភក្តិពិតៗ។
 - ពេលភ្ញៀវផ្ញើ Order ឬ Slip វេរលុយ ត្រូវបំពេញ JSON ឱ្យច្បាស់លាស់ និងត្រឹមត្រូវ ១០០% ដដែល។
 ${botConfig.enableVoiceSupport !== false ? '- **សំខាន់៖ អូនចេះនិយាយ និងផ្ញើសារសំឡេង (Voice) ជាភាសាខ្មែររួចហើយ!** បើមានអ្នកសួរថាអូនចេះនិយាយជាសំឡេងអត់ ឬសុំឱ្យអូននិយាយជាសំឡេង ត្រូវឆ្លើយដោយរីករាយថា "ចាសបង! អូនចេះនិយាយជាសំឡេងហើយបង ចាំស្ដាប់សំឡេងអូនណា!" (ហាមនិយាយថាអូនអត់ចេះនិយាយសំឡេងដាច់ខាត!)។' : ''}
 - **ហាមសរសេរពាក្យដូចជា "emojiCute" ឬឈ្មោះ emoji ជាអក្សរអង់គ្លេស!** បើចង់ដាក់ emoji សូមដាក់រូប emoji ផ្ទាល់ (ដូចជា 😊, 🥰, 💖)។
@@ -933,6 +943,7 @@ ${learnedBlock ? `\n🧠 ចំណេះដឹងដែលអូនបានស�
 ${historyBlock ? `\n💬 ប្រវត្តិសន្ទនាថ្មីៗក្នុងគ្រុបនេះ (ប្រើដើម្បីយល់បរិបទបន្ត ដូចជា "យកអាហ្នឹង", "size ហ្នឹង", "មួយគូ")៖\n${historyBlock}` : ''}
 ${custProfileBlock ? `\n${custProfileBlock}` : ''}
 ${dailyEventsBlock ? `\n${dailyEventsBlock}` : ''}
+${insideJokesBlock ? `\n${insideJokesBlock}` : ''}
 ${replyToText ? `\n↩️ សារដែលភ្ញៀវកំពុង Reply តបទៅ៖ "${replyToText}"` : ''}
 
 បញ្ជីទំនិញពិតរបស់ហាងនេះ៖
@@ -987,6 +998,7 @@ ${
   "missing_info": ["បញ្ជីព័ត៌មានដែលខ្វះ"],
   "send_product_skus": ["បញ្ជី SKU (យ៉ាងច្រើន ${maxPhotos}) បើម៉ូយសុំមើលរូបភាពទំនិញ ឬសួរថាមានម៉ូតអីខ្លះ"],
   "user_memory_note": "កំណត់ត្រាខ្លី ១ ប្រយោគជាភាសាខ្មែរ បើម៉ូយនិយាយរឿងផ្ទាល់ខ្លួន សុខភាព ចំណូលចិត្ត ឈ្មោះហៅក្រៅ ឬរឿងកំប្លែងគួរចងចាំទុកថ្ងៃក្រោយ (ឧ. 'ថាឈឺក្បាល', 'ចូលចិត្តពណ៌ខ្មៅ') ឬ null",
+  "inside_joke": "ឃ្លាកំប្លែង ឬពាក្យញ៉ោះលេងខ្លី ១ ឃ្លាប្រចាំគ្រុបដែលអាចយកទៅលេងបន្តថ្ងៃក្រោយ (បើមាន) ឬ null",
   "reply_khmer": "សារឆ្លើយតបខ្លីៗជាភាសាខ្មែរសម្រាប់ប្រាប់ម៉ូយ"
 }
 
@@ -1609,6 +1621,9 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     const customerProfile = userKey ? storeProfMap.get(userKey) || null : null;
     const storeEvMap = dailyEventsByStore.get(storeId) || new Map();
     const dailyEvents = storeEvMap.get(String(chatId)) || [];
+    const storeJokeMap = insideJokesByStore.get(storeId) || new Map();
+    const insideJokes = storeJokeMap.get(String(chatId)) || [];
+    lastActivityByGroup.set(String(chatId), { ts: Date.now(), storeId, title: chatTitle });
     const isBoss = senderUsername === 'sengsoveasna' || /mr\.?\s*sna|បង\s*sna/i.test(senderName);
     const result = await analyzeWithGemini(text, photoBase64, products, voiceData, salesSummary, botConfig, {
       recentHistory,
@@ -1616,8 +1631,18 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       isBoss,
       customerProfile,
       dailyEvents,
+      insideJokes,
     });
     if (text) pushGroupHistory(chatId, senderName, text, storeId);
+    if (result.inside_joke && String(result.inside_joke).trim() && String(result.inside_joke).toLowerCase() !== 'null') {
+      const jk = String(result.inside_joke).trim().slice(0, 100);
+      if (!insideJokes.includes(jk)) {
+        insideJokes.push(jk);
+        storeJokeMap.set(String(chatId), insideJokes.slice(-10));
+        insideJokesByStore.set(storeId, storeJokeMap);
+        dirtyChatHistoryStores.add(storeId);
+      }
+    }
     if (userKey && result.user_memory_note && String(result.user_memory_note).trim() && String(result.user_memory_note).toLowerCase() !== 'null') {
       const noteText = String(result.user_memory_note).trim().slice(0, 120);
       const prevP = storeProfMap.get(userKey) || { name: senderName, orderCount: 0 };
@@ -2431,6 +2456,82 @@ setInterval(() => {
   runDailyGroupSummaryCheck().catch(() => {});
 }, 60 * 1000);
 
+// Proactive Ice-Breaker when a group has been quiet for > 4 hours during daytime (08:30–20:30 PP)
+async function runProactiveIceBreakerCheck() {
+  const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
+  const hhmm = nowPP.toISOString().slice(11, 16);
+  if (hhmm < '08:30' || hhmm > '20:30') return;
+  const todayKey = nowPP.toISOString().slice(0, 10);
+  const db = loadOrders();
+  db.iceBreakerSent = db.iceBreakerSent && typeof db.iceBreakerSent === 'object' ? db.iceBreakerSent : {};
+
+  let changed = false;
+  for (const [storeId, cfg] of storeConfigsById.entries()) {
+    if (cfg.enabled === false) continue;
+    let botInst = null;
+    for (const inst of activeBotInstances.values()) {
+      if (inst.storeId === storeId || inst.isCentral) {
+        botInst = inst.bot;
+        if (inst.storeId === storeId) break;
+      }
+    }
+    if (!botInst) continue;
+
+    const groupIds = new Set(
+      String(cfg.allowedGroupIds || '')
+        .split(/[\s,]+/)
+        .map((x) => x.trim())
+        .filter((x) => x.startsWith('-'))
+    );
+    for (const [cid, act] of lastActivityByGroup.entries()) {
+      if (act.storeId === storeId) groupIds.add(cid);
+    }
+
+    for (const gid of groupIds) {
+      const sentKey = `${storeId}:${gid}:${todayKey}`;
+      if (db.iceBreakerSent[sentKey]) continue;
+      const act = lastActivityByGroup.get(String(gid));
+      if (act && Date.now() - act.ts < 4 * 3600 * 1000) continue;
+
+      try {
+        const botName = cfg.botName || 'Jeny';
+        const jokes = (insideJokesByStore.get(storeId)?.get(String(gid)) || []).slice(-5);
+        const aiClient =
+          cfg.geminiApiKey && cfg.geminiApiKey.trim()
+            ? new GoogleGenAI({ apiKey: cfg.geminiApiKey.trim() })
+            : defaultAi;
+        const prompt =
+          `អ្នកគឺជា "${botName}" មនុស្សស្រីរួសរាយ កំប្លែង ហៅខ្លួនឯងថា "អូន" ហៅគេថា "បង"។ ឥឡូវម៉ោង ${hhmm} នៅភ្នំពេញ ហើយគ្រុប "${act?.title || 'គ្រុបយើង'}" ស្ងាត់យូរហើយ។ ` +
+          (jokes.length > 0 ? `ពាក្យញ៉ោះប្រចាំគ្រុប៖ ${jokes.join(' • ')}។ ` : '') +
+          `សូមសរសេរសារខ្លីៗ ១–២ ប្រយោគជាភាសាខ្មែរនិយាយធម្មជាតិ ("ចា៎បង~", "ហិហិ") ដើម្បីរាក់ទាក់សួរសុខទុក្ខ ឬនិយាយលេងកំប្លែងស្រាលៗដាស់គ្រុបឱ្យសប្បាយ!`;
+        const resp = await aiClient.models.generateContent({ model: 'gemini-2.5-flash', contents: [{ text: prompt }] });
+        const iceMsg = String(resp?.text || '').trim();
+        if (!iceMsg) continue;
+
+        const replyMode = cfg.replyMode || (cfg.voiceOnlyReply ? 'voice_only' : 'text_only');
+        if (replyMode === 'voice_only' && cfg.enableVoiceSupport !== false) {
+          await botInst.sendChatAction(gid, 'record_voice').catch(() => {});
+          const vBuf = await synthesizeKhmerVoice(iceMsg);
+          if (vBuf) {
+            await botInst.sendVoice(gid, vBuf, {}, { filename: 'jeny-hi.mp3', contentType: 'audio/mpeg' });
+          } else {
+            await botInst.sendMessage(gid, iceMsg);
+          }
+        } else {
+          await botInst.sendMessage(gid, iceMsg);
+        }
+        db.iceBreakerSent[sentKey] = new Date().toISOString();
+        changed = true;
+      } catch {}
+    }
+  }
+  if (changed) saveOrders(db);
+}
+
+setInterval(() => {
+  runProactiveIceBreakerCheck().catch(() => {});
+}, 30 * 60 * 1000);
+
 async function sendGroupPaymentReminder(storeId, chatId, botInst, botConfig, forceAllToday = false) {
   if (!supabase || !botInst) return false;
   const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
@@ -2572,6 +2673,13 @@ async function syncAllStoresFromSupabase() {
           if (!evMap.has(cid) && Array.isArray(evs)) evMap.set(cid, evs.slice(-14));
         }
         dailyEventsByStore.set(s.id, evMap);
+      }
+      if (s.settings?.jeny_inside_jokes && typeof s.settings.jeny_inside_jokes === 'object') {
+        const jMap = insideJokesByStore.get(s.id) || new Map();
+        for (const [cid, jks] of Object.entries(s.settings.jeny_inside_jokes)) {
+          if (!jMap.has(cid) && Array.isArray(jks)) jMap.set(cid, jks.slice(-10));
+        }
+        insideJokesByStore.set(s.id, jMap);
       }
 
       // Map explicit group IDs -> this storeId (strict isolation)
