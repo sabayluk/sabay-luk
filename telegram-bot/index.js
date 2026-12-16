@@ -961,7 +961,8 @@ ${
 - ពេលម៉ូយផ្ញើរូបទំនិញមក សូមប្រៀបធៀបរូបទំនិញរបស់ម៉ូយជាមួយរូបភាពគំរូខាងលើ។
 - **ហាមស្មាន SKU ផ្ដេសផ្ដាស!** បើរូបភាពមិនត្រូវនឹងម៉ូតណាមួយក្នុងបញ្ជី ឬអូនមិនស្គាល់រូបនោះទេ៖
   - បើមានព័ត៌មានកុម្ម៉ង់ (លេខទូរស័ព្ទ, Size, ទីតាំង) ត្រូវតែកំណត់ type ជា "order" ដដែល (ដោយដាក់ sku និង product_name ជា null)។
-  - **សំខាន់៖** លុះត្រាតែសារនេះ **មានរូបភាពភ្ជាប់មកជាមួយ** ហើយអូនអត់ស្គាល់រូបនោះ ទើបឆ្លើយក្នុង reply_khmer ថា៖ **"${unknownPhotoReply}"**។
+  - **🖼️ និយាយលេងតាមរូបភាព (Playful Image Reaction)៖** បើរូបភាពជា **រូប Selfie, រូបម្ហូបអាហារ, រូបទេសភាព, Meme ឬរូបកំប្លែងប្រចាំថ្ងៃ** (មិនមែនជារូបស្បែកជើង/ទំនិញសួរទិញ ឬ Slip) សូមកំណត់ type ជា "question", រើស reaction ស្អាតៗ (❤️, 😂, 😍, 🔥) ហើយ **មើលរូបនោះរួចសរសើរ ឬនិយាយលេងត្រូវតាមសាច់រឿងក្នុងរូបពិតៗ** ជាភាសាខ្មែរធម្មជាតិ (ឧ. "អូហូ! ម្ហូបទំនងម៉េសបង! 😋" ឬ "ហិហិ មេស្អាត/សង្ហាម៉េសថ្ងៃនេះ! 😍") — **ហាមឆ្លើយថា "អូនអត់ស្គាល់ទេ" ចំពោះរូបលេងសើចដាច់ខាត!**
+  - **សំខាន់៖** លុះត្រាតែសារនេះ **មានរូបភាពស្បែកជើង/ទំនិញសួររកម៉ូត** ហើយអូនអត់ស្គាល់ម៉ូតនោះ ទើបឆ្លើយក្នុង reply_khmer ថា៖ **"${unknownPhotoReply}"**។
   - **បើជាសារអក្សរសុទ្ធ (គ្មានរូបភាព)** ហាមនិយាយថា "រូបនេះអូនអត់ស្គាល់ទេ" ដាច់ខាត! ត្រូវឆ្លើយតបតាមសំណួរអក្សររបស់គេដោយផ្ទាល់។
 
 សូមវិភាគសារ និងរូបភាពរបស់ម៉ូយខាងក្រោម ហើយឆ្លើយជា JSON តែប៉ុណ្ណោះ (កុំដាក់ markdown \`\`\`json)។
@@ -2197,7 +2198,83 @@ function enqueueChatTask(chatId, fn) {
   return next;
 }
 
-  bot.on('message', (msg) => enqueueChatTask(msg.chat.id, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg })));
+  const msgBurstBuffers = new Map(); // `${chatId}:${userId}` -> { msgs: [], timer }
+
+  const flushBurst = (bKey) => {
+    const entry = msgBurstBuffers.get(bKey);
+    if (!entry) return;
+    msgBurstBuffers.delete(bKey);
+    const list = entry.msgs;
+    if (!list || list.length === 0) return;
+
+    const first = list[0];
+    if (list.length === 1) {
+      enqueueChatTask(first.chat.id, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg: first }));
+      return;
+    }
+
+    // Merge consecutive messages from the same sender into one complete message
+    const texts = [];
+    let photoMsg = null;
+    let voiceMsg = null;
+    let replyToMsg = null;
+    for (const m of list) {
+      const t = (m.caption || m.text || '').trim();
+      if (t) texts.push(t);
+      if (Array.isArray(m.photo) && m.photo.length > 0) photoMsg = m.photo;
+      if (m.voice || m.audio) voiceMsg = m.voice || m.audio;
+      if (m.reply_to_message && !replyToMsg) replyToMsg = m.reply_to_message;
+    }
+    const last = list[list.length - 1];
+    const mergedMsg = {
+      ...last,
+      text: texts.join('\n'),
+      caption: undefined,
+      photo: photoMsg || last.photo,
+      voice: (voiceMsg && !last.audio) ? voiceMsg : last.voice,
+      audio: (voiceMsg && last.audio) ? voiceMsg : last.audio,
+      reply_to_message: replyToMsg || last.reply_to_message,
+    };
+    enqueueChatTask(mergedMsg.chat.id, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg: mergedMsg }));
+  };
+
+  bot.on('message', (msg) => {
+    const rawTxt = String(msg.caption || msg.text || '').trim();
+    const chatId = msg.chat?.id;
+    const senderId = msg.from?.id || msg.sender_chat?.id || 'anon';
+    const bKey = `${chatId}:${senderId}`;
+
+    // Bypass debounce for slash commands or Yes/No duplicate confirmation replies
+    const isImmediate =
+      /^[!/]/.test(rawTxt) ||
+      (pendingDuplicateByChat.has(String(chatId)) &&
+        /^(?:yes|y|no|n|បាទ|ចាស|ចា៎|យល់ព្រម|ទេ|អត់|លុប|cancel)$/i.test(rawTxt));
+    if (isImmediate) {
+      if (msgBurstBuffers.has(bKey)) {
+        clearTimeout(msgBurstBuffers.get(bKey).timer);
+        flushBurst(bKey);
+      }
+      enqueueChatTask(chatId, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg }));
+      return;
+    }
+
+    const existing = msgBurstBuffers.get(bKey);
+    if (existing) {
+      clearTimeout(existing.timer);
+      existing.msgs.push(msg);
+      if (existing.msgs.length >= 6) {
+        flushBurst(bKey);
+        return;
+      }
+      existing.timer = setTimeout(() => flushBurst(bKey), 3500);
+    } else {
+      const entry = {
+        msgs: [msg],
+        timer: setTimeout(() => flushBurst(bKey), 3500),
+      };
+      msgBurstBuffers.set(bKey, entry);
+    }
+  });
   bot.on('callback_query', async (query) => {
     const data = String(query.data || '');
     const cId = query.message?.chat?.id;
