@@ -20549,7 +20549,7 @@ export default function UnifiedAdminDashboard() {
       <div class="row row-full"><span class="label">ទីតាំង</span><span class="line line-highlight">${escapeDeliveryHtml(data.location)}</span></div>
       <div class="row">
         <span class="label">តម្លៃសរុប</span>
-        <span class="line">${escapeDeliveryHtml(data.totalAmt)}</span>
+        <span class="line line-highlight">${escapeDeliveryHtml(data.totalAmt)}</span>
         <span class="paid-box"><span class="box">${data.isPaid ? '✓' : ''}</span> បង់លុយរួច</span>
       </div>
       <div class="row"><span class="label">ផ្សេងៗ</span><span class="line">${escapeDeliveryHtml(data.noteText)}</span></div>
@@ -53455,7 +53455,13 @@ export default function UnifiedAdminDashboard() {
                     </div>
                     <div className="flex items-end gap-2">
                       <span className="min-w-[74px] whitespace-nowrap">តម្លៃសរុប</span>
-                      <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1">
+                      <span
+                        className={`flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1 font-black text-black ${
+                          deliveryCardTemplateDraft.orientation === 'thermal-rotated'
+                            ? 'text-[18px] leading-tight'
+                            : 'text-[20px] leading-tight'
+                        }`}
+                      >
                         {deliveryCardDraft.totalAmt}
                       </span>
                       <span className="inline-flex items-center gap-1 whitespace-nowrap text-[10px]">
