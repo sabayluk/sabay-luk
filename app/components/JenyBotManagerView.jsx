@@ -241,6 +241,12 @@ export default function JenyBotManagerView({
             (targetSlip.reference ? `🔖 លេខ Ref៖ \`${targetSlip.reference}\`\n` : '') +
             `📌 ស្ថានភាព៖ ត្រូវបានបដិសេធដោយ Admin\n` +
             `👉 សូមបងជួយពិនិត្យ និង **ផ្ញើ Slip ថ្មីម្ដងទៀត** ផងណាបង ដើម្បីហាងរៀបចំទំនិញជូនចា៎! 💐✨`
+          : nextStatus === 'verified' && targetSlip
+          ? `✅ **បានបង់ប្រាក់ជោគជ័យ!** 🎉✨\n` +
+            `━━━━━━━━━━━━━━━━━━\n` +
+            (targetSlip.amount ? `💰 ចំនួនទឹកប្រាក់៖ **${targetSlip.amount}**\n` : '') +
+            (targetSlip.reference ? `🔖 លេខ Ref៖ \`${targetSlip.reference}\`\n` : '') +
+            `🙏 បានអនុម័តដោយ **មេ SNA** រួចរាល់ — អរគុណច្រើនបង! 💐💖`
           : '';
       let sentDirect = false;
       const botTok = String(config?.telegramBotToken || '').trim();

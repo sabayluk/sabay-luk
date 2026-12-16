@@ -2836,19 +2836,23 @@ function enqueueChatTask(chatId, fn) {
         const db = loadOrders();
         db.pendingBankSlips = Array.isArray(db.pendingBankSlips) ? db.pendingBankSlips : [];
         const idx = db.pendingBankSlips.findIndex((p) => p.token === slipToken);
-        if (idx < 0) {
-          if (msgId) {
-            await bot
-              .editMessageText('⌛ Slip នេះត្រូវបានផ្ទៀងផ្ទាត់ ឬចាត់ការរួចហើយចា៎។', {
-                chat_id: cId,
-                message_id: msgId,
-              })
-              .catch(() => {});
-          }
-          return;
+        let ps;
+        if (idx >= 0) {
+          ps = db.pendingBankSlips.splice(idx, 1)[0];
+        } else {
+          // Fallback: recover Ref & Amount from message text so Approve/Reject always works even after bot restart
+          const msgTxt = String(query.message?.text || '');
+          const refM = msgTxt.match(/Ref[៖:]\s*`?([A-Za-z0-9-]+)`?/i);
+          const amtM = msgTxt.match(/\$\s*([\d,]+(?:\.\d{1,2})?)/);
+          const resolvedStoreId = fixedStoreId || groupToStoreIdMap.get(String(cId)) || DEFAULT_STORE_ID;
+          ps = {
+            token: slipToken,
+            storeId: resolvedStoreId,
+            chatId: cId,
+            slipAmt: amtM ? parseFloat(amtM[1].replace(/,/g, '')) : 0,
+            refRaw: refM ? refM[1].trim() : '',
+          };
         }
-
-        const ps = db.pendingBankSlips.splice(idx, 1)[0];
         if (isApprove) {
           const unpaidOrds = (Array.isArray(db.orders) ? db.orders : []).filter(
             (o) =>
@@ -2893,10 +2897,14 @@ function enqueueChatTask(chatId, fn) {
           if (msgId) {
             await bot
               .editMessageText(
-                `✅ **មេ SNA បានពិនិត្យ៖ ត្រឹមត្រូវ!**\n` +
-                  `💰 ទឹកប្រាក់៖ **$${Number(ps.slipAmt).toFixed(2)}**\n` +
-                  (ps.refRaw ? `🔖 Ref៖ \`${ps.refRaw}\`\n` : '') +
-                  (numList ? `🟢 កាត់បញ្ជីកុម្ម៉ង់ **${numList}** ជា **ជោគជ័យ (Delivered)** រួចរាល់ចា៎! 🎉` : `✅ Slip ត្រូវបានអនុម័ត (verified) រួចរាល់ចា៎!`),
+                `✅ **បានបង់ប្រាក់ជោគជ័យ!** 🎉✨\n` +
+                  `━━━━━━━━━━━━━━━━━━\n` +
+                  (ps.slipAmt ? `💰 ចំនួនទឹកប្រាក់៖ **$${Number(ps.slipAmt).toFixed(2)}**\n` : '') +
+                  (ps.refRaw ? `🔖 លេខ Ref៖ \`${ps.refRaw}\`\n` : '') +
+                  (numList
+                    ? `🟢 កាត់បញ្ជីកុម្ម៉ង់ **${numList}** ជា **ជោគជ័យ (Delivered)** រួចរាល់!\n`
+                    : '') +
+                  `🙏 បានអនុម័តដោយ **មេ SNA** រួចរាល់ — អរគុណច្រើនបង! 💐💖`,
                 { chat_id: cId, message_id: msgId, parse_mode: 'Markdown' }
               )
               .catch(() => {});
