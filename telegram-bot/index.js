@@ -1288,7 +1288,7 @@ async function syncAllStoresFromSupabase() {
 
     for (const s of stores) {
       const cfg = {
-        ...getDefaultConfig(s.id, s.name, s.owner_name || 'បងម្ចាស់ហាង'),
+        ...getDefaultConfig(s.id, s.name, s.owner_name || 'បង SNA'),
         ...(s.settings?.jeny_bot_config || {}),
         storeId: s.id,
         storeName: s.name || s.id,
