@@ -20306,8 +20306,8 @@ export default function UnifiedAdminDashboard() {
       if (typeof window !== 'undefined') {
         localStorage.setItem('sabay_auto_print_delivery', String(next));
       }
-      if (next && Array.isArray(orders)) {
-        for (const o of orders) {
+      if (next && Array.isArray(realOrders)) {
+        for (const o of realOrders) {
           const k = o.order_id || o.id;
           if (k) autoPrintedIdsRef.current.add(String(k));
         }
@@ -20396,34 +20396,39 @@ export default function UnifiedAdminDashboard() {
   };
 
   useEffect(() => {
-    if (!autoPrintDeliveryCard || !supabase) return;
-    if (Array.isArray(orders)) {
-      for (const o of orders) {
+    if (!autoPrintDeliveryCard || typeof supabase === 'undefined' || !supabase) return;
+    if (Array.isArray(realOrders)) {
+      for (const o of realOrders) {
         const k = o.order_id || o.id;
         if (k) autoPrintedIdsRef.current.add(String(k));
       }
     }
-    const channel = supabase
-      .channel('auto-print-delivery-orders')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'orders' },
-        (payload) => {
-          const newOrder = payload?.new;
-          if (!newOrder) return;
-          const stId = (typeof window !== 'undefined' && localStorage.getItem('sabay_active_store_id')) || 'store_default_sabayluk';
-          if (newOrder.store_id && newOrder.store_id !== stId) return;
-          const statusLower = String(newOrder.status || '').toLowerCase();
-          if (statusLower !== 'paid') return;
-          const key = String(newOrder.order_id || newOrder.id || '');
-          if (!key || autoPrintedIdsRef.current.has(key)) return;
-          autoPrintedIdsRef.current.add(key);
-          handlePrintDeliveryCard(newOrder);
-        }
-      )
-      .subscribe();
+    let channel = null;
+    try {
+      channel = supabase
+        .channel('auto-print-delivery-orders')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'orders' },
+          (payload) => {
+            const newOrder = payload?.new;
+            if (!newOrder) return;
+            const stId = (typeof window !== 'undefined' && localStorage.getItem('sabay_active_store_id')) || 'store_default_sabayluk';
+            if (newOrder.store_id && newOrder.store_id !== stId) return;
+            const statusLower = String(newOrder.status || '').toLowerCase();
+            if (statusLower !== 'paid') return;
+            const key = String(newOrder.order_id || newOrder.id || '');
+            if (!key || autoPrintedIdsRef.current.has(key)) return;
+            autoPrintedIdsRef.current.add(key);
+            handlePrintDeliveryCard(newOrder);
+          }
+        )
+        .subscribe();
+    } catch {}
     return () => {
-      supabase.removeChannel(channel);
+      if (channel && supabase?.removeChannel) {
+        supabase.removeChannel(channel);
+      }
     };
   }, [autoPrintDeliveryCard]);
 
