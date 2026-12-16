@@ -46,6 +46,7 @@ const recentMsgsForLearning = new Map(); // storeId -> string[]
 const lastLearnAtByStore = new Map();    // storeId -> timestamp ms
 const chatHistoryByGroup = new Map();    // chatId -> [{ sender, text }]
 const customerProfilesByStore = new Map(); // storeId -> Map<userKey, profile>
+const dailyEventsByStore = new Map();      // storeId -> Map<chatId, [{ date, summary }]>
 const dirtyChatHistoryStores = new Set();
 
 function pushGroupHistory(chatId, sender, text, storeId = null) {
@@ -54,12 +55,12 @@ function pushGroupHistory(chatId, sender, text, storeId = null) {
   const key = String(chatId);
   const arr = chatHistoryByGroup.get(key) || [];
   arr.push({ sender: sender || 'User', text: clean.slice(0, 220) });
-  if (arr.length > 25) arr.shift();
+  if (arr.length > 40) arr.shift();
   chatHistoryByGroup.set(key, arr);
   if (storeId) dirtyChatHistoryStores.add(storeId);
 }
 
-// Persist group chat histories & customer profiles to Supabase periodically
+// Persist group chat histories, customer profiles & daily event logs to Supabase periodically
 setInterval(async () => {
   if (!supabase || dirtyChatHistoryStores.size === 0) return;
   const storeIds = Array.from(dirtyChatHistoryStores);
@@ -70,7 +71,7 @@ setInterval(async () => {
       const cur = row?.settings && typeof row.settings === 'object' ? row.settings : {};
       const chatsObj = { ...(cur.jeny_group_chats || {}) };
       for (const [cid, msgs] of chatHistoryByGroup.entries()) {
-        chatsObj[cid] = msgs.slice(-25);
+        chatsObj[cid] = msgs.slice(-40);
       }
       // Cap stored groups to 20
       const keys = Object.keys(chatsObj);
@@ -79,10 +80,12 @@ setInterval(async () => {
       }
       const profMap = customerProfilesByStore.get(sId);
       const profObj = profMap ? Object.fromEntries(Array.from(profMap.entries()).slice(-150)) : (cur.jeny_customer_profiles || {});
+      const evMap = dailyEventsByStore.get(sId);
+      const evObj = evMap ? Object.fromEntries(Array.from(evMap.entries()).slice(-20)) : (cur.jeny_daily_events || {});
       await supabase
         .from('stores')
         .update({
-          settings: { ...cur, jeny_group_chats: chatsObj, jeny_customer_profiles: profObj },
+          settings: { ...cur, jeny_group_chats: chatsObj, jeny_customer_profiles: profObj, jeny_daily_events: evObj },
           updated_at: new Date().toISOString(),
         })
         .eq('id', sId);
@@ -869,12 +872,27 @@ async function analyzeWithGemini(
   const replyToText = String(chatContext?.replyToText || '').trim();
   const isBoss = Boolean(chatContext?.isBoss);
   const custProf = chatContext?.customerProfile || null;
+  const custNotes = Array.isArray(custProf?.personalNotes) ? custProf.personalNotes.slice(-8) : [];
+  const daysSinceSeen = custProf?.lastSeenAt
+    ? Math.floor((Date.now() - new Date(custProf.lastSeenAt).getTime()) / 86400000)
+    : 0;
   const custProfileBlock = custProf
-    ? `👤 ប្រវត្តិម៉ូយនេះ (${custProf.name || 'Customer'})៖ ធ្លាប់កុម្ម៉ង់ ${custProf.orderCount || 0} ដង` +
+    ? `🧠 ការចងចាំរយៈពេលវែងអំពីម៉ូយនេះ (${custProf.name || 'Customer'})៖ ធ្លាប់កុម្ម៉ង់ ${custProf.orderCount || 0} ដង` +
       (custProf.lastSku ? ` | ម៉ូតចុងក្រោយ: ${custProf.lastSku}` : '') +
-      (custProf.lastSize ? ` | Size: ${custProf.lastSize}` : '') +
-      (custProf.lastLocation ? ` | ទីតាំង: ${custProf.lastLocation}` : '')
+      (custProf.lastSize ? ` | Size ប្រចាំ: ${custProf.lastSize}` : '') +
+      (custProf.lastLocation ? ` | ទីតាំងប្រចាំ: ${custProf.lastLocation}` : '') +
+      (daysSinceSeen > 0 ? ` | ខានជួបគ្នា ${daysSinceSeen} ថ្ងៃហើយ` : '') +
+      (custNotes.length > 0
+        ? `\n   📌 រឿងរ៉ាវ/ចំណូលចិត្តដែលអូនចងចាំអំពីគាត់៖ ${custNotes.map((n) => `[${n.date || ''}] ${n.note}`).join(' • ')}`
+        : '') +
+      `\n   (បើសមស្រប អាចសួរនាំ ឬរំលឹករឿងចាស់ៗទាំងនេះដូចមិត្តភក្តិជិតស្និទ្ធ!)`
     : '';
+  const dailyEventsList = Array.isArray(chatContext?.dailyEvents) ? chatContext.dailyEvents.slice(-7) : [];
+  const dailyEventsBlock =
+    dailyEventsList.length > 0
+      ? `📖 កំណត់ហេតុរឿងរ៉ាវប្រចាំថ្ងៃក្នុងគ្រុប (អតីតកាល ៧ ថ្ងៃចុងក្រោយ)៖\n` +
+        dailyEventsList.map((e) => `- [${e.date}] ${e.summary}`).join('\n')
+      : '';
 
   const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
   const hourPP = nowPP.getUTCHours();
@@ -914,6 +932,7 @@ ${examplesBlock ? `\nឧទាហរណ៍បង្វឹកបន្ថែម�
 ${learnedBlock ? `\n🧠 ចំណេះដឹងដែលអូនបានសិក្សាពីពាក្យពេចន៍អតិថិជនក្នុងគ្រុប (Self-Learned Insights)៖\n${learnedBlock}` : ''}
 ${historyBlock ? `\n💬 ប្រវត្តិសន្ទនាថ្មីៗក្នុងគ្រុបនេះ (ប្រើដើម្បីយល់បរិបទបន្ត ដូចជា "យកអាហ្នឹង", "size ហ្នឹង", "មួយគូ")៖\n${historyBlock}` : ''}
 ${custProfileBlock ? `\n${custProfileBlock}` : ''}
+${dailyEventsBlock ? `\n${dailyEventsBlock}` : ''}
 ${replyToText ? `\n↩️ សារដែលភ្ញៀវកំពុង Reply តបទៅ៖ "${replyToText}"` : ''}
 
 បញ្ជីទំនិញពិតរបស់ហាងនេះ៖
@@ -967,6 +986,7 @@ ${
   "transaction_time": "ម៉ោង HH:mm បើជា payment ឬ null",
   "missing_info": ["បញ្ជីព័ត៌មានដែលខ្វះ"],
   "send_product_skus": ["បញ្ជី SKU (យ៉ាងច្រើន ${maxPhotos}) បើម៉ូយសុំមើលរូបភាពទំនិញ ឬសួរថាមានម៉ូតអីខ្លះ"],
+  "user_memory_note": "កំណត់ត្រាខ្លី ១ ប្រយោគជាភាសាខ្មែរ បើម៉ូយនិយាយរឿងផ្ទាល់ខ្លួន សុខភាព ចំណូលចិត្ត ឈ្មោះហៅក្រៅ ឬរឿងកំប្លែងគួរចងចាំទុកថ្ងៃក្រោយ (ឧ. 'ថាឈឺក្បាល', 'ចូលចិត្តពណ៌ខ្មៅ') ឬ null",
   "reply_khmer": "សារឆ្លើយតបខ្លីៗជាភាសាខ្មែរសម្រាប់ប្រាប់ម៉ូយ"
 }
 
@@ -1587,14 +1607,40 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     const userKey = String(msg.from?.id || senderUsername || senderName || '');
     const storeProfMap = customerProfilesByStore.get(storeId) || new Map();
     const customerProfile = userKey ? storeProfMap.get(userKey) || null : null;
+    const storeEvMap = dailyEventsByStore.get(storeId) || new Map();
+    const dailyEvents = storeEvMap.get(String(chatId)) || [];
     const isBoss = senderUsername === 'sengsoveasna' || /mr\.?\s*sna|បង\s*sna/i.test(senderName);
     const result = await analyzeWithGemini(text, photoBase64, products, voiceData, salesSummary, botConfig, {
       recentHistory,
       replyToText,
       isBoss,
       customerProfile,
+      dailyEvents,
     });
     if (text) pushGroupHistory(chatId, senderName, text, storeId);
+    if (userKey && result.user_memory_note && String(result.user_memory_note).trim() && String(result.user_memory_note).toLowerCase() !== 'null') {
+      const noteText = String(result.user_memory_note).trim().slice(0, 120);
+      const prevP = storeProfMap.get(userKey) || { name: senderName, orderCount: 0 };
+      const prevNotes = Array.isArray(prevP.personalNotes) ? prevP.personalNotes : [];
+      const todayPP = toPhnomPenhDateKey(new Date());
+      if (!prevNotes.some((n) => n.note === noteText)) {
+        prevNotes.push({ date: todayPP, note: noteText });
+      }
+      storeProfMap.set(userKey, {
+        ...prevP,
+        name: senderName,
+        username: senderUsername || prevP.username || '',
+        personalNotes: prevNotes.slice(-8),
+        lastSeenAt: new Date().toISOString(),
+      });
+      customerProfilesByStore.set(storeId, storeProfMap);
+      dirtyChatHistoryStores.add(storeId);
+    } else if (userKey) {
+      const prevP = storeProfMap.get(userKey);
+      if (prevP) {
+        storeProfMap.set(userKey, { ...prevP, lastSeenAt: new Date().toISOString() });
+      }
+    }
     recordAndMaybeLearnFromCustomer(storeId, text, botConfig).catch(() => {});
 
     const allowedReactions = new Set(['❤️', '👍', '😂', '🙏', '🔥', '🎉', '😍']);
@@ -2288,6 +2334,31 @@ async function buildDetailedGroupDailySummary(storeId, chatId, chatTitle, todayK
   }
 }
 
+async function summarizeGroupDailyEvents(storeId, chatId, chatTitle, dateKey, botConfig) {
+  try {
+    const msgs = chatHistoryByGroup.get(String(chatId)) || [];
+    if (msgs.length < 3) return;
+    const evMap = dailyEventsByStore.get(storeId) || new Map();
+    const existingList = evMap.get(String(chatId)) || [];
+    if (existingList.some((e) => e.date === dateKey)) return;
+
+    const aiClient =
+      botConfig?.geminiApiKey && botConfig.geminiApiKey.trim()
+        ? new GoogleGenAI({ apiKey: botConfig.geminiApiKey.trim() })
+        : defaultAi;
+    const transcript = msgs.slice(-30).map((m) => `- ${m.sender}: ${m.text}`).join('\n');
+    const prompt =
+      `សង្ខេបរឿងរ៉ាវសំខាន់ៗ ឬរឿងកំប្លែងៗដែលកើតឡើងក្នុងគ្រុប "${chatTitle}" ថ្ងៃ ${dateKey} ជាភាសាខ្មែរខ្លីៗ ៣ ទៅ ៥ ចំណុច (សរសេរជា ១ បន្ទាត់ខណ្ឌដោយ " | ") ដើម្បីឱ្យ Jeny ចងចាំអតីតកាលថ្ងៃក្រោយ៖\n${transcript}`;
+    const resp = await aiClient.models.generateContent({ model: 'gemini-2.5-flash', contents: [{ text: prompt }] });
+    const summary = String(resp?.text || '').trim().replace(/\n+/g, ' | ').slice(0, 350);
+    if (!summary) return;
+    existingList.push({ date: dateKey, summary });
+    evMap.set(String(chatId), existingList.slice(-14));
+    dailyEventsByStore.set(storeId, evMap);
+    dirtyChatHistoryStores.add(storeId);
+  } catch {}
+}
+
 async function runDailyGroupSummaryCheck() {
   if (!supabase) return;
   const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
@@ -2347,6 +2418,7 @@ async function runDailyGroupSummaryCheck() {
       const summaryMsg = await buildDetailedGroupDailySummary(storeId, gid, chatTitles.get(gid) || gid, todayKey);
       if (summaryMsg) {
         await botInst.sendMessage(gid, summaryMsg, { parse_mode: 'Markdown' }).catch(() => {});
+        await summarizeGroupDailyEvents(storeId, gid, chatTitles.get(gid) || gid, todayKey, cfg);
         db.dailySummarySent[sentKey] = new Date().toISOString();
         changed = true;
       }
@@ -2493,6 +2565,13 @@ async function syncAllStoresFromSupabase() {
           if (!pMap.has(uid) && prof) pMap.set(uid, prof);
         }
         customerProfilesByStore.set(s.id, pMap);
+      }
+      if (s.settings?.jeny_daily_events && typeof s.settings.jeny_daily_events === 'object') {
+        const evMap = dailyEventsByStore.get(s.id) || new Map();
+        for (const [cid, evs] of Object.entries(s.settings.jeny_daily_events)) {
+          if (!evMap.has(cid) && Array.isArray(evs)) evMap.set(cid, evs.slice(-14));
+        }
+        dailyEventsByStore.set(s.id, evMap);
       }
 
       // Map explicit group IDs -> this storeId (strict isolation)
