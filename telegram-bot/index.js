@@ -2308,12 +2308,16 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       const latestChatOrder = unpaidChatOrders[unpaidChatOrders.length - 1];
       const totalUnpaidAmt = unpaidChatOrders.reduce((s, o) => s + (Number(o.price) || 0), 0);
 
+      const yesterdayKey = toPhnomPenhDateKey(new Date(Date.now() - 86400 * 1000));
+      const slipDateKey = result.transaction_date || todayKey;
       const bankAlerts = Array.isArray(db.bankNotifications) ? db.bankNotifications : [];
       const bankMatched = bankAlerts.find(
         (b) =>
           b.storeId === storeId &&
           ((refRaw && b.reference && b.reference.toLowerCase() === refRaw.toLowerCase()) ||
-            (slipAmt > 0 && b.dateKey === todayKey && Math.abs(Number(b.amount) - slipAmt) < 0.01))
+            (slipAmt > 0 &&
+              (b.dateKey === slipDateKey || b.dateKey === todayKey || b.dateKey === yesterdayKey) &&
+              Math.abs(Number(b.amount) - slipAmt) < 0.01))
       );
 
       const SHOP_ACCOUNTS = ['001410668', '010723080', '004500394', '103632777', '103632776'];
