@@ -1044,7 +1044,7 @@ ${
   "photo_quality": "clear" | "blurry" | "too_dark" | "cropped" | null, // វាយតម្លៃភាពច្បាស់នៃរូបភាពទំនិញ ឬ Slip (null បើគ្មានរូប)
   "order_clarity": "clear" | "unclear", // ដាក់ "unclear" បើសារកុម្ម៉ង់មិនច្បាស់លាស់ (ឧ. មានលេខទំហំជាន់គ្នា "40 ឬ 41", គ្មានម៉ូតនិងគ្មានរូប, ឬខ្វះទាំងលេខទូរស័ព្ទនិងទីតាំង)
   "unclear_reason": "មូលហេតុខ្លីៗជាភាសាខ្មែរ បើ order_clarity ជា unclear ឬ null",
-  "reaction": "❤️" | "🥰" | "👍" | "😂" | "🙏" | "🔥" | "🎉" | "😍" | "😢" | "💔" | "😮" | "😱" | null, // រើស emoji ចុច Reaction លើសារភ្ញៀវ/មេ (sad -> 😢/💔, surprised -> 😮/😱, excited -> 🎉/🔥, happy -> ❤️/🥰, កំប្លែង -> 😂, Order -> 👍, Slip -> 🙏) ឬ null
+  "reaction": "❤️" | "🥰" | "😂" | "🙏" | "🔥" | "🎉" | "😍" | "😢" | "💔" | "😮" | "😱" | null, // រើស emoji ចុច Reaction លើសារភ្ញៀវ/មេ (sad -> 😢/💔, surprised -> 😮/😱, excited -> 🎉/🔥, happy -> ❤️/🥰, កំប្លែង -> 😂, Order -> ❤️/🙏, Slip -> 🙏) — ហាមប្រើ 👍 ដាច់ខាត! ឬ null
   "target_order_number": null, // លេខរៀង Order បើមាន (ឧ. បើគេសរសេរ #17 ដាក់ 17 ឬ null)
   "sku": "កូដ SKU ដែលត្រូវនឹងរូបភាព ឬ null",
   "product_name": "ឈ្មោះទំនិញ ឬ null",
@@ -2070,7 +2070,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     }
     recordAndMaybeLearnFromCustomer(storeId, text, botConfig).catch(() => {});
 
-    const allowedReactions = new Set(['❤️', '🥰', '👍', '😂', '🙏', '🔥', '🎉', '😍', '😢', '💔', '😮', '😱']);
+    const allowedReactions = new Set(['❤️', '🥰', '😂', '🙏', '🔥', '🎉', '😍', '😢', '💔', '😮', '😱']);
     const pickOne = (arr) => arr[Math.floor(Math.random() * arr.length)];
     const emotionReactionFallback =
       detectedEmotion === 'sad'
@@ -2088,12 +2088,12 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       ? result.reaction
       : isBoss && result.type !== 'profanity'
       ? '❤️'
-      : emotionReactionFallback
-      ? emotionReactionFallback
       : result.type === 'order'
-      ? '👍'
+      ? '❤️'
       : result.type === 'payment'
       ? '🙏'
+      : emotionReactionFallback
+      ? emotionReactionFallback
       : null;
     if (chosenReaction && result.type !== 'profanity') {
       reactToTelegramMessage(bot, chatId, msg.message_id, chosenReaction).catch(() => {});
