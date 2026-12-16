@@ -2815,15 +2815,55 @@ async function summarizeGroupDailyEvents(storeId, chatId, chatTitle, dateKey, bo
   } catch {}
 }
 
+async function buildNewDayResetMessage(chatId, chatTitle, newDayKey, cfg) {
+  const defaultWishes = [
+    'Good morning បងៗ! រីករាយថ្ងៃថ្មី ជូនពរថ្ងៃនេះ លក់ដាច់ឱ្យច្រើនៗណា!',
+    'អរុណសួស្ដីថ្ងៃថ្មីបងៗ! សូមឱ្យថ្ងៃនេះហេងៗ ភ្ញៀវកុម្ម៉ង់ចូលហូរហែរណាបង!',
+    'Good morning បងៗទាំងអស់! ថ្ងៃថ្មីកម្លាំងថ្មី ជូនពរលក់ដាច់កប់ស៊េរីគ្រប់គ្នាចា៎!',
+  ];
+  let wish = defaultWishes[Math.floor(Math.random() * defaultWishes.length)];
+  try {
+    const aiClient =
+      cfg?.geminiApiKey && cfg.geminiApiKey.trim()
+        ? new GoogleGenAI({ apiKey: cfg.geminiApiKey.trim() })
+        : defaultAi;
+    const dayOfWeek = new Date(`${newDayKey}T08:00:00+07:00`).toLocaleDateString('en-US', { weekday: 'long' });
+    const resp = await aiClient.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: [
+        {
+          text: `ថ្ងៃនេះគឺ ${newDayKey} (${dayOfWeek})។ សូមសរសេរពាក្យជូនពរ ១ ប្រយោគខ្លី ភាសាខ្មែរនិយាយធម្មជាតិ លាយ "Good morning បងៗ" បត់បែនតាមថ្ងៃ/កាលៈទេសៈ ដើម្បីជូនពរបងៗសមាជិកលក់ដាច់ច្រើនៗក្នុងថ្ងៃថ្មី (ហាមប្រើពាក្យ "ខ្ញុំ", ប្រើ "អូន"/"បង")៖`,
+        },
+      ],
+    });
+    const gen = String(resp?.text || '').trim().replace(/\n+/g, ' ').slice(0, 160);
+    if (gen) wish = gen;
+  } catch {}
+
+  return (
+    `📊 **របាយការណ៍សរុបប្រចាំថ្ងៃ (${newDayKey})**\n` +
+    `👥 គ្រុប៖ ${chatTitle || chatId}\n` +
+    `━━━━━━━━━━━━━━━━━━\n` +
+    `📦 កុម្ម៉ង់សរុប៖ **0 order**\n` +
+    `👟 ទំនិញលក់បានសរុប៖ **0 មុខ/គូ**\n` +
+    `💰 ថ្លៃបោះដុំសរុប៖ **$0**\n` +
+    `💳 វេរតាម Slip ថ្ងៃនេះ៖ **$0**\n` +
+    `⚠️ នៅខ្វះ / ជំពាក់៖ **$0**\n\n` +
+    `🙏 ${wish} 💐`
+  );
+}
+
 async function runDailyGroupSummaryCheck() {
   if (!supabase) return;
   const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
   const hhmm = nowPP.toISOString().slice(11, 16);
-  // Send once per day right after 12:00 midnight (00:00–00:15 Phnom Penh time) for the day that just ended
+  // Send once per day right after 12:00 midnight (00:00–00:15 Phnom Penh time)
   if (hhmm >= '00:15') return;
+  const newDayKey = nowPP.toISOString().slice(0, 10);
   const todayKey = new Date(nowPP.getTime() - 86400000).toISOString().slice(0, 10);
   const db = loadOrders();
   db.dailySummarySent = db.dailySummarySent && typeof db.dailySummarySent === 'object' ? db.dailySummarySent : {};
+  db.newDayResetSent = db.newDayResetSent && typeof db.newDayResetSent === 'object' ? db.newDayResetSent : {};
 
   let changed = false;
   for (const [storeId, cfg] of storeConfigsById.entries()) {
@@ -2870,12 +2910,22 @@ async function runDailyGroupSummaryCheck() {
 
     for (const gid of groupIds) {
       const sentKey = `${storeId}:${gid}:${todayKey}`;
-      if (db.dailySummarySent[sentKey]) continue;
-      const summaryMsg = await buildDetailedGroupDailySummary(storeId, gid, chatTitles.get(gid) || gid, todayKey);
-      if (summaryMsg) {
-        await botInst.sendMessage(gid, summaryMsg, { parse_mode: 'Markdown' }).catch(() => {});
-        await summarizeGroupDailyEvents(storeId, gid, chatTitles.get(gid) || gid, todayKey, cfg);
-        db.dailySummarySent[sentKey] = new Date().toISOString();
+      if (!db.dailySummarySent[sentKey]) {
+        const summaryMsg = await buildDetailedGroupDailySummary(storeId, gid, chatTitles.get(gid) || gid, todayKey);
+        if (summaryMsg) {
+          await botInst.sendMessage(gid, summaryMsg, { parse_mode: 'Markdown' }).catch(() => {});
+          await summarizeGroupDailyEvents(storeId, gid, chatTitles.get(gid) || gid, todayKey, cfg);
+          db.dailySummarySent[sentKey] = new Date().toISOString();
+          changed = true;
+        }
+      }
+
+      // Send New Day 0-count start report once when crossing into the new day (DB & Website data stay untouched)
+      const resetKey = `${storeId}:${gid}:${newDayKey}`;
+      if (!db.newDayResetSent[resetKey]) {
+        const resetMsg = await buildNewDayResetMessage(gid, chatTitles.get(gid) || gid, newDayKey, cfg);
+        await botInst.sendMessage(gid, resetMsg, { parse_mode: 'Markdown' }).catch(() => {});
+        db.newDayResetSent[resetKey] = new Date().toISOString();
         changed = true;
       }
     }
