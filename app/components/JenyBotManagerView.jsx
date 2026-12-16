@@ -102,6 +102,27 @@ export default function JenyBotManagerView({
   const [lightboxSlip, setLightboxSlip] = useState(null);
   const [selectedGroupDetail, setSelectedGroupDetail] = useState(null);
 
+  const downloadCsvFile = (filename, headers, rows) => {
+    if (typeof window === 'undefined') return;
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csvLines = [
+      headers.map(esc).join(','),
+      ...rows.map((r) => r.map(esc).join(',')),
+    ];
+    const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    if (onNotify) onNotify(`📥 ទាញយករបាយការណ៍ ${filename} រួចរាល់!`);
+  };
+
   const [config, setConfig] = useState(() => createDefaultConfig(activeStore));
 
   const loadTelegramData = async () => {
@@ -747,11 +768,52 @@ export default function JenyBotManagerView({
             {/* Group Breakdown Table */}
             {groupRows.length > 0 && (
               <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-                <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-black text-slate-800">
                     📊 តារាងសរុបលុយដុល្លារ & លុយខ្មែរតាមគ្រុប Telegram
                   </span>
-                  <span className="text-[11px] font-bold text-slate-500">{groupRows.length} គ្រុប</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold text-slate-500">{groupRows.length} គ្រុប</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const headers = [
+                          'ឈ្មោះគ្រុប Telegram',
+                          'Orders សរុប',
+                          'Pending Orders',
+                          'Paid Orders',
+                          'ទំនិញលក់បាន (មុខ)',
+                          'សរុបលុយ Order ($)',
+                          'Slips សរុប',
+                          'Slips ត្រឹមត្រូវ',
+                          'Slips រង់ចាំ',
+                          'បង់តាម Slip ជោគជ័យ ($)',
+                          'វេរសរុប USD ($)',
+                          'វេរសរុប KHR (៛)',
+                          'លុយជំពាក់ Pending ($)',
+                        ];
+                        const rows = groupRows.map((g) => [
+                          g.name,
+                          g.orderCount,
+                          g.pendingOrderCount,
+                          g.paidOrderCount,
+                          g.qtySold,
+                          g.ordersTotal.toFixed(2),
+                          g.count,
+                          g.verifiedCount,
+                          g.pendingSlipCount,
+                          (g.verifiedUsd + g.verifiedKhr / 4100).toFixed(2),
+                          g.usd.toFixed(2),
+                          Math.round(g.khr),
+                          g.pendingOrdersTotal.toFixed(2),
+                        ]);
+                        downloadCsvFile(`telegram-groups-${slipDateFilter}-${todayStr}.csv`, headers, rows);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer shadow-2xs"
+                    >
+                      📥 Export Excel
+                    </button>
+                  </div>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
@@ -928,6 +990,39 @@ export default function JenyBotManagerView({
                       {f.label}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const headers = [
+                        'ថ្ងៃខែ',
+                        'ម៉ោង',
+                        'គ្រុប Telegram',
+                        'អ្នកផ្ញើ',
+                        'ចំនួនលុយ',
+                        'រូបិយប័ណ្ណ',
+                        'លេខ Ref',
+                        'ស្ថានភាព',
+                        'Matched Orders',
+                        'Link រូបភាព Slip',
+                      ];
+                      const rows = filteredSlips.map((s) => [
+                        s.transaction_date || '',
+                        s.transaction_time || '',
+                        s.group_name || '',
+                        s.sender_name || '',
+                        s.amount || s.amount_usd || 0,
+                        s.currency || 'USD',
+                        s.reference || '',
+                        s.status || 'pending',
+                        Array.isArray(s.matched_order_ids) ? s.matched_order_ids.join('; ') : '',
+                        s.image_url || '',
+                      ]);
+                      downloadCsvFile(`telegram-slips-${slipDateFilter}-${todayStr}.csv`, headers, rows);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-2xs"
+                  >
+                    📥 Export Slips
+                  </button>
                 </div>
               </div>
             </div>
@@ -1187,6 +1282,44 @@ export default function JenyBotManagerView({
                     {f.label}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const headers = [
+                      'Order ID',
+                      'កាលបរិច្ឆេទ',
+                      'គ្រុប / អតិថិជន',
+                      'លេខទូរស័ព្ទ',
+                      'ទីតាំង',
+                      'ទំនិញ',
+                      'ថ្លៃបោះដុំ ($)',
+                      'តម្លៃលក់ / COD',
+                      'ស្ថានភាព',
+                    ];
+                    const rows = filteredOrders.map((ord) => {
+                      const noteStr = String(ord.note || '');
+                      const codM = noteStr.match(/COD:\s*\$?([\d.]+)/i);
+                      const itemsText = Array.isArray(ord.items)
+                        ? ord.items.map((i) => `${i.name || 'ទំនិញ'} x${i.quantity || i.qty || 1}`).join(', ')
+                        : '';
+                      return [
+                        ord.order_id || '',
+                        ord.created_at ? new Date(ord.created_at).toLocaleString('km-KH') : '',
+                        ord.customer_name || '',
+                        ord.phone || '',
+                        ord.address || '',
+                        itemsText,
+                        Number(ord.total_amount || 0).toFixed(2),
+                        codM ? `$${Number(codM[1]).toFixed(2)}` : 'អត់ដាក់',
+                        ord.status || 'Pending',
+                      ];
+                    });
+                    downloadCsvFile(`telegram-orders-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-2xs"
+                >
+                  📥 Export Excel
+                </button>
               </div>
             </div>
 
