@@ -537,6 +537,62 @@ async function reactToMessage(botToken, chatId, messageId, emoji = '👀') {
 }
 
 // Deduct stock STRICTLY for this storeId
+async function restoreStockInSupabase({ storeId, product, size, color, qty = 1 }) {
+  if (!supabase || !product || !product.id) return { ok: false };
+  const addQty = Math.max(1, Number(qty) || 1);
+  try {
+    if (size || color) {
+      const { data: variants } = await supabase
+        .from('product_variants')
+        .select('id, size, color, stock_qty')
+        .eq('product_id', product.id)
+        .eq('store_id', storeId);
+
+      const normSize = String(size || '').trim().toLowerCase();
+      const normColor = String(color || '').trim().toLowerCase();
+      const matchedVariant = (variants || []).find((v) => {
+        const vSize = String(v.size || '').trim().toLowerCase();
+        const vColor = String(v.color || '').trim().toLowerCase();
+        if (normSize && normColor) return vSize === normSize && vColor === normColor;
+        if (normSize) return vSize === normSize;
+        if (normColor) return vColor === normColor;
+        return false;
+      });
+      if (matchedVariant) {
+        const newVQty = (Number(matchedVariant.stock_qty) || 0) + addQty;
+        await supabase
+          .from('product_variants')
+          .update({ stock_qty: newVQty })
+          .eq('id', matchedVariant.id);
+      }
+    }
+
+    const { data: pData } = await supabase
+      .from('products')
+      .select('stock_qty')
+      .eq('id', product.id)
+      .eq('store_id', storeId)
+      .single();
+
+    let remainingProductQty = null;
+    if (pData) {
+      remainingProductQty = (Number(pData.stock_qty) || 0) + addQty;
+      await supabase
+        .from('products')
+        .update({
+          stock_qty: remainingProductQty,
+          status: remainingProductQty > 0 ? 'In Stock' : 'Out of Stock',
+        })
+        .eq('id', product.id)
+        .eq('store_id', storeId);
+    }
+    storeProductCache.delete(storeId);
+    return { ok: true, remainingProductQty };
+  } catch (err) {
+    return { ok: false, reason: err.message };
+  }
+}
+
 async function deductStockInSupabase({ storeId, product, size, color, qty = 1 }) {
   if (!supabase || !product?.id) return { ok: false, reason: 'No matching product' };
   const deductQty = Math.max(1, Number(qty) || 1);
@@ -824,12 +880,15 @@ ${
 1. "order" : ពេលម៉ូយទម្លាក់ការកុម្ម៉ង់ (មានលេខទូរស័ព្ទ, Size, ឬទីតាំង)
 2. "payment" : ពេលម៉ូយទម្លាក់រូបវិក្កយបត្រវេរលុយ (ABA, ACLEDA, Wing, KHQR...)
 3. "question" : ពេលម៉ូយសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ការដឹកជញ្ជូន ផ្ញើរូបសួររកម៉ូត ឬសួរសុខទុក្ខ/និយាយលេង/កំប្លែង/ហៅឈ្មោះ ${botName}
-4. "profanity" : ពេលសមាជិកប្រើពាក្យជេរប្រមាថ ពាក្យអសុរោះ ឈ្លោះប្រកែកគ្នា ឬផុសសារ/រូបភាពអំពីការផឹកស៊ី/គ្រឿងស្រវឹង/ស្រាបៀរ ឬរូបភាពស៊ីចស៊ី/អាសអាភាស/មិនសមរម្យក្នុងគ្រុប (លើកលែងតែរូបភាពទំនិញរបស់ហាង)
-5. "ignore" : លុះត្រាតែជាសារជជែកគ្នាឯងច្បាស់លាស់ដែលមិនពាក់ព័ន្ធនឹងហាង/${botName} ឬជា Sticker/លេខរៀងទទេៗ
+4. "edit_order" : ពេលម៉ូយសុំកែប្រែ Order ដែលកុម្ម៉ង់រួច (ឧ. ប្ដូរ Size 40 ទៅ 41, កែលេខទូរស័ព្ទ, ប្ដូរទីតាំង, ប្ដូរពណ៌, ឬកែតម្លៃ)
+5. "cancel_order" : ពេលម៉ូយសុំ Cancel / លុប / បោះបង់ Order (ឧ. "សុំ Cancel #17", "បោះបង់កុម្ម៉ង់", "លុប Order")
+6. "profanity" : ពេលសមាជិកប្រើពាក្យជេរប្រមាថ ពាក្យអសុរោះ ឈ្លោះប្រកែកគ្នា ឬផុសសារ/រូបភាពអំពីការផឹកស៊ី/គ្រឿងស្រវឹង/ស្រាបៀរ ឬរូបភាពស៊ីចស៊ី/អាសអាភាស/មិនសមរម្យក្នុងគ្រុប (លើកលែងតែរូបភាពទំនិញរបស់ហាង)
+7. "ignore" : លុះត្រាតែជាសារជជែកគ្នាឯងច្បាស់លាស់ដែលមិនពាក់ព័ន្ធនឹងហាង/${botName} ឬជា Sticker/លេខរៀងទទេៗ
 
 ទម្រង់ JSON៖
 {
-  "type": "order" | "payment" | "question" | "profanity" | "ignore",
+  "type": "order" | "payment" | "question" | "edit_order" | "cancel_order" | "profanity" | "ignore",
+  "target_order_number": null, // លេខរៀង Order បើមាន (ឧ. បើគេសរសេរ #17 ដាក់ 17 ឬ null)
   "sku": "កូដ SKU ដែលត្រូវនឹងរូបភាព ឬ null",
   "product_name": "ឈ្មោះទំនិញ ឬ null",
   "matched_price": 0, // តម្លៃលក់ដែលម៉ូយសរសេរផ្ទាល់ក្នុងសារប៉ុណ្ណោះ (បើម៉ូយអត់បានសរសេរតម្លៃលក់ទេ ត្រូវដាក់ 0 ដាច់ខាត ហាមយកតម្លៃពីបញ្ជីទំនិញមកដាក់)
@@ -1442,6 +1501,152 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       }
 
       await bot.sendMessage(chatId, reply, { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' });
+    } else if (result.type === 'cancel_order' || result.type === 'edit_order') {
+      const replyNumMatch = String(replyToText || '').match(/#(\d+)/);
+      const textNumMatch = String(text || '').match(/#(\d+)/);
+      const targetNum =
+        Number(result.target_order_number) ||
+        (textNumMatch ? Number(textNumMatch[1]) : 0) ||
+        (replyNumMatch ? Number(replyNumMatch[1]) : 0);
+
+      let targetOrder = null;
+      if (supabase) {
+        let query = supabase
+          .from('orders')
+          .select('*')
+          .eq('store_id', storeId)
+          .like('order_id', `TG-${Math.abs(chatId)}-%`)
+          .neq('status', 'Cancelled')
+          .order('created_at', { ascending: false });
+
+        if (targetNum > 0) {
+          query = query.like('order_id', `TG-${Math.abs(chatId)}-${targetNum}-%`);
+        }
+        const { data: foundList } = await query.limit(5);
+        targetOrder = Array.isArray(foundList) && foundList.length > 0 ? foundList[0] : null;
+      }
+
+      if (!targetOrder) {
+        await bot.sendMessage(
+          chatId,
+          `⚠️ អូនរកមិនឃើញ Order ${targetNum > 0 ? `#${targetNum} ` : ''}សម្រាប់កែ/Cancel ទេបង! សូម Reply លើសារ Order ឬបញ្ជាក់លេខ Order (ឧ. #17)។`,
+          { reply_to_message_id: msg.message_id }
+        );
+        return;
+      }
+
+      const stLower = String(targetOrder.status || '').toLowerCase();
+      if (stLower === 'completed' || stLower === 'delivered') {
+        await bot.sendMessage(
+          chatId,
+          `⚠️ Order \`${targetOrder.order_id}\` បានដឹកជញ្ជូន/បញ្ចប់រួចហើយបង មិនអាចកែឬ Cancel ស្វ័យប្រវត្តិបានទេ សូមទាក់ទង ${botConfig.ownerName || 'បង SNA'} ផ្ទាល់ណា!`,
+          { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }
+        );
+        return;
+      }
+
+      const itemsArr = Array.isArray(targetOrder.items) ? [...targetOrder.items] : [];
+      const firstItem = itemsArr[0] || {};
+      const matchedProd = firstItem.sku
+        ? products.find((p) => p.sku && p.sku.toLowerCase() === String(firstItem.sku).toLowerCase())
+        : null;
+
+      if (result.type === 'cancel_order') {
+        if (supabase) {
+          await supabase.from('orders').update({ status: 'Cancelled' }).eq('order_id', targetOrder.order_id);
+        }
+        const localIdx = (db.orders || []).findIndex((o) => o.orderId === targetOrder.order_id);
+        if (localIdx >= 0) {
+          db.orders[localIdx].status = 'Cancelled';
+          saveOrders(db);
+        }
+
+        let stockMsg = '';
+        if (matchedProd && botConfig.autoDeductStock !== false) {
+          const resStock = await restoreStockInSupabase({
+            storeId,
+            product: matchedProd,
+            size: firstItem.size,
+            color: firstItem.color,
+            qty: firstItem.quantity || firstItem.qty || 1,
+          });
+          if (resStock?.ok) {
+            stockMsg = `\n📈 បានទាញស្តុកចូលហាងវិញរួចរាល់ (នៅសល់៖ ${resStock.remainingProductQty})`;
+          }
+        }
+
+        await bot.sendMessage(
+          chatId,
+          `❌ **បាន Cancel កុម្ម៉ង់ ${targetNum > 0 ? `#${targetNum}` : targetOrder.order_id} រួចរាល់!**\n` +
+            `📦 ម៉ូត៖ ${firstItem.name || 'ទំនិញ'}\n` +
+            `📞 លេខ៖ ${targetOrder.phone || '-'}${stockMsg}`,
+          { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }
+        );
+      } else {
+        // edit_order
+        const newSize = result.size || firstItem.size || '';
+        const newColor = result.color || firstItem.color || '';
+        const newPhone = result.phone || targetOrder.phone || '';
+        const newLocation = result.location || targetOrder.address || '';
+        const oldSize = firstItem.size || '';
+        const oldColor = firstItem.color || '';
+
+        const updatedItems = itemsArr.length > 0
+          ? [{ ...firstItem, size: newSize, color: newColor }, ...itemsArr.slice(1)]
+          : itemsArr;
+
+        const updatePayload = {
+          phone: newPhone,
+          address: newLocation,
+          items: updatedItems,
+        };
+        if (Number(result.matched_price) > 0) {
+          updatePayload.note = `COD: $${Number(result.matched_price)}`;
+        }
+
+        if (supabase) {
+          await supabase.from('orders').update(updatePayload).eq('order_id', targetOrder.order_id);
+        }
+
+        const localIdx = (db.orders || []).findIndex((o) => o.orderId === targetOrder.order_id);
+        if (localIdx >= 0) {
+          db.orders[localIdx] = {
+            ...db.orders[localIdx],
+            phone: newPhone,
+            location: newLocation,
+            size: newSize,
+            color: newColor,
+          };
+          saveOrders(db);
+        }
+
+        if (matchedProd && botConfig.autoDeductStock !== false && (newSize !== oldSize || newColor !== oldColor)) {
+          await restoreStockInSupabase({
+            storeId,
+            product: matchedProd,
+            size: oldSize,
+            color: oldColor,
+            qty: firstItem.quantity || firstItem.qty || 1,
+          });
+          await deductStockInSupabase({
+            storeId,
+            product: matchedProd,
+            size: newSize,
+            color: newColor,
+            qty: firstItem.quantity || firstItem.qty || 1,
+          });
+        }
+
+        await bot.sendMessage(
+          chatId,
+          `✏️ **បានកែសម្រួលកុម្ម៉ង់ ${targetNum > 0 ? `#${targetNum}` : targetOrder.order_id} រួចរាល់!**\n` +
+            `📦 ម៉ូត៖ ${firstItem.name || 'ទំនិញ'}\n` +
+            `📞 លេខទូរស័ព្ទ៖ ${newPhone}\n` +
+            (newSize ? `👟 Size៖ ${newSize}${newColor ? ` | ពណ៌៖ ${newColor}` : ''}\n` : '') +
+            `📍 ទីតាំង៖ ${newLocation}`,
+          { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }
+        );
+      }
     } else if (result.type === 'profanity' && !isBoss) {
       await bot.deleteMessage(chatId, msg.message_id).catch(() => {});
       const warnText =
