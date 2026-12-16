@@ -14087,6 +14087,7 @@ export default function UnifiedAdminDashboard() {
                     ✕
                   </button>
                 )}
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
@@ -20294,6 +20295,28 @@ export default function UnifiedAdminDashboard() {
   };
 
 
+  const [autoPrintDeliveryCard, setAutoPrintDeliveryCard] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return localStorage.getItem('sabay_auto_print_delivery') === 'true';
+  });
+  const autoPrintedIdsRef = useRef(new Set());
+
+  const toggleAutoPrintDeliveryCard = () => {
+    setAutoPrintDeliveryCard((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('sabay_auto_print_delivery', String(next));
+      }
+      if (next && Array.isArray(orders)) {
+        for (const o of orders) {
+          const k = o.order_id || o.id;
+          if (k) autoPrintedIdsRef.current.add(String(k));
+        }
+      }
+      return next;
+    });
+  };
+
   const handlePrintDeliveryCard = (order) => {
     if (!order || typeof window === 'undefined') return;
     const senderPhone = storeSettings?.phone || invoiceSettings?.phone || '';
@@ -20372,6 +20395,38 @@ export default function UnifiedAdminDashboard() {
       win.document.close();
     }
   };
+
+  useEffect(() => {
+    if (!autoPrintDeliveryCard || !supabase) return;
+    if (Array.isArray(orders)) {
+      for (const o of orders) {
+        const k = o.order_id || o.id;
+        if (k) autoPrintedIdsRef.current.add(String(k));
+      }
+    }
+    const channel = supabase
+      .channel('auto-print-delivery-orders')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders' },
+        (payload) => {
+          const newOrder = payload?.new;
+          if (!newOrder) return;
+          const stId = currentStoreId || 'store_default_sabayluk';
+          if (newOrder.store_id && newOrder.store_id !== stId) return;
+          const statusLower = String(newOrder.status || '').toLowerCase();
+          if (statusLower !== 'paid') return;
+          const key = String(newOrder.order_id || newOrder.id || '');
+          if (!key || autoPrintedIdsRef.current.has(key)) return;
+          autoPrintedIdsRef.current.add(key);
+          handlePrintDeliveryCard(newOrder);
+        }
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [autoPrintDeliveryCard, currentStoreId]);
 
   // State សម្រាប់ Modal មើលលម្អិតការបញ្ជាទិញ (View Order Detail Modal)
   const [selectedOrderDetails, setSelectedOrderDetails] = useState(null);
@@ -21729,8 +21784,22 @@ export default function UnifiedAdminDashboard() {
                 </p>
               </div>
 
-              {/* Search bar moved to table header right */}
-              <div className="relative flex items-center w-full sm:w-80 md:w-96 shrink-0">
+              {/* Search bar & Auto-Print toggle */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={toggleAutoPrintDeliveryCard}
+                  className={`px-3 py-2 rounded-xl sm:rounded-2xl text-xs font-black border transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                    autoPrintDeliveryCard
+                      ? 'bg-orange-500 text-white border-orange-600 shadow-sm'
+                      : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
+                  }`}
+                  title="បិទ/បើក Auto-Print Delivery Card ពេលមាន Order បង់លុយរួច (Paid)"
+                >
+                  <span>🖨️</span>
+                  <span>Auto-Print ដឹកជញ្ជូន: {autoPrintDeliveryCard ? 'បើក ✅' : 'បិទ'}</span>
+                </button>
+                <div className="relative flex items-center w-full sm:w-72 md:w-80 shrink-0">
                 <input
                   type="text"
                   value={searchOrder}
@@ -21747,6 +21816,7 @@ export default function UnifiedAdminDashboard() {
                     ✕
                   </button>
                 )}
+                </div>
               </div>
             </div>
 
