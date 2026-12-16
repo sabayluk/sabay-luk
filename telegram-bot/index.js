@@ -44,6 +44,17 @@ const groupToStoreIdMap = new Map();     // chatId string -> storeId
 const activeBotInstances = new Map();    // botToken -> { bot, storeId, isCentral }
 const recentMsgsForLearning = new Map(); // storeId -> string[]
 const lastLearnAtByStore = new Map();    // storeId -> timestamp ms
+const chatHistoryByGroup = new Map();    // chatId -> [{ sender, text }]
+
+function pushGroupHistory(chatId, sender, text) {
+  const clean = String(text || '').trim();
+  if (!clean || !chatId) return;
+  const key = String(chatId);
+  const arr = chatHistoryByGroup.get(key) || [];
+  arr.push({ sender: sender || 'User', text: clean.slice(0, 220) });
+  if (arr.length > 8) arr.shift();
+  chatHistoryByGroup.set(key, arr);
+}
 
 function getDefaultConfig(storeId, storeName = 'បង SNA', ownerName = 'បង SNA') {
   return {
@@ -652,7 +663,15 @@ ${existing.length > 0 ? existing.map((n) => `- ${n}`).join('\n') : '(មិន�
   }
 }
 
-async function analyzeWithGemini(text, photoBase64 = null, products = [], voiceData = null, salesSummary = '', botConfig = {}) {
+async function analyzeWithGemini(
+  text,
+  photoBase64 = null,
+  products = [],
+  voiceData = null,
+  salesSummary = '',
+  botConfig = {},
+  chatContext = {}
+) {
   const contents = [];
 
   if (photoBase64 && products.length > 0) {
@@ -700,6 +719,12 @@ async function analyzeWithGemini(text, photoBase64 = null, products = [], voiceD
           .map((n) => `- ${n}`)
           .join('\n')
       : '';
+  const historyList = Array.isArray(chatContext?.recentHistory) ? chatContext.recentHistory : [];
+  const historyBlock =
+    historyList.length > 0
+      ? historyList.map((h) => `- ${h.sender}: ${h.text}`).join('\n')
+      : '';
+  const replyToText = String(chatContext?.replyToText || '').trim();
 
   const prompt = `
 អ្នកគឺជាជំនួយការ AI ឈ្មោះ "${botName}" (ជាមនុស្សស្រីវ័យក្មេង រួសរាយ រាក់ទាក់ ពូកែនិយាយលេង កំប្លែងស្រាលៗ គួរឱ្យស្រឡាញ់ ប្រើពាក្យ "ចាស" ឬ "ចា៎" និង emoji ស្អាតៗ) ប្រចាំហាង "${botConfig.storeName || ''}" ក្នុង Telegram Group។
@@ -717,6 +742,8 @@ ${botConfig.prioritizeWholesale ? '- បើម៉ូយក្នុងគ្រ�
 ${storePolicy || '(មិនទាន់មានគោលការណ៍)'}
 ${examplesBlock ? `\nឧទាហរណ៍បង្វឹកបន្ថែមពីម្ចាស់ហាង (Few-Shot Examples)៖\n${examplesBlock}` : ''}
 ${learnedBlock ? `\n🧠 ចំណេះដឹងដែលអូនបានសិក្សាពីពាក្យពេចន៍អតិថិជនក្នុងគ្រុប (Self-Learned Insights)៖\n${learnedBlock}` : ''}
+${historyBlock ? `\n💬 ប្រវត្តិសន្ទនាថ្មីៗក្នុងគ្រុបនេះ (ប្រើដើម្បីយល់បរិបទបន្ត ដូចជា "យកអាហ្នឹង", "size ហ្នឹង", "មួយគូ")៖\n${historyBlock}` : ''}
+${replyToText ? `\n↩️ សារដែលភ្ញៀវកំពុង Reply តបទៅ៖ "${replyToText}"` : ''}
 
 បញ្ជីទំនិញពិតរបស់ហាងនេះ៖
 ${catalogText || '(មិនទាន់មានទំនិញក្នុងហាងនេះ)'}
@@ -1007,7 +1034,13 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       buildSalesSummary(storeId, chatId, chatTitle),
     ]);
 
-    const result = await analyzeWithGemini(text, photoBase64, products, voiceData, salesSummary, botConfig);
+    const recentHistory = chatHistoryByGroup.get(String(chatId)) || [];
+    const replyToText = msg.reply_to_message?.text || msg.reply_to_message?.caption || '';
+    const result = await analyzeWithGemini(text, photoBase64, products, voiceData, salesSummary, botConfig, {
+      recentHistory,
+      replyToText,
+    });
+    if (text) pushGroupHistory(chatId, senderName, text);
     recordAndMaybeLearnFromCustomer(storeId, text, botConfig).catch(() => {});
 
     if (result.type === 'ignore') return;
@@ -1313,6 +1346,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       const replyText =
         (result.reply_khmer || '').trim() ||
         `ចាសបង! អូននៅទីនេះជួយបងជានិច្ច តើបងចង់សួរព័ត៌មានអំពីទំនិញណាមួយដែរទេបង? 😊`;
+      pushGroupHistory(chatId, botConfig.botName || 'Jeny', replyText);
 
       const asksPhotoOrSku = /រូប|photo|pic|image|កូដ|sku|[a-z]{1,4}-\d{2,4}/i.test(text || '');
       let sentVoice = false;
