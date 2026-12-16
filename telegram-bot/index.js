@@ -1617,12 +1617,12 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
             toSettle = [latestOrd];
           }
           for (const ord of toSettle) {
-            ord.status = 'Paid';
+            ord.status = 'Completed';
             ord.paidAt = new Date().toISOString();
           }
           const settledIds = toSettle.map((o) => o.orderId).filter(Boolean);
           if (supabase && settledIds.length > 0) {
-            await supabase.from('orders').update({ status: 'Paid' }).in('order_id', settledIds).catch(() => {});
+            await supabase.from('orders').update({ status: 'Completed' }).in('order_id', settledIds).catch(() => {});
           }
           if (supabase && ps.refRaw) {
             try {
@@ -1645,7 +1645,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
             .sendMessage(
               ps.chatId,
               `✅ **ផ្ទៀងផ្ទាត់លុយចូលធនាគារជោគជ័យ!**\n💰 ទទួលបានទឹកប្រាក់ **$${Number(ps.slipAmt).toFixed(2)}** ក្នុងគ្រុបធនាគាររួចហើយ!\n` +
-                (numList ? `✅ កាត់បញ្ជីកុម្ម៉ង់ **${numList}** ជា **Paid** រួចរាល់ចា៎! 🎉` : `✅ Slip ត្រូវបានផ្ទៀងផ្ទាត់ត្រឹមត្រូវ ១០០% ចា៎!`),
+                (numList ? `🟢 កាត់បញ្ជីកុម្ម៉ង់ **${numList}** ជា **ជោគជ័យ (Delivered)** រួចរាល់ចា៎! 🎉` : `✅ Slip ត្រូវបានផ្ទៀងផ្ទាត់ត្រឹមត្រូវ ១០០% ចា៎!`),
               { reply_to_message_id: ps.replyToMessageId || undefined, parse_mode: 'Markdown' }
             )
             .catch(() => {});
@@ -2397,16 +2397,16 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
         if (settledOrders.length > 0) {
           for (const ord of settledOrders) {
-            ord.status = 'Paid';
+            ord.status = 'Completed';
             ord.paidAt = new Date().toISOString();
           }
           saveOrders(db);
           settledOrderIds = settledOrders.map((o) => o.orderId).filter(Boolean);
           if (supabase && settledOrderIds.length > 0) {
-            await supabase.from('orders').update({ status: 'Paid' }).in('order_id', settledOrderIds).catch(() => {});
+            await supabase.from('orders').update({ status: 'Completed' }).in('order_id', settledOrderIds).catch(() => {});
           }
           const numList = settledOrders.map((o) => `#${o.orderNumber}`).join(', ');
-          reply += `✅ **បង់រួច (ត្រៀមរៀបចំវ៉ាន់)** — កាត់បញ្ជីកុម្ម៉ង់ ${numList} រួចរាល់!\n`;
+          reply += `🟢 **ជោគជ័យ (Delivered)** — កាត់បញ្ជីកុម្ម៉ង់ ${numList} រួចរាល់!\n`;
         } else if (latestChatOrder && Number(latestChatOrder.price) > 0) {
           const targetAmt = unpaidChatOrders.length > 1 ? totalUnpaidAmt : Number(latestChatOrder.price);
           const diff = slipAmt - targetAmt;
@@ -2865,12 +2865,12 @@ function enqueueChatTask(chatId, fn) {
             toSettle = [latestOrd];
           }
           for (const ord of toSettle) {
-            ord.status = 'Paid';
+            ord.status = 'Completed';
             ord.paidAt = new Date().toISOString();
           }
           const settledIds = toSettle.map((o) => o.orderId).filter(Boolean);
           if (supabase && settledIds.length > 0) {
-            await supabase.from('orders').update({ status: 'Paid' }).in('order_id', settledIds).catch(() => {});
+            await supabase.from('orders').update({ status: 'Completed' }).in('order_id', settledIds).catch(() => {});
           }
           if (supabase && ps.refRaw) {
             try {
@@ -2896,7 +2896,7 @@ function enqueueChatTask(chatId, fn) {
                 `✅ **មេ SNA បានពិនិត្យ៖ ត្រឹមត្រូវ!**\n` +
                   `💰 ទឹកប្រាក់៖ **$${Number(ps.slipAmt).toFixed(2)}**\n` +
                   (ps.refRaw ? `🔖 Ref៖ \`${ps.refRaw}\`\n` : '') +
-                  (numList ? `✅ កាត់បញ្ជីកុម្ម៉ង់ **${numList}** ជា **Paid** រួចរាល់ចា៎! 🎉` : `✅ Slip ត្រូវបានអនុម័ត (verified) រួចរាល់ចា៎!`),
+                  (numList ? `🟢 កាត់បញ្ជីកុម្ម៉ង់ **${numList}** ជា **ជោគជ័យ (Delivered)** រួចរាល់ចា៎! 🎉` : `✅ Slip ត្រូវបានអនុម័ត (verified) រួចរាល់ចា៎!`),
                 { chat_id: cId, message_id: msgId, parse_mode: 'Markdown' }
               )
               .catch(() => {});
