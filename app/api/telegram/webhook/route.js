@@ -190,7 +190,7 @@ ${productLines || '(គ្មាន)'}
   "type": "order" | "payment" | "question" | "ignore",
   "sku": "SKU ឬ null",
   "product_name": "ឈ្មោះទំនិញ ឬ null",
-  "matched_price": 0,
+  "matched_price": 0, // តម្លៃលក់ដែលម៉ូយសរសេរផ្ទាល់ក្នុងសារប៉ុណ្ណោះ (បើម៉ូយអត់បានសរសេរតម្លៃលក់ទេ ត្រូវដាក់ 0 ដាច់ខាត ហាមយកតម្លៃពីបញ្ជីទំនិញមកដាក់)
   "phone": "លេខទូរស័ព្ទ ឬ null",
   "size": "ទំហំ ឬ null",
   "color": "ពណ៌ ឬ null",
@@ -366,12 +366,15 @@ export async function POST(request) {
       const matchedProd = result.sku ? products.find((p) => p.sku?.toLowerCase() === String(result.sku).toLowerCase()) : null;
       const qty = Math.max(1, Number(result.qty) || 1);
       const wholesaleUnit = Number(matchedProd?.wholesale_price || matchedProd?.price || 0);
-      const statedUnit = Number(result.matched_price) || 0;
+      const textUsdMatch = String(text || '').match(/(?:\$|USD\s*)(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*(?:\$|USD)/i);
+      const parsedTextUsd = textUsdMatch ? parseFloat(textUsdMatch[1] || textUsdMatch[2] || '0') : 0;
+      const statedUnit = Number(result.matched_price) || parsedTextUsd || 0;
+      const hasStatedPrice = statedUnit > 0;
       const unitPrice = botConfig.prioritizeWholesale
         ? (wholesaleUnit > 0 ? wholesaleUnit : statedUnit)
-        : (statedUnit > 0 ? statedUnit : Number(matchedProd?.price || 0));
+        : (hasStatedPrice ? statedUnit : Number(matchedProd?.price || 0));
       const totalPrice = unitPrice * qty;
-      const codPrice = botConfig.prioritizeWholesale && statedUnit > 0 ? statedUnit * qty : totalPrice;
+      const codPrice = hasStatedPrice ? statedUnit * qty : (botConfig.prioritizeWholesale ? 0 : totalPrice);
       const orderId = `TG-${Math.abs(chatId)}-${Date.now().toString().slice(-6)}`;
 
       if (supabase) {
@@ -385,7 +388,7 @@ export async function POST(request) {
           payment_method: 'TELEGRAM_GROUP',
           status: 'Pending',
           order_type: 'telegram',
-          note: codPrice !== totalPrice ? `COD: $${codPrice}` : '',
+          note: hasStatedPrice ? `COD: $${codPrice}` : (botConfig.prioritizeWholesale ? 'COD: NONE' : ''),
           items: [{ id: matchedProd?.id, sku: result.sku, name: result.product_name || matchedProd?.name || 'ទំនិញ', quantity: qty, price: unitPrice }],
           created_at: new Date().toISOString(),
         }]);
@@ -394,7 +397,7 @@ export async function POST(request) {
       const codFmt = codPrice.toFixed(2).replace(/\.00$/, '');
       const wholesaleFmt = totalPrice.toFixed(2).replace(/\.00$/, '');
       const reply = botConfig.prioritizeWholesale
-        ? `⏳ កត់ត្រាកុម្ម៉ង់រួចរាល់${codPrice !== totalPrice ? ` (តម្លៃលើកញ្ចប់ **$${codFmt}**)` : ''}។\n💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចាស!`
+        ? `⏳ កត់ត្រាកុម្ម៉ង់រួចរាល់${hasStatedPrice ? ` (តម្លៃលើកញ្ចប់ **$${codFmt}**)` : ''}។\n💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចាស!`
         : `✅ ទទួលបានការកុម្ម៉ង់រួចរាល់! សរុប **$${wholesaleFmt}**`;
 
       await tgCall(BOT_TOKEN, 'sendMessage', {

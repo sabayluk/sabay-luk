@@ -558,7 +558,7 @@ ${
   "type": "order" | "payment" | "question" | "ignore",
   "sku": "កូដ SKU ដែលត្រូវនឹងរូបភាព ឬ null",
   "product_name": "ឈ្មោះទំនិញ ឬ null",
-  "matched_price": 0,
+  "matched_price": 0, // តម្លៃលក់ដែលម៉ូយសរសេរផ្ទាល់ក្នុងសារប៉ុណ្ណោះ (បើម៉ូយអត់បានសរសេរតម្លៃលក់ទេ ត្រូវដាក់ 0 ដាច់ខាត ហាមយកតម្លៃពីបញ្ជីទំនិញមកដាក់)
   "phone": "លេខទូរស័ព្ទ ឬ null",
   "size": "ទំហំ ឬ null",
   "color": "ពណ៌ ឬ null",
@@ -879,11 +879,12 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
       // In wholesale groups, the price written by the member (e.g. $18) is the COD/Delivery Card price,
       // while the actual amount owed to the shop is the product's wholesale_price (e.g. $10).
+      const hasStatedPrice = statedUnit > 0;
       const unitPrice = botConfig.prioritizeWholesale
         ? (wholesaleUnit > 0 ? wholesaleUnit : statedUnit)
-        : (statedUnit > 0 ? statedUnit : retailUnit);
+        : (hasStatedPrice ? statedUnit : retailUnit);
       const totalPrice = unitPrice * qty;
-      const codPrice = botConfig.prioritizeWholesale && statedUnit > 0 ? statedUnit * qty : totalPrice;
+      const codPrice = hasStatedPrice ? statedUnit * qty : (botConfig.prioritizeWholesale ? 0 : totalPrice);
       const productName = result.sku
         ? `${result.product_name || matchedProd?.name || 'ទំនិញ'} (${result.sku})`
         : result.product_name || 'ទំនិញពី Telegram';
@@ -923,7 +924,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         payment_method: 'TELEGRAM_GROUP',
         status: 'Pending',
         order_type: 'telegram',
-        note: codPrice !== totalPrice ? `COD: $${codPrice}` : '',
+        note: hasStatedPrice ? `COD: $${codPrice}` : (botConfig.prioritizeWholesale ? 'COD: NONE' : ''),
         items: [
           {
             id: matchedProd?.id || undefined,
@@ -977,7 +978,8 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           (result.phone ? `📞 លេខទូរស័ព្ទ៖ ${result.phone}\n` : '') +
           (result.size ? `👟 Size៖ ${result.size}${result.color ? ` | ពណ៌៖ ${result.color}` : ''}\n` : '') +
           (result.location ? `📍 ទីតាំង៖ ${result.location}\n` : '') +
-          `💵 តម្លៃ៖ $${codFmt}`;
+          (hasStatedPrice ? `💵 តម្លៃ៖ $${codFmt}` : '');
+        reply = reply.trimEnd();
       }
 
       await bot.sendMessage(chatId, reply, {

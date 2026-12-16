@@ -20364,16 +20364,20 @@ export default function UnifiedAdminDashboard() {
       tpl?.senderPhone || storeSettings?.phone || invoiceSettings?.phone || '';
     const receiverPhone = order.customer_phone || order.phone || '';
     const location = order.shipping_address || order.address || order.location || '';
-    const codMatch = String(order.note || order.notes || '').match(/COD:\s*\$?([\d.]+)/i);
-    const totalAmt = codMatch
+    const rawNote = String(order.note || order.notes || '');
+    const hasNoCod = /COD:\s*NONE/i.test(rawNote);
+    const codMatch = rawNote.match(/COD:\s*\$?([\d.]+)/i);
+    const totalAmt = hasNoCod
+      ? ''
+      : codMatch
       ? `$${Number(codMatch[1]).toFixed(2)}`
       : `$${(Number(order.total_amount) || 0).toFixed(2)}`;
     const isPaid =
       String(order.payment_status || '').toLowerCase() === 'paid' ||
       String(order.status || '').toLowerCase() === 'completed';
+    const cleanedNote = rawNote.replace(/COD:\s*NONE/gi, '').trim();
     const noteText =
-      order.note ||
-      order.notes ||
+      cleanedNote ||
       (Array.isArray(order.items)
         ? order.items
             .map((i) => `${i.name || i.productName || 'ទំនិញ'} x${i.quantity || 1}`)
