@@ -20307,6 +20307,7 @@ export default function UnifiedAdminDashboard() {
     carrier3: '....................',
     footerText: 'Thank you for shopping with us!',
     borderColor: '#f97316',
+    orientation: 'portrait',
   };
 
   const getDeliveryCardStorageKey = (storeId) =>
@@ -20460,6 +20461,7 @@ export default function UnifiedAdminDashboard() {
     const borderColor = /^#[0-9a-fA-F]{3,8}$/.test(String(tpl.borderColor || '').trim())
       ? tpl.borderColor.trim()
       : '#f97316';
+    const isLandscape = tpl.orientation === 'landscape';
     const orderLabel = order?.order_id || order?.id || 'Preview';
 
     const socialsHtml = [tpl.social1, tpl.social2, tpl.social3]
@@ -20489,20 +20491,22 @@ export default function UnifiedAdminDashboard() {
     @import url('https://fonts.googleapis.com/css2?family=Battambang:wght@400;700&display=swap');
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: 'Battambang', sans-serif; background: #fff; display: flex; justify-content: center; padding: 12px; }
-    .card { width: 420px; border: 14px solid ${borderColor}; border-radius: 22px; padding: 20px 22px; background: #fff; }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; }
-    .brand { color: ${borderColor}; font-size: 30px; font-weight: 900; line-height: 1; font-family: Georgia, serif; }
-    .brand-sub { color: ${borderColor}; font-size: 14px; font-weight: 800; text-align: right; margin-top: 2px; }
-    .socials { font-size: 11px; font-weight: 700; color: #111; line-height: 1.6; }
-    .title { text-align: center; font-size: 22px; font-weight: 900; margin: 8px 0 18px; color: #111; }
-    .row { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 14px; font-size: 14px; font-weight: 700; color: #111; }
-    .label { min-width: 96px; white-space: nowrap; }
+    .card { width: ${isLandscape ? '640px' : '420px'}; max-width: 100%; border: ${isLandscape ? '10px' : '14px'} solid ${borderColor}; border-radius: 22px; padding: ${isLandscape ? '14px 18px' : '20px 22px'}; background: #fff; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: ${isLandscape ? '8px' : '14px'}; }
+    .brand { color: ${borderColor}; font-size: ${isLandscape ? '26px' : '30px'}; font-weight: 900; line-height: 1; font-family: Georgia, serif; }
+    .brand-sub { color: ${borderColor}; font-size: ${isLandscape ? '12px' : '14px'}; font-weight: 800; text-align: right; margin-top: 2px; }
+    .socials { font-size: 11px; font-weight: 700; color: #111; line-height: 1.5; ${isLandscape ? 'display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end;' : ''} }
+    .title { text-align: center; font-size: ${isLandscape ? '19px' : '22px'}; font-weight: 900; margin: ${isLandscape ? '4px 0 12px' : '8px 0 18px'}; color: #111; }
+    .rows { ${isLandscape ? 'display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px;' : ''} }
+    .row { display: flex; align-items: flex-end; gap: 8px; margin-bottom: ${isLandscape ? '0' : '14px'}; font-size: ${isLandscape ? '13px' : '14px'}; font-weight: 700; color: #111; }
+    .row-full { ${isLandscape ? 'grid-column: 1 / -1;' : ''} }
+    .label { min-width: ${isLandscape ? '82px' : '96px'}; white-space: nowrap; }
     .line { flex: 1; border-bottom: 2px dotted #333; min-height: 22px; padding: 0 4px; font-weight: 700; color: #000; }
     .paid-box { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; }
     .box { width: 16px; height: 16px; border: 2px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
-    .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 16px; margin: 18px 0 12px; font-size: 13px; font-weight: 700; }
-    .footer { text-align: center; font-size: 12px; font-weight: 700; color: #333; margin-top: 8px; }
-    @media print { body { padding: 0; } @page { margin: 6mm; } }
+    .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 16px; margin: ${isLandscape ? '12px 0 8px' : '18px 0 12px'}; font-size: 13px; font-weight: 700; }
+    .footer { text-align: center; font-size: 12px; font-weight: 700; color: #333; margin-top: 6px; }
+    @media print { body { padding: 0; } @page { ${isLandscape ? 'size: landscape; margin: 4mm;' : 'margin: 6mm;'} } }
   </style>
 </head>
 <body>
@@ -20517,15 +20521,17 @@ export default function UnifiedAdminDashboard() {
       </div>
     </div>
     <div class="title">${escapeDeliveryHtml(tpl.title)}</div>
-    <div class="row"><span class="label">លេខអ្នកផ្ញើ</span><span class="line">${escapeDeliveryHtml(data.senderPhone)}</span></div>
-    <div class="row"><span class="label">លេខអ្នកទទួល</span><span class="line">${escapeDeliveryHtml(data.receiverPhone)}</span></div>
-    <div class="row"><span class="label">ទីតាំង</span><span class="line">${escapeDeliveryHtml(data.location)}</span></div>
-    <div class="row">
-      <span class="label">តម្លៃសរុប</span>
-      <span class="line">${escapeDeliveryHtml(data.totalAmt)}</span>
-      <span class="paid-box"><span class="box">${data.isPaid ? '✓' : ''}</span> បង់លុយរួច</span>
+    <div class="rows">
+      <div class="row"><span class="label">លេខអ្នកផ្ញើ</span><span class="line">${escapeDeliveryHtml(data.senderPhone)}</span></div>
+      <div class="row"><span class="label">លេខអ្នកទទួល</span><span class="line">${escapeDeliveryHtml(data.receiverPhone)}</span></div>
+      <div class="row row-full"><span class="label">ទីតាំង</span><span class="line">${escapeDeliveryHtml(data.location)}</span></div>
+      <div class="row">
+        <span class="label">តម្លៃសរុប</span>
+        <span class="line">${escapeDeliveryHtml(data.totalAmt)}</span>
+        <span class="paid-box"><span class="box">${data.isPaid ? '✓' : ''}</span> បង់លុយរួច</span>
+      </div>
+      <div class="row"><span class="label">ផ្សេងៗ</span><span class="line">${escapeDeliveryHtml(data.noteText)}</span></div>
     </div>
-    <div class="row"><span class="label">ផ្សេងៗ</span><span class="line">${escapeDeliveryHtml(data.noteText)}</span></div>
     <div class="carriers">
       ${carriersHtml}
     </div>
@@ -20535,7 +20541,7 @@ export default function UnifiedAdminDashboard() {
 </body>
 </html>`;
 
-    const win = window.open('', '_blank', 'width=500,height=700');
+    const win = window.open('', '_blank', isLandscape ? 'width=760,height=520' : 'width=500,height=700');
     if (win) {
       win.document.open();
       win.document.write(html);
@@ -53161,6 +53167,35 @@ export default function UnifiedAdminDashboard() {
                     </div>
                     <div>
                       <label className="text-xs font-bold text-slate-700 block mb-1">
+                        ទិសដៅ Print (Orientation)
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        {[
+                          { key: 'portrait', label: '📱 បញ្ឈរ (Portrait)' },
+                          { key: 'landscape', label: '💳 ផ្ដេក (Landscape)' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() =>
+                              setDeliveryCardTemplateDraft((prev) => ({
+                                ...prev,
+                                orientation: opt.key,
+                              }))
+                            }
+                            className={`px-3 py-2 rounded-lg text-xs font-black border transition cursor-pointer ${
+                              (deliveryCardTemplateDraft.orientation || 'portrait') === opt.key
+                                ? 'bg-orange-500 text-white border-orange-600 shadow-xs'
+                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 block mb-1">
                         ពណ៌ស៊ុមកាត (Border & Brand Color)
                       </label>
                       <div className="flex items-center gap-2 flex-wrap">
@@ -53220,19 +53255,65 @@ export default function UnifiedAdminDashboard() {
 
               {/* Right: Live Preview */}
               <div className="flex flex-col items-center justify-center bg-slate-100 border border-slate-200 rounded-2xl p-4">
-                <div className="text-[11px] font-black text-slate-500 uppercase tracking-wider mb-2">
-                  Live Preview
+                <div className="w-full flex items-center justify-between gap-2 mb-3">
+                  <span className="text-[11px] font-black text-slate-500 uppercase tracking-wider">
+                    Live Preview ({deliveryCardTemplateDraft.orientation === 'landscape' ? 'ផ្ដេក' : 'បញ្ឈរ'})
+                  </span>
+                  <div className="inline-flex rounded-lg bg-white border border-slate-200 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDeliveryCardTemplateDraft((prev) => ({
+                          ...prev,
+                          orientation: 'portrait',
+                        }))
+                      }
+                      className={`px-2 py-1 rounded-md text-[10px] font-black cursor-pointer transition ${
+                        (deliveryCardTemplateDraft.orientation || 'portrait') === 'portrait'
+                          ? 'bg-orange-500 text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      📱 បញ្ឈរ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDeliveryCardTemplateDraft((prev) => ({
+                          ...prev,
+                          orientation: 'landscape',
+                        }))
+                      }
+                      className={`px-2 py-1 rounded-md text-[10px] font-black cursor-pointer transition ${
+                        deliveryCardTemplateDraft.orientation === 'landscape'
+                          ? 'bg-orange-500 text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      💳 ផ្ដេក
+                    </button>
+                  </div>
                 </div>
                 <div
-                  className="w-full max-w-[380px] bg-white rounded-[22px] p-5 shadow-md"
+                  className={`w-full bg-white rounded-[22px] shadow-md transition-all ${
+                    deliveryCardTemplateDraft.orientation === 'landscape'
+                      ? 'max-w-[520px] p-4'
+                      : 'max-w-[380px] p-5'
+                  }`}
                   style={{
-                    border: `12px solid ${deliveryCardTemplateDraft.borderColor || '#f97316'}`,
+                    border: `${
+                      deliveryCardTemplateDraft.orientation === 'landscape' ? '10px' : '12px'
+                    } solid ${deliveryCardTemplateDraft.borderColor || '#f97316'}`,
                   }}
                 >
-                  <div className="flex justify-between items-start mb-3">
+                  <div className="flex justify-between items-start mb-2">
                     <div>
                       <div
-                        className="text-2xl font-black leading-none"
+                        className={`${
+                          deliveryCardTemplateDraft.orientation === 'landscape'
+                            ? 'text-xl'
+                            : 'text-2xl'
+                        } font-black leading-none`}
                         style={{
                           color: deliveryCardTemplateDraft.borderColor || '#f97316',
                           fontFamily: 'Georgia, serif',
@@ -53247,7 +53328,13 @@ export default function UnifiedAdminDashboard() {
                         {deliveryCardTemplateDraft.brandSub}
                       </div>
                     </div>
-                    <div className="text-[10px] font-bold text-slate-900 leading-relaxed text-left">
+                    <div
+                      className={`text-[10px] font-bold text-slate-900 leading-relaxed ${
+                        deliveryCardTemplateDraft.orientation === 'landscape'
+                          ? 'flex flex-wrap justify-end gap-x-3 gap-y-0.5'
+                          : 'text-left'
+                      }`}
+                    >
                       {[
                         deliveryCardTemplateDraft.social1,
                         deliveryCardTemplateDraft.social2,
@@ -53260,35 +53347,51 @@ export default function UnifiedAdminDashboard() {
                     </div>
                   </div>
 
-                  <div className="text-center text-lg font-black text-slate-900 my-2">
+                  <div
+                    className={`text-center font-black text-slate-900 ${
+                      deliveryCardTemplateDraft.orientation === 'landscape'
+                        ? 'text-base my-1'
+                        : 'text-lg my-2'
+                    }`}
+                  >
                     {deliveryCardTemplateDraft.title || 'Delivery Card'}
                   </div>
 
-                  <div className="space-y-2.5 text-xs font-bold text-slate-900 mt-3">
+                  <div
+                    className={`text-xs font-bold text-slate-900 mt-2 ${
+                      deliveryCardTemplateDraft.orientation === 'landscape'
+                        ? 'grid grid-cols-2 gap-x-4 gap-y-2 text-[11px]'
+                        : 'space-y-2.5'
+                    }`}
+                  >
                     <div className="flex items-end gap-2">
-                      <span className="min-w-[82px] whitespace-nowrap">លេខអ្នកផ្ញើ</span>
+                      <span className="min-w-[74px] whitespace-nowrap">លេខអ្នកផ្ញើ</span>
                       <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1">
                         {deliveryCardDraft.senderPhone || deliveryCardTemplateDraft.senderPhone}
                       </span>
                     </div>
                     <div className="flex items-end gap-2">
-                      <span className="min-w-[82px] whitespace-nowrap">លេខអ្នកទទួល</span>
+                      <span className="min-w-[74px] whitespace-nowrap">លេខអ្នកទទួល</span>
                       <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1">
                         {deliveryCardDraft.receiverPhone}
                       </span>
                     </div>
-                    <div className="flex items-end gap-2">
-                      <span className="min-w-[82px] whitespace-nowrap">ទីតាំង</span>
+                    <div
+                      className={`flex items-end gap-2 ${
+                        deliveryCardTemplateDraft.orientation === 'landscape' ? 'col-span-2' : ''
+                      }`}
+                    >
+                      <span className="min-w-[74px] whitespace-nowrap">ទីតាំង</span>
                       <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1">
                         {deliveryCardDraft.location}
                       </span>
                     </div>
                     <div className="flex items-end gap-2">
-                      <span className="min-w-[82px] whitespace-nowrap">តម្លៃសរុប</span>
+                      <span className="min-w-[74px] whitespace-nowrap">តម្លៃសរុប</span>
                       <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1">
                         {deliveryCardDraft.totalAmt}
                       </span>
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px]">
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap text-[10px]">
                         <span className="w-4 h-4 border-2 border-slate-900 inline-flex items-center justify-center text-[10px]">
                           {deliveryCardDraft.isPaid ? '✓' : ''}
                         </span>
@@ -53296,7 +53399,7 @@ export default function UnifiedAdminDashboard() {
                       </span>
                     </div>
                     <div className="flex items-end gap-2">
-                      <span className="min-w-[82px] whitespace-nowrap">ផ្សេងៗ</span>
+                      <span className="min-w-[74px] whitespace-nowrap">ផ្សេងៗ</span>
                       <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1">
                         {deliveryCardDraft.noteText}
                       </span>
