@@ -89,6 +89,10 @@ export default function JenyBotManagerView({
   const [loadingTgData, setLoadingTgData] = useState(false);
   const [slipSearch, setSlipSearch] = useState('');
   const [slipStatusFilter, setSlipStatusFilter] = useState('all');
+  const [slipDateFilter, setSlipDateFilter] = useState('all');
+  const [slipCustomDate, setSlipCustomDate] = useState(() =>
+    new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10)
+  );
   const [tgOrderSearch, setTgOrderSearch] = useState('');
   const [tgOrderStatusFilter, setTgOrderStatusFilter] = useState('all');
   const [lightboxSlip, setLightboxSlip] = useState(null);
@@ -417,8 +421,39 @@ export default function JenyBotManagerView({
 
       {/* ================= SLIPS TAB ================= */}
       {section === 'slips' && (() => {
+        const toKhmerDate = (d) =>
+          new Date(new Date(d).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+        const todayStr = toKhmerDate(Date.now());
+        const yesterdayStr = toKhmerDate(Date.now() - 86400 * 1000);
+        const monthPrefix = todayStr.slice(0, 7);
+
+        const parseSlipMoney = (s) => {
+          const rawAmt = String(s?.amount || '');
+          const isKHR =
+            String(s?.currency || '').toUpperCase() === 'KHR' ||
+            rawAmt.includes('៛') ||
+            /khr|រៀល/i.test(rawAmt);
+          const rawNum = parseFloat(rawAmt.replace(/[^0-9.]/g, '')) || 0;
+          if (isKHR) {
+            const khr = rawNum > 0 ? rawNum : Math.round((Number(s?.amount_usd) || 0) * 4100);
+            return { isKHR: true, khr, usd: 0 };
+          }
+          const usd = Number(s?.amount_usd) > 0 ? Number(s.amount_usd) : rawNum;
+          return { isKHR: false, khr: 0, usd };
+        };
+
+        const dateFilteredSlips = telegramSlips.filter((s) => {
+          if (slipDateFilter === 'all') return true;
+          const dStr = s.transaction_date || (s.created_at ? toKhmerDate(s.created_at) : '');
+          if (slipDateFilter === 'today') return dStr === todayStr;
+          if (slipDateFilter === 'yesterday') return dStr === yesterdayStr;
+          if (slipDateFilter === 'month') return dStr.startsWith(monthPrefix);
+          if (slipDateFilter === 'custom') return dStr === slipCustomDate;
+          return true;
+        });
+
         const q = slipSearch.trim().toLowerCase();
-        const filteredSlips = telegramSlips.filter((s) => {
+        const filteredSlips = dateFilteredSlips.filter((s) => {
           if (slipStatusFilter !== 'all' && s.status !== slipStatusFilter) return false;
           if (!q) return true;
           return (
@@ -430,60 +465,211 @@ export default function JenyBotManagerView({
             (Array.isArray(s.matched_order_ids) && s.matched_order_ids.join(' ').toLowerCase().includes(q))
           );
         });
-        const verifiedCount = telegramSlips.filter((s) => s.status === 'verified').length;
-        const pendingCount = telegramSlips.filter((s) => s.status === 'pending').length;
-        const dupCount = telegramSlips.filter((s) => s.status === 'duplicate' || s.is_duplicate).length;
+
+        // Compute USD & KHR totals (exclude duplicate/rejected from valid revenue)
+        let totalUsd = 0;
+        let totalKhr = 0;
+        let verifiedUsd = 0;
+        let verifiedKhr = 0;
+        let pendingUsd = 0;
+        let pendingKhr = 0;
+        const groupMap = new Map();
+
+        for (const s of filteredSlips) {
+          const st = String(s.status || 'pending');
+          const { isKHR, usd, khr } = parseSlipMoney(s);
+          if (st !== 'duplicate' && st !== 'rejected') {
+            totalUsd += usd;
+            totalKhr += khr;
+            if (st === 'verified') {
+              verifiedUsd += usd;
+              verifiedKhr += khr;
+            } else {
+              pendingUsd += usd;
+              pendingKhr += khr;
+            }
+            const gName = s.group_name || 'Telegram Group';
+            const gEntry = groupMap.get(gName) || { name: gName, count: 0, usd: 0, khr: 0 };
+            gEntry.count += 1;
+            gEntry.usd += usd;
+            gEntry.khr += khr;
+            groupMap.set(gName, gEntry);
+          }
+        }
+        const combinedUsd = totalUsd + totalKhr / 4100;
+        const groupRows = Array.from(groupMap.values()).sort(
+          (a, b) => b.usd + b.khr / 4100 - (a.usd + a.khr / 4100)
+        );
+
+        const verifiedCount = dateFilteredSlips.filter((s) => s.status === 'verified').length;
+        const pendingCount = dateFilteredSlips.filter((s) => s.status === 'pending').length;
+        const dupCount = dateFilteredSlips.filter((s) => s.status === 'duplicate' || s.is_duplicate).length;
 
         return (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="bg-white border border-slate-200 rounded-2xl p-4">
-                <div className="text-[11px] font-bold text-slate-500">សរុប Slip ទាំងអស់</div>
-                <div className="text-2xl font-black text-slate-900 mt-1">{telegramSlips.length}</div>
+            {/* Full Option Money Summary Cards (USD + KHR + Combined) */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="bg-gradient-to-br from-emerald-600 to-teal-700 text-white rounded-2xl p-4 shadow-sm">
+                <div className="text-[11px] font-bold text-emerald-100">💵 សរុបលុយដុល្លារ (USD)</div>
+                <div className="text-2xl font-black mt-1">${totalUsd.toFixed(2)}</div>
+                <div className="text-[11px] text-emerald-100 mt-1 flex flex-wrap gap-x-3">
+                  <span>✅ ត្រឹមត្រូវ: ${verifiedUsd.toFixed(2)}</span>
+                  <span>⏳ រង់ចាំ: ${pendingUsd.toFixed(2)}</span>
+                </div>
               </div>
-              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4">
-                <div className="text-[11px] font-bold text-emerald-700">✅ បានផ្ទៀងផ្ទាត់</div>
-                <div className="text-2xl font-black text-emerald-800 mt-1">{verifiedCount}</div>
+
+              <div className="bg-gradient-to-br from-blue-600 to-indigo-700 text-white rounded-2xl p-4 shadow-sm">
+                <div className="text-[11px] font-bold text-blue-100">🇰🇭 សរុបលុយខ្មែរ (KHR)</div>
+                <div className="text-2xl font-black mt-1">{Math.round(totalKhr).toLocaleString()}៛</div>
+                <div className="text-[11px] text-blue-100 mt-1 flex flex-wrap gap-x-3">
+                  <span>✅ ត្រឹមត្រូវ: {Math.round(verifiedKhr).toLocaleString()}៛</span>
+                  <span>⏳ រង់ចាំ: {Math.round(pendingKhr).toLocaleString()}៛</span>
+                </div>
               </div>
-              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4">
-                <div className="text-[11px] font-bold text-amber-700">⏳ រង់ចាំពិនិត្យ</div>
-                <div className="text-2xl font-black text-amber-800 mt-1">{pendingCount}</div>
-              </div>
-              <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4">
-                <div className="text-[11px] font-bold text-rose-700">🚨 Slip ស្ទួន</div>
-                <div className="text-2xl font-black text-rose-800 mt-1">{dupCount}</div>
+
+              <div className="bg-gradient-to-br from-slate-800 to-slate-950 text-white rounded-2xl p-4 shadow-sm">
+                <div className="text-[11px] font-bold text-slate-300">💰 សរុបរួមទាំងអស់ (អត្រា 4,100៛/$)</div>
+                <div className="text-2xl font-black text-amber-400 mt-1">${combinedUsd.toFixed(2)}</div>
+                <div className="text-[11px] text-slate-300 mt-1">
+                  ≈ {Math.round(combinedUsd * 4100).toLocaleString()}៛ • {filteredSlips.length} Slips
+                </div>
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-              <input
-                type="text"
-                value={slipSearch}
-                onChange={(e) => setSlipSearch(e.target.value)}
-                placeholder="🔍 ស្វែងរកលេខ Ref, ឈ្មោះគ្រុប, អ្នកផ្ញើ, ចំនួនលុយ..."
-                className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold outline-none focus:border-indigo-500"
-              />
-              <div className="flex flex-wrap gap-1.5">
+            {/* Count Summary */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-white border border-slate-200 rounded-2xl p-3.5">
+                <div className="text-[11px] font-bold text-slate-500">សរុប Slip (តាមថ្ងៃរើស)</div>
+                <div className="text-xl font-black text-slate-900 mt-0.5">{dateFilteredSlips.length}</div>
+              </div>
+              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5">
+                <div className="text-[11px] font-bold text-emerald-700">✅ បានផ្ទៀងផ្ទាត់</div>
+                <div className="text-xl font-black text-emerald-800 mt-0.5">{verifiedCount}</div>
+              </div>
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5">
+                <div className="text-[11px] font-bold text-amber-700">⏳ រង់ចាំពិនិត្យ</div>
+                <div className="text-xl font-black text-amber-800 mt-0.5">{pendingCount}</div>
+              </div>
+              <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3.5">
+                <div className="text-[11px] font-bold text-rose-700">🚨 Slip ស្ទួន</div>
+                <div className="text-xl font-black text-rose-800 mt-0.5">{dupCount}</div>
+              </div>
+            </div>
+
+            {/* Group Breakdown Table */}
+            {groupRows.length > 0 && (
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+                <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                  <span className="text-xs font-black text-slate-800">
+                    📊 តារាងសរុបលុយដុល្លារ & លុយខ្មែរតាមគ្រុប Telegram
+                  </span>
+                  <span className="text-[11px] font-bold text-slate-500">{groupRows.length} គ្រុប</span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50/70 border-b border-slate-100 text-slate-500 font-black">
+                      <tr>
+                        <th className="px-4 py-2">ឈ្មោះគ្រុប Telegram</th>
+                        <th className="px-4 py-2 text-center">ចំនួន Slip</th>
+                        <th className="px-4 py-2 text-right">សរុប USD ($)</th>
+                        <th className="px-4 py-2 text-right">សរុប KHR (៛)</th>
+                        <th className="px-4 py-2 text-right">សរុបរួម (~USD)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {groupRows.map((g) => (
+                        <tr key={g.name} className="hover:bg-slate-50">
+                          <td className="px-4 py-2 font-bold text-slate-800">
+                            <button
+                              type="button"
+                              onClick={() => setSlipSearch(g.name)}
+                              className="text-left hover:text-indigo-600 cursor-pointer"
+                              title="ចុចដើម្បី Filter តាមគ្រុបនេះ"
+                            >
+                              👥 {g.name}
+                            </button>
+                          </td>
+                          <td className="px-4 py-2 text-center font-black text-slate-700">{g.count}</td>
+                          <td className="px-4 py-2 text-right font-black text-emerald-700">
+                            ${g.usd.toFixed(2)}
+                          </td>
+                          <td className="px-4 py-2 text-right font-black text-blue-700">
+                            {Math.round(g.khr).toLocaleString()}៛
+                          </td>
+                          <td className="px-4 py-2 text-right font-black text-slate-900">
+                            ${(g.usd + g.khr / 4100).toFixed(2)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Date & Search & Status Filter */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {[
-                  { key: 'all', label: 'ទាំងអស់' },
-                  { key: 'pending', label: '⏳ រង់ចាំ' },
-                  { key: 'verified', label: '✅ ត្រឹមត្រូវ' },
-                  { key: 'duplicate', label: '🚨 ស្ទួន' },
-                  { key: 'rejected', label: '❌ បដិសេធ' },
-                ].map((f) => (
+                  { key: 'all', label: '🌐 ទាំងអស់' },
+                  { key: 'today', label: '📅 ថ្ងៃនេះ' },
+                  { key: 'yesterday', label: '📆 ម្សិលមិញ' },
+                  { key: 'month', label: '🗓️ ខែនេះ' },
+                  { key: 'custom', label: '📆 រើសថ្ងៃ' },
+                ].map((df) => (
                   <button
-                    key={f.key}
+                    key={df.key}
                     type="button"
-                    onClick={() => setSlipStatusFilter(f.key)}
+                    onClick={() => setSlipDateFilter(df.key)}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition ${
-                      slipStatusFilter === f.key
-                        ? 'bg-indigo-600 text-white'
+                      slipDateFilter === df.key
+                        ? 'bg-slate-900 text-white'
                         : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                     }`}
                   >
-                    {f.label}
+                    {df.label}
                   </button>
                 ))}
+                {slipDateFilter === 'custom' && (
+                  <input
+                    type="date"
+                    value={slipCustomDate}
+                    onChange={(e) => setSlipCustomDate(e.target.value)}
+                    className="px-3 py-1 rounded-xl border border-slate-300 text-xs font-bold"
+                  />
+                )}
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+                <input
+                  type="text"
+                  value={slipSearch}
+                  onChange={(e) => setSlipSearch(e.target.value)}
+                  placeholder="🔍 ស្វែងរកលេខ Ref, ឈ្មោះគ្រុប, អ្នកផ្ញើ, ចំនួនលុយ..."
+                  className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold outline-none focus:border-indigo-500"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { key: 'all', label: 'ទាំងអស់' },
+                    { key: 'pending', label: '⏳ រង់ចាំ' },
+                    { key: 'verified', label: '✅ ត្រឹមត្រូវ' },
+                    { key: 'duplicate', label: '🚨 ស្ទួន' },
+                    { key: 'rejected', label: '❌ បដិសេធ' },
+                  ].map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => setSlipStatusFilter(f.key)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition ${
+                        slipStatusFilter === f.key
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
