@@ -20294,6 +20294,136 @@ export default function UnifiedAdminDashboard() {
   };
 
 
+  const DEFAULT_DELIVERY_CARD_SETTINGS = {
+    brandName: 'Sabayluk',
+    brandSub: 'POS',
+    title: 'Delivery Card',
+    senderPhone: '',
+    social1: '📘 Sabayluk POS',
+    social2: '🎵 Sabayluk POS',
+    social3: '▶️ Sabayluk POS',
+    carrier1: 'វីរៈប៊ុនថាំ',
+    carrier2: 'J&T',
+    carrier3: '....................',
+    footerText: 'Thank you for shopping with us!',
+    borderColor: '#f97316',
+  };
+
+  const getDeliveryCardStorageKey = (storeId) =>
+    `sabay_delivery_card_settings_${storeId || 'store_default_sabayluk'}`;
+
+  const loadDeliveryCardSettings = (storeId) => {
+    if (typeof window === 'undefined') return { ...DEFAULT_DELIVERY_CARD_SETTINGS };
+    try {
+      const raw = localStorage.getItem(getDeliveryCardStorageKey(storeId));
+      if (!raw) return { ...DEFAULT_DELIVERY_CARD_SETTINGS };
+      return { ...DEFAULT_DELIVERY_CARD_SETTINGS, ...JSON.parse(raw) };
+    } catch {
+      return { ...DEFAULT_DELIVERY_CARD_SETTINGS };
+    }
+  };
+
+  const [deliveryCardSettings, setDeliveryCardSettings] = useState(() =>
+    loadDeliveryCardSettings(activeStore?.id)
+  );
+
+  useEffect(() => {
+    setDeliveryCardSettings(loadDeliveryCardSettings(activeStore?.id));
+  }, [activeStore?.id]);
+
+  const [showDeliveryCardModal, setShowDeliveryCardModal] = useState(false);
+  const [deliveryCardModalTab, setDeliveryCardModalTab] = useState('order');
+  const [deliveryCardOrder, setDeliveryCardOrder] = useState(null);
+  const [deliveryCardDraft, setDeliveryCardDraft] = useState({
+    senderPhone: '',
+    receiverPhone: '',
+    location: '',
+    totalAmt: '$0.00',
+    isPaid: false,
+    noteText: '',
+    selectedCarrier: '',
+  });
+  const [deliveryCardTemplateDraft, setDeliveryCardTemplateDraft] = useState(
+    () => ({ ...DEFAULT_DELIVERY_CARD_SETTINGS })
+  );
+
+  const buildDeliveryCardDraftFromOrder = (order, tpl = deliveryCardSettings) => {
+    if (!order) {
+      return {
+        senderPhone: tpl?.senderPhone || storeSettings?.phone || invoiceSettings?.phone || '',
+        receiverPhone: '0978122257',
+        location: 'ផ្សារកំពង់ជ្រៃ ខេត្តតាកែវ',
+        totalAmt: '$15.00',
+        isPaid: false,
+        noteText: 'ស្បែកជើងប៊ូស (B-189) x1',
+        selectedCarrier: '',
+      };
+    }
+    const senderPhone =
+      tpl?.senderPhone || storeSettings?.phone || invoiceSettings?.phone || '';
+    const receiverPhone = order.customer_phone || order.phone || '';
+    const location = order.shipping_address || order.address || order.location || '';
+    const codMatch = String(order.note || order.notes || '').match(/COD:\s*\$?([\d.]+)/i);
+    const totalAmt = codMatch
+      ? `$${Number(codMatch[1]).toFixed(2)}`
+      : `$${(Number(order.total_amount) || 0).toFixed(2)}`;
+    const isPaid =
+      String(order.payment_status || '').toLowerCase() === 'paid' ||
+      String(order.status || '').toLowerCase() === 'completed';
+    const noteText =
+      order.note ||
+      order.notes ||
+      (Array.isArray(order.items)
+        ? order.items
+            .map((i) => `${i.name || i.productName || 'ទំនិញ'} x${i.quantity || 1}`)
+            .join(', ')
+        : '');
+    return {
+      senderPhone,
+      receiverPhone,
+      location,
+      totalAmt,
+      isPaid,
+      noteText,
+      selectedCarrier: '',
+    };
+  };
+
+  const openDeliveryCardEditor = (order = null, initialTab = null) => {
+    const tpl = { ...deliveryCardSettings };
+    setDeliveryCardTemplateDraft(tpl);
+    setDeliveryCardOrder(order);
+    setDeliveryCardDraft(buildDeliveryCardDraftFromOrder(order, tpl));
+    setDeliveryCardModalTab(initialTab || (order ? 'order' : 'template'));
+    setShowDeliveryCardModal(true);
+  };
+
+  const saveDeliveryCardTemplate = () => {
+    const next = { ...DEFAULT_DELIVERY_CARD_SETTINGS, ...deliveryCardTemplateDraft };
+    setDeliveryCardSettings(next);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(getDeliveryCardStorageKey(activeStore?.id), JSON.stringify(next));
+      } catch {}
+    }
+    if (next.senderPhone && !deliveryCardDraft.senderPhone) {
+      setDeliveryCardDraft((prev) => ({ ...prev, senderPhone: next.senderPhone }));
+    }
+    setToastNotification('✅ រក្សាទុកទម្រង់ Delivery Card រួចរាល់!');
+  };
+
+  const resetDeliveryCardTemplate = () => {
+    const reset = { ...DEFAULT_DELIVERY_CARD_SETTINGS };
+    setDeliveryCardTemplateDraft(reset);
+    setDeliveryCardSettings(reset);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.removeItem(getDeliveryCardStorageKey(activeStore?.id));
+      } catch {}
+    }
+    setToastNotification('🔄 កំណត់ទម្រង់ Delivery Card ឡើងវិញរួចរាល់');
+  };
+
   const [autoPrintDeliveryCard, setAutoPrintDeliveryCard] = useState(() => {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem('sabay_auto_print_delivery') === 'true';
@@ -20316,31 +20446,53 @@ export default function UnifiedAdminDashboard() {
     });
   };
 
-  const handlePrintDeliveryCard = (order) => {
-    if (!order || typeof window === 'undefined') return;
-    const senderPhone = storeSettings?.phone || invoiceSettings?.phone || '';
-    const receiverPhone = order.customer_phone || order.phone || '';
-    const location = order.shipping_address || order.address || order.location || '';
-    const codMatch = String(order.note || order.notes || '').match(/COD:\s*\$?([\d.]+)/i);
-    const totalAmt = codMatch
-      ? `$${Number(codMatch[1]).toFixed(2)}`
-      : `$${(Number(order.total_amount) || 0).toFixed(2)}`;
-    const isPaid = String(order.payment_status || '').toLowerCase() === 'paid' || String(order.status || '').toLowerCase() === 'completed';
-    const noteText = order.note || order.notes || (Array.isArray(order.items) ? order.items.map((i) => `${i.name || i.productName || 'ទំនិញ'} x${i.quantity || 1}`).join(', ') : '');
+  const escapeDeliveryHtml = (val) =>
+    String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const handlePrintDeliveryCard = (order, draftOverride = null, templateOverride = null) => {
+    if ((!order && !draftOverride) || typeof window === 'undefined') return;
+    const tpl = { ...DEFAULT_DELIVERY_CARD_SETTINGS, ...(templateOverride || deliveryCardSettings) };
+    const data = draftOverride || buildDeliveryCardDraftFromOrder(order, tpl);
+    const borderColor = /^#[0-9a-fA-F]{3,8}$/.test(String(tpl.borderColor || '').trim())
+      ? tpl.borderColor.trim()
+      : '#f97316';
+    const orderLabel = order?.order_id || order?.id || 'Preview';
+
+    const socialsHtml = [tpl.social1, tpl.social2, tpl.social3]
+      .filter((s) => String(s || '').trim() !== '')
+      .map((s) => `<div>${escapeDeliveryHtml(s)}</div>`)
+      .join('');
+
+    const carriersList = [
+      { key: '1', label: tpl.carrier1 },
+      { key: '2', label: tpl.carrier2 },
+      { key: '3', label: tpl.carrier3 },
+    ].filter((c) => String(c.label || '').trim() !== '');
+
+    const carriersHtml = carriersList
+      .map(
+        (c) =>
+          `<span class="paid-box"><span class="box">${data.selectedCarrier === c.key ? '✓' : ''}</span> ${escapeDeliveryHtml(c.label)}</span>`
+      )
+      .join('');
 
     const html = `<!DOCTYPE html>
 <html lang="km">
 <head>
   <meta charset="UTF-8" />
-  <title>Delivery Card - ${order.order_id || order.id || ''}</title>
+  <title>Delivery Card - ${escapeDeliveryHtml(orderLabel)}</title>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Battambang:wght@400;700&display=swap');
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: 'Battambang', sans-serif; background: #fff; display: flex; justify-content: center; padding: 12px; }
-    .card { width: 420px; border: 14px solid #f97316; border-radius: 22px; padding: 20px 22px; background: #fff; }
+    .card { width: 420px; border: 14px solid ${borderColor}; border-radius: 22px; padding: 20px 22px; background: #fff; }
     .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; }
-    .brand { color: #f97316; font-size: 30px; font-weight: 900; line-height: 1; font-family: Georgia, serif; }
-    .brand-sub { color: #f97316; font-size: 14px; font-weight: 800; text-align: right; margin-top: 2px; }
+    .brand { color: ${borderColor}; font-size: 30px; font-weight: 900; line-height: 1; font-family: Georgia, serif; }
+    .brand-sub { color: ${borderColor}; font-size: 14px; font-weight: 800; text-align: right; margin-top: 2px; }
     .socials { font-size: 11px; font-weight: 700; color: #111; line-height: 1.6; }
     .title { text-align: center; font-size: 22px; font-weight: 900; margin: 8px 0 18px; color: #111; }
     .row { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 14px; font-size: 14px; font-weight: 700; color: #111; }
@@ -20348,7 +20500,7 @@ export default function UnifiedAdminDashboard() {
     .line { flex: 1; border-bottom: 2px dotted #333; min-height: 22px; padding: 0 4px; font-weight: 700; color: #000; }
     .paid-box { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; }
     .box { width: 16px; height: 16px; border: 2px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
-    .carriers { display: flex; justify-content: center; align-items: center; gap: 16px; margin: 18px 0 12px; font-size: 13px; font-weight: 700; }
+    .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 16px; margin: 18px 0 12px; font-size: 13px; font-weight: 700; }
     .footer { text-align: center; font-size: 12px; font-weight: 700; color: #333; margin-top: 8px; }
     @media print { body { padding: 0; } @page { margin: 6mm; } }
   </style>
@@ -20357,31 +20509,27 @@ export default function UnifiedAdminDashboard() {
   <div class="card">
     <div class="header">
       <div>
-        <div class="brand">Sabayluk</div>
-        <div class="brand-sub">POS</div>
+        <div class="brand">${escapeDeliveryHtml(tpl.brandName)}</div>
+        <div class="brand-sub">${escapeDeliveryHtml(tpl.brandSub)}</div>
       </div>
       <div class="socials">
-        <div>📘 Sabayluk POS</div>
-        <div>🎵 Sabayluk POS</div>
-        <div>▶️ Sabayluk POS</div>
+        ${socialsHtml}
       </div>
     </div>
-    <div class="title">Delivery Card</div>
-    <div class="row"><span class="label">លេខអ្នកផ្ញើ</span><span class="line">${senderPhone}</span></div>
-    <div class="row"><span class="label">លេខអ្នកទទួល</span><span class="line">${receiverPhone}</span></div>
-    <div class="row"><span class="label">ទីតាំង</span><span class="line">${location}</span></div>
+    <div class="title">${escapeDeliveryHtml(tpl.title)}</div>
+    <div class="row"><span class="label">លេខអ្នកផ្ញើ</span><span class="line">${escapeDeliveryHtml(data.senderPhone)}</span></div>
+    <div class="row"><span class="label">លេខអ្នកទទួល</span><span class="line">${escapeDeliveryHtml(data.receiverPhone)}</span></div>
+    <div class="row"><span class="label">ទីតាំង</span><span class="line">${escapeDeliveryHtml(data.location)}</span></div>
     <div class="row">
       <span class="label">តម្លៃសរុប</span>
-      <span class="line">${totalAmt}</span>
-      <span class="paid-box"><span class="box">${isPaid ? '✓' : ''}</span> បង់លុយរួច</span>
+      <span class="line">${escapeDeliveryHtml(data.totalAmt)}</span>
+      <span class="paid-box"><span class="box">${data.isPaid ? '✓' : ''}</span> បង់លុយរួច</span>
     </div>
-    <div class="row"><span class="label">ផ្សេងៗ</span><span class="line">${noteText}</span></div>
+    <div class="row"><span class="label">ផ្សេងៗ</span><span class="line">${escapeDeliveryHtml(data.noteText)}</span></div>
     <div class="carriers">
-      <span class="paid-box"><span class="box"></span> វីរៈប៊ុនថាំ</span>
-      <span class="paid-box"><span class="box"></span> J&amp;T</span>
-      <span class="paid-box"><span class="box"></span> ....................</span>
+      ${carriersHtml}
     </div>
-    <div class="footer">Thank you for shopping with us!</div>
+    <div class="footer">${escapeDeliveryHtml(tpl.footerText)}</div>
   </div>
   <script>window.onload = () => { setTimeout(() => { window.print(); }, 250); };</script>
 </body>
@@ -21792,6 +21940,15 @@ export default function UnifiedAdminDashboard() {
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
+                  onClick={() => openDeliveryCardEditor(null, 'template')}
+                  className="px-3 py-2 rounded-xl sm:rounded-2xl text-xs font-black border border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100 transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-2xs"
+                  title="កែទម្រង់ Delivery Card (ឈ្មោះហាង, Social, ក្រុមហ៊ុនដឹកជញ្ជូន, ពណ៌, Footer)"
+                >
+                  <span>✏️</span>
+                  <span>កែ Delivery Card</span>
+                </button>
+                <button
+                  type="button"
                   onClick={toggleAutoPrintDeliveryCard}
                   className={`px-3 py-2 rounded-xl sm:rounded-2xl text-xs font-black border transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
                     autoPrintDeliveryCard
@@ -22254,9 +22411,9 @@ export default function UnifiedAdminDashboard() {
 
                             <button
                               type="button"
-                              onClick={() => handlePrintDeliveryCard(order)}
+                              onClick={() => openDeliveryCardEditor(order, 'order')}
                               className="bg-orange-50 hover:bg-orange-100 text-orange-700 font-bold text-xs px-2.5 py-1.5 rounded-xl border border-orange-200 transition cursor-pointer inline-flex items-center gap-1 shadow-2xs"
-                              title="Print វិក្កយបត្រដឹកជញ្ជូន (Delivery Card)"
+                              title="ពិនិត្យ កែប្រែ និង Print វិក្កយបត្រដឹកជញ្ជូន (Delivery Card)"
                             >
                               <span>🚚</span>
                               <span>Print ដឹកជញ្ជូន</span>
@@ -52678,6 +52835,522 @@ export default function UnifiedAdminDashboard() {
                 className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-black shadow cursor-pointer"
               >
                 {isSavingOrderEdit ? '⏳ កំពុងរក្សាទុក...' : '💾 រក្សាទុកការកែប្រែ'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ⭐️ MODAL កែប្រែ & PREVIEW DELIVERY CARD ⭐️ */}
+      {showDeliveryCardModal && (
+        <div className="fixed inset-0 z-[9998] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] overflow-y-auto p-5 text-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 mb-4">
+              <div>
+                <h3 className="text-base font-black text-slate-900">
+                  🚚 កែសម្រួល & Preview វិក្កយបត្រដឹកជញ្ជូន (Delivery Card)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {deliveryCardOrder
+                    ? `Order ID: ${deliveryCardOrder.order_id || deliveryCardOrder.id}`
+                    : 'កែទម្រង់រួមសម្រាប់ Delivery Card របស់ហាង'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDeliveryCardModal(false)}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Tabs */}
+            <div className="flex items-center gap-2 mb-4">
+              <button
+                type="button"
+                onClick={() => setDeliveryCardModalTab('order')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+                  deliveryCardModalTab === 'order'
+                    ? 'bg-orange-500 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                📦 ព័ត៌មានកាតនេះ (Order)
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeliveryCardModalTab('template')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+                  deliveryCardModalTab === 'template'
+                    ? 'bg-orange-500 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                🎨 កែទម្រង់ Card (Template)
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+              {/* Left: Edit Form */}
+              <div className="space-y-3 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+                {deliveryCardModalTab === 'order' ? (
+                  <>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700">លេខអ្នកផ្ញើ</label>
+                      <input
+                        type="text"
+                        value={deliveryCardDraft.senderPhone}
+                        onChange={(e) =>
+                          setDeliveryCardDraft((prev) => ({ ...prev, senderPhone: e.target.value }))
+                        }
+                        placeholder="096 720 5522"
+                        className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700">លេខអ្នកទទួល</label>
+                      <input
+                        type="text"
+                        value={deliveryCardDraft.receiverPhone}
+                        onChange={(e) =>
+                          setDeliveryCardDraft((prev) => ({ ...prev, receiverPhone: e.target.value }))
+                        }
+                        placeholder="0978122257"
+                        className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700">ទីតាំង</label>
+                      <input
+                        type="text"
+                        value={deliveryCardDraft.location}
+                        onChange={(e) =>
+                          setDeliveryCardDraft((prev) => ({ ...prev, location: e.target.value }))
+                        }
+                        placeholder="ទីតាំងដឹកជញ្ជូន..."
+                        className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 items-end">
+                      <div>
+                        <label className="text-xs font-bold text-slate-700">តម្លៃសរុប</label>
+                        <input
+                          type="text"
+                          value={deliveryCardDraft.totalAmt}
+                          onChange={(e) =>
+                            setDeliveryCardDraft((prev) => ({ ...prev, totalAmt: e.target.value }))
+                          }
+                          placeholder="$15.00"
+                          className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                        />
+                      </div>
+                      <label className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 bg-white cursor-pointer text-xs font-bold">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(deliveryCardDraft.isPaid)}
+                          onChange={(e) =>
+                            setDeliveryCardDraft((prev) => ({ ...prev, isPaid: e.target.checked }))
+                          }
+                          className="w-4 h-4 accent-orange-500"
+                        />
+                        <span>បង់លុយរួច (Paid)</span>
+                      </label>
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700">ផ្សេងៗ / មុខទំនិញ</label>
+                      <textarea
+                        rows={2}
+                        value={deliveryCardDraft.noteText}
+                        onChange={(e) =>
+                          setDeliveryCardDraft((prev) => ({ ...prev, noteText: e.target.value }))
+                        }
+                        placeholder="ស្បែកជើងប៊ូស (B-189) x1"
+                        className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                        ជ្រើសរើសក្រុមហ៊ុនដឹកជញ្ជូន (ធីកលើកាត)
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {[
+                          { key: '', label: 'មិនទាន់ធីក' },
+                          { key: '1', label: deliveryCardTemplateDraft.carrier1 || 'វីរៈប៊ុនថាំ' },
+                          { key: '2', label: deliveryCardTemplateDraft.carrier2 || 'J&T' },
+                          { key: '3', label: deliveryCardTemplateDraft.carrier3 || 'ផ្សេងៗ' },
+                        ].map((c) => (
+                          <button
+                            key={c.key || 'none'}
+                            type="button"
+                            onClick={() =>
+                              setDeliveryCardDraft((prev) => ({ ...prev, selectedCarrier: c.key }))
+                            }
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                              deliveryCardDraft.selectedCarrier === c.key
+                                ? 'bg-orange-500 text-white border-orange-600'
+                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                            }`}
+                          >
+                            {deliveryCardDraft.selectedCarrier === c.key ? '✓ ' : ''}
+                            {c.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-xs font-bold text-slate-700">ឈ្មោះ Brand</label>
+                        <input
+                          type="text"
+                          value={deliveryCardTemplateDraft.brandName}
+                          onChange={(e) =>
+                            setDeliveryCardTemplateDraft((prev) => ({
+                              ...prev,
+                              brandName: e.target.value,
+                            }))
+                          }
+                          className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-slate-700">អក្សរតូចក្រោម Brand</label>
+                        <input
+                          type="text"
+                          value={deliveryCardTemplateDraft.brandSub}
+                          onChange={(e) =>
+                            setDeliveryCardTemplateDraft((prev) => ({
+                              ...prev,
+                              brandSub: e.target.value,
+                            }))
+                          }
+                          className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-xs font-bold text-slate-700">ចំណងជើងកាត</label>
+                        <input
+                          type="text"
+                          value={deliveryCardTemplateDraft.title}
+                          onChange={(e) =>
+                            setDeliveryCardTemplateDraft((prev) => ({
+                              ...prev,
+                              title: e.target.value,
+                            }))
+                          }
+                          className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-slate-700">
+                          លេខអ្នកផ្ញើ Default
+                        </label>
+                        <input
+                          type="text"
+                          value={deliveryCardTemplateDraft.senderPhone}
+                          onChange={(e) =>
+                            setDeliveryCardTemplateDraft((prev) => ({
+                              ...prev,
+                              senderPhone: e.target.value,
+                            }))
+                          }
+                          placeholder="ទទេ = ប្រើលេខហាង"
+                          className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-slate-700 block">
+                        Social Links (ខាងលើស្ដាំ)
+                      </label>
+                      <input
+                        type="text"
+                        value={deliveryCardTemplateDraft.social1}
+                        onChange={(e) =>
+                          setDeliveryCardTemplateDraft((prev) => ({
+                            ...prev,
+                            social1: e.target.value,
+                          }))
+                        }
+                        placeholder="📘 Sabayluk POS"
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                      />
+                      <input
+                        type="text"
+                        value={deliveryCardTemplateDraft.social2}
+                        onChange={(e) =>
+                          setDeliveryCardTemplateDraft((prev) => ({
+                            ...prev,
+                            social2: e.target.value,
+                          }))
+                        }
+                        placeholder="🎵 Sabayluk POS"
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                      />
+                      <input
+                        type="text"
+                        value={deliveryCardTemplateDraft.social3}
+                        onChange={(e) =>
+                          setDeliveryCardTemplateDraft((prev) => ({
+                            ...prev,
+                            social3: e.target.value,
+                          }))
+                        }
+                        placeholder="▶️ Sabayluk POS"
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 block mb-1">
+                        ក្រុមហ៊ុនដឹកជញ្ជូន (3 ជម្រើស)
+                      </label>
+                      <div className="grid grid-cols-3 gap-2">
+                        <input
+                          type="text"
+                          value={deliveryCardTemplateDraft.carrier1}
+                          onChange={(e) =>
+                            setDeliveryCardTemplateDraft((prev) => ({
+                              ...prev,
+                              carrier1: e.target.value,
+                            }))
+                          }
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                        />
+                        <input
+                          type="text"
+                          value={deliveryCardTemplateDraft.carrier2}
+                          onChange={(e) =>
+                            setDeliveryCardTemplateDraft((prev) => ({
+                              ...prev,
+                              carrier2: e.target.value,
+                            }))
+                          }
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                        />
+                        <input
+                          type="text"
+                          value={deliveryCardTemplateDraft.carrier3}
+                          onChange={(e) =>
+                            setDeliveryCardTemplateDraft((prev) => ({
+                              ...prev,
+                              carrier3: e.target.value,
+                            }))
+                          }
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700">Footer Text</label>
+                      <input
+                        type="text"
+                        value={deliveryCardTemplateDraft.footerText}
+                        onChange={(e) =>
+                          setDeliveryCardTemplateDraft((prev) => ({
+                            ...prev,
+                            footerText: e.target.value,
+                          }))
+                        }
+                        className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 block mb-1">
+                        ពណ៌ស៊ុមកាត (Border & Brand Color)
+                      </label>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {['#f97316', '#ef4444', '#2563eb', '#16a34a', '#7c3aed', '#111827'].map(
+                          (clr) => (
+                            <button
+                              key={clr}
+                              type="button"
+                              onClick={() =>
+                                setDeliveryCardTemplateDraft((prev) => ({
+                                  ...prev,
+                                  borderColor: clr,
+                                }))
+                              }
+                              className={`w-7 h-7 rounded-full border-2 cursor-pointer transition ${
+                                deliveryCardTemplateDraft.borderColor === clr
+                                  ? 'border-slate-900 scale-110'
+                                  : 'border-white shadow'
+                              }`}
+                              style={{ backgroundColor: clr }}
+                              title={clr}
+                            />
+                          )
+                        )}
+                        <input
+                          type="color"
+                          value={deliveryCardTemplateDraft.borderColor || '#f97316'}
+                          onChange={(e) =>
+                            setDeliveryCardTemplateDraft((prev) => ({
+                              ...prev,
+                              borderColor: e.target.value,
+                            }))
+                          }
+                          className="w-9 h-7 rounded border border-slate-300 cursor-pointer"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                      <button
+                        type="button"
+                        onClick={resetDeliveryCardTemplate}
+                        className="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-xs font-bold cursor-pointer"
+                      >
+                        🔄 កំណត់ឡើងវិញ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={saveDeliveryCardTemplate}
+                        className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-xs"
+                      >
+                        💾 រក្សាទុកទម្រង់
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Right: Live Preview */}
+              <div className="flex flex-col items-center justify-center bg-slate-100 border border-slate-200 rounded-2xl p-4">
+                <div className="text-[11px] font-black text-slate-500 uppercase tracking-wider mb-2">
+                  Live Preview
+                </div>
+                <div
+                  className="w-full max-w-[380px] bg-white rounded-[22px] p-5 shadow-md"
+                  style={{
+                    border: `12px solid ${deliveryCardTemplateDraft.borderColor || '#f97316'}`,
+                  }}
+                >
+                  <div className="flex justify-between items-start mb-3">
+                    <div>
+                      <div
+                        className="text-2xl font-black leading-none"
+                        style={{
+                          color: deliveryCardTemplateDraft.borderColor || '#f97316',
+                          fontFamily: 'Georgia, serif',
+                        }}
+                      >
+                        {deliveryCardTemplateDraft.brandName || 'Sabayluk'}
+                      </div>
+                      <div
+                        className="text-xs font-extrabold text-right mt-0.5"
+                        style={{ color: deliveryCardTemplateDraft.borderColor || '#f97316' }}
+                      >
+                        {deliveryCardTemplateDraft.brandSub}
+                      </div>
+                    </div>
+                    <div className="text-[10px] font-bold text-slate-900 leading-relaxed text-left">
+                      {[
+                        deliveryCardTemplateDraft.social1,
+                        deliveryCardTemplateDraft.social2,
+                        deliveryCardTemplateDraft.social3,
+                      ]
+                        .filter((s) => String(s || '').trim() !== '')
+                        .map((s, idx) => (
+                          <div key={idx}>{s}</div>
+                        ))}
+                    </div>
+                  </div>
+
+                  <div className="text-center text-lg font-black text-slate-900 my-2">
+                    {deliveryCardTemplateDraft.title || 'Delivery Card'}
+                  </div>
+
+                  <div className="space-y-2.5 text-xs font-bold text-slate-900 mt-3">
+                    <div className="flex items-end gap-2">
+                      <span className="min-w-[82px] whitespace-nowrap">លេខអ្នកផ្ញើ</span>
+                      <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1">
+                        {deliveryCardDraft.senderPhone || deliveryCardTemplateDraft.senderPhone}
+                      </span>
+                    </div>
+                    <div className="flex items-end gap-2">
+                      <span className="min-w-[82px] whitespace-nowrap">លេខអ្នកទទួល</span>
+                      <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1">
+                        {deliveryCardDraft.receiverPhone}
+                      </span>
+                    </div>
+                    <div className="flex items-end gap-2">
+                      <span className="min-w-[82px] whitespace-nowrap">ទីតាំង</span>
+                      <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1">
+                        {deliveryCardDraft.location}
+                      </span>
+                    </div>
+                    <div className="flex items-end gap-2">
+                      <span className="min-w-[82px] whitespace-nowrap">តម្លៃសរុប</span>
+                      <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1">
+                        {deliveryCardDraft.totalAmt}
+                      </span>
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px]">
+                        <span className="w-4 h-4 border-2 border-slate-900 inline-flex items-center justify-center text-[10px]">
+                          {deliveryCardDraft.isPaid ? '✓' : ''}
+                        </span>
+                        បង់លុយរួច
+                      </span>
+                    </div>
+                    <div className="flex items-end gap-2">
+                      <span className="min-w-[82px] whitespace-nowrap">ផ្សេងៗ</span>
+                      <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1">
+                        {deliveryCardDraft.noteText}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-center items-center flex-wrap gap-3 my-4 text-[11px] font-bold text-slate-900">
+                    {[
+                      { key: '1', label: deliveryCardTemplateDraft.carrier1 },
+                      { key: '2', label: deliveryCardTemplateDraft.carrier2 },
+                      { key: '3', label: deliveryCardTemplateDraft.carrier3 },
+                    ]
+                      .filter((c) => String(c.label || '').trim() !== '')
+                      .map((c) => (
+                        <span key={c.key} className="inline-flex items-center gap-1">
+                          <span className="w-4 h-4 border-2 border-slate-900 inline-flex items-center justify-center text-[10px]">
+                            {deliveryCardDraft.selectedCarrier === c.key ? '✓' : ''}
+                          </span>
+                          {c.label}
+                        </span>
+                      ))}
+                  </div>
+
+                  <div className="text-center text-[11px] font-bold text-slate-700">
+                    {deliveryCardTemplateDraft.footerText}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-3 mt-4">
+              <button
+                type="button"
+                onClick={() => setShowDeliveryCardModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer"
+              >
+                បិទ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (deliveryCardModalTab === 'template') {
+                    saveDeliveryCardTemplate();
+                  }
+                  handlePrintDeliveryCard(
+                    deliveryCardOrder,
+                    deliveryCardDraft,
+                    deliveryCardTemplateDraft
+                  );
+                }}
+                className="px-5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-black shadow cursor-pointer inline-flex items-center gap-1.5"
+              >
+                <span>🖨️</span>
+                <span>Print ឥឡូវនេះ</span>
               </button>
             </div>
           </div>
