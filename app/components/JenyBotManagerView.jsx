@@ -231,11 +231,38 @@ export default function JenyBotManagerView({
         .maybeSingle();
       const curSettings = currentRow?.settings || {};
       const list = Array.isArray(curSettings.telegram_slips) ? curSettings.telegram_slips : [];
+      const targetSlip = list.find((s) => s.id === slipId);
       const updated = list.map((s) => (s.id === slipId ? { ...s, status: nextStatus } : s));
+      const rejectMsg =
+        nextStatus === 'rejected' && targetSlip
+          ? `❌ **សូមអភ័យទោសបង! Slip នេះមិនត្រឹមត្រូវទេ** 🙏\n` +
+            `━━━━━━━━━━━━━━━━━━\n` +
+            (targetSlip.amount ? `💰 ចំនួនទឹកប្រាក់៖ **${targetSlip.amount}**\n` : '') +
+            (targetSlip.reference ? `🔖 លេខ Ref៖ \`${targetSlip.reference}\`\n` : '') +
+            `📌 ស្ថានភាព៖ ត្រូវបានបដិសេធដោយ Admin\n` +
+            `👉 សូមបងជួយពិនិត្យ និង **ផ្ញើ Slip ថ្មីម្ដងទៀត** ផងណាបង ដើម្បីហាងរៀបចំទំនិញជូនចា៎! 💐✨`
+          : '';
+      let sentDirect = false;
+      const botTok = String(config?.telegramBotToken || '').trim();
+      if (rejectMsg && targetSlip?.chat_id && botTok) {
+        try {
+          const tgRes = await fetch(`https://api.telegram.org/bot${botTok}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: targetSlip.chat_id, text: rejectMsg, parse_mode: 'Markdown' }),
+          });
+          if (tgRes.ok) sentDirect = true;
+        } catch (_) {}
+      }
+      const prevNotices = Array.isArray(curSettings.pending_admin_slip_notices) ? curSettings.pending_admin_slip_notices : [];
+      const nextNotices =
+        rejectMsg && targetSlip?.chat_id && !sentDirect
+          ? [...prevNotices, { id: `N-${Date.now()}`, chat_id: targetSlip.chat_id, text: rejectMsg }].slice(-20)
+          : prevNotices;
       await supabase
         .from('stores')
         .update({
-          settings: { ...curSettings, telegram_slips: updated },
+          settings: { ...curSettings, telegram_slips: updated, pending_admin_slip_notices: nextNotices },
           updated_at: new Date().toISOString(),
         })
         .eq('id', storeId);

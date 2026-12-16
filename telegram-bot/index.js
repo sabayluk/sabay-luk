@@ -2925,9 +2925,12 @@ function enqueueChatTask(chatId, fn) {
           if (msgId) {
             await bot
               .editMessageText(
-                `❌ **មេ SNA បានពិនិត្យ៖ អត់ត្រឹមត្រូវ!**\n` +
-                  (ps.refRaw ? `🔖 Ref៖ \`${ps.refRaw}\`\n` : '') +
-                  `🚫 Slip នេះត្រូវបានបដិសេធ (rejected) ហើយកុម្ម៉ង់នៅរក្សាទុកជា **Pending** ដដែលចា៎។`,
+                `❌ **សូមអភ័យទោសបង! Slip នេះមិនត្រឹមត្រូវទេ** 🙏\n` +
+                  `━━━━━━━━━━━━━━━━━━\n` +
+                  (ps.slipAmt ? `💰 ចំនួនទឹកប្រាក់៖ **$${Number(ps.slipAmt).toFixed(2)}**\n` : '') +
+                  (ps.refRaw ? `🔖 លេខ Ref៖ \`${ps.refRaw}\`\n` : '') +
+                  `📌 ស្ថានភាព៖ ត្រូវបានបដិសេធដោយ Admin\n` +
+                  `👉 សូមបងជួយពិនិត្យ និង **ផ្ញើ Slip ថ្មីម្ដងទៀត** ផងណាបង ដើម្បីហាងរៀបចំទំនិញជូនចា៎! 💐✨`,
                 { chat_id: cId, message_id: msgId, parse_mode: 'Markdown' }
               )
               .catch(() => {});
@@ -3465,6 +3468,27 @@ async function syncAllStoresFromSupabase() {
           if (!jMap.has(cid) && Array.isArray(jks)) jMap.set(cid, jks.slice(-10));
         }
         insideJokesByStore.set(s.id, jMap);
+      }
+      if (Array.isArray(s.settings?.pending_admin_slip_notices) && s.settings.pending_admin_slip_notices.length > 0) {
+        let botInst = null;
+        for (const inst of activeBotInstances.values()) {
+          if (inst.storeId === s.id || inst.isCentral) {
+            botInst = inst.bot;
+            if (inst.storeId === s.id) break;
+          }
+        }
+        if (botInst) {
+          for (const notice of s.settings.pending_admin_slip_notices) {
+            if (notice?.chat_id && notice?.text) {
+              await botInst.sendMessage(notice.chat_id, notice.text, { parse_mode: 'Markdown' }).catch(() => {});
+            }
+          }
+          await supabase
+            .from('stores')
+            .update({ settings: { ...s.settings, pending_admin_slip_notices: [] }, updated_at: new Date().toISOString() })
+            .eq('id', s.id)
+            .catch(() => {});
+        }
       }
 
       // Map explicit group IDs -> this storeId (strict isolation)
