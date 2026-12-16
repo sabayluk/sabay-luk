@@ -20308,6 +20308,7 @@ export default function UnifiedAdminDashboard() {
     footerText: 'Thank you for shopping with us!',
     borderColor: '#f97316',
     orientation: 'portrait',
+    highlightSize: 'large',
   };
 
   const getDeliveryCardStorageKey = (storeId) =>
@@ -20325,12 +20326,25 @@ export default function UnifiedAdminDashboard() {
   };
 
   const [deliveryCardSettings, setDeliveryCardSettings] = useState(() =>
-    loadDeliveryCardSettings(activeStore?.id)
+    activeStore?.settings?.delivery_card_settings
+      ? { ...DEFAULT_DELIVERY_CARD_SETTINGS, ...activeStore.settings.delivery_card_settings }
+      : loadDeliveryCardSettings(activeStore?.id)
   );
 
   useEffect(() => {
-    setDeliveryCardSettings(loadDeliveryCardSettings(activeStore?.id));
-  }, [activeStore?.id]);
+    const cloudTpl = activeStore?.settings?.delivery_card_settings;
+    if (cloudTpl && typeof cloudTpl === 'object') {
+      const merged = { ...DEFAULT_DELIVERY_CARD_SETTINGS, ...cloudTpl };
+      setDeliveryCardSettings(merged);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(getDeliveryCardStorageKey(activeStore?.id), JSON.stringify(merged));
+        } catch {}
+      }
+    } else {
+      setDeliveryCardSettings(loadDeliveryCardSettings(activeStore?.id));
+    }
+  }, [activeStore?.id, activeStore?.settings?.delivery_card_settings]);
 
   const [showDeliveryCardModal, setShowDeliveryCardModal] = useState(false);
   const [deliveryCardModalTab, setDeliveryCardModalTab] = useState('order');
@@ -20409,7 +20423,65 @@ export default function UnifiedAdminDashboard() {
     setShowDeliveryCardModal(true);
   };
 
-  const saveDeliveryCardTemplate = () => {
+  const [isSavingDeliveryCardOrder, setIsSavingDeliveryCardOrder] = useState(false);
+
+  const saveDeliveryCardOrderEdits = async () => {
+    if (!deliveryCardOrder || !supabase) return;
+    setIsSavingDeliveryCardOrder(true);
+    try {
+      const cleanAmtStr = String(deliveryCardDraft.totalAmt || '').replace(/[^0-9.]/g, '');
+      const parsedAmt = cleanAmtStr ? Number(cleanAmtStr) : 0;
+      const isTg =
+        deliveryCardOrder.order_type === 'telegram' ||
+        deliveryCardOrder.payment_method === 'TELEGRAM_GROUP' ||
+        String(deliveryCardOrder.order_id || '').startsWith('TG-');
+      const existingNote = String(deliveryCardOrder.note || '');
+      let nextNote = String(deliveryCardDraft.noteText || '').trim();
+      if (isTg) {
+        if (cleanAmtStr && parsedAmt > 0) {
+          nextNote = `COD: $${parsedAmt}`;
+        } else {
+          nextNote = 'COD: NONE';
+        }
+      }
+      const nextStatus = deliveryCardDraft.isPaid
+        ? 'Paid'
+        : String(deliveryCardOrder.status || '').toLowerCase() === 'paid'
+        ? 'Pending'
+        : deliveryCardOrder.status || 'Pending';
+
+      const updatePayload = {
+        phone: deliveryCardDraft.receiverPhone || '',
+        address: deliveryCardDraft.location || '',
+        note: nextNote,
+        status: nextStatus,
+        ...(isTg ? {} : { total_amount: parsedAmt }),
+      };
+
+      const matchCol = deliveryCardOrder.id ? 'id' : 'order_id';
+      const matchVal = deliveryCardOrder.id || deliveryCardOrder.order_id;
+      const { error } = await supabase.from('orders').update(updatePayload).eq(matchCol, matchVal);
+      if (error) throw error;
+
+      setRealOrders((prev) =>
+        Array.isArray(prev)
+          ? prev.map((o) =>
+              (o.id && o.id === deliveryCardOrder.id) || (o.order_id && o.order_id === deliveryCardOrder.order_id)
+                ? { ...o, ...updatePayload }
+                : o
+            )
+          : prev
+      );
+      setDeliveryCardOrder((prev) => (prev ? { ...prev, ...updatePayload } : prev));
+      setToastNotification('✅ រក្សាទុកការកែប្រែ Order រួចរាល់!');
+    } catch (err) {
+      alert('❌ មិនអាចរក្សាទុក Order បានទេ៖ ' + (err?.message || 'Unknown error'));
+    } finally {
+      setIsSavingDeliveryCardOrder(false);
+    }
+  };
+
+  const saveDeliveryCardTemplate = async () => {
     const next = { ...DEFAULT_DELIVERY_CARD_SETTINGS, ...deliveryCardTemplateDraft };
     setDeliveryCardSettings(next);
     if (typeof window !== 'undefined') {
@@ -20420,16 +20492,50 @@ export default function UnifiedAdminDashboard() {
     if (next.senderPhone && !deliveryCardDraft.senderPhone) {
       setDeliveryCardDraft((prev) => ({ ...prev, senderPhone: next.senderPhone }));
     }
-    setToastNotification('✅ រក្សាទុកទម្រង់ Delivery Card រួចរាល់!');
+    if (supabase && activeStore?.id) {
+      try {
+        const { data: row } = await supabase
+          .from('stores')
+          .select('settings')
+          .eq('id', activeStore.id)
+          .maybeSingle();
+        const curSettings = row?.settings && typeof row.settings === 'object' ? row.settings : {};
+        await supabase
+          .from('stores')
+          .update({
+            settings: { ...curSettings, delivery_card_settings: next },
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', activeStore.id);
+      } catch {}
+    }
+    setToastNotification('✅ រក្សាទុកទម្រង់ Delivery Card (Cloud + Local) រួចរាល់!');
   };
 
-  const resetDeliveryCardTemplate = () => {
+  const resetDeliveryCardTemplate = async () => {
     const reset = { ...DEFAULT_DELIVERY_CARD_SETTINGS };
     setDeliveryCardTemplateDraft(reset);
     setDeliveryCardSettings(reset);
     if (typeof window !== 'undefined') {
       try {
         localStorage.removeItem(getDeliveryCardStorageKey(activeStore?.id));
+      } catch {}
+    }
+    if (supabase && activeStore?.id) {
+      try {
+        const { data: row } = await supabase
+          .from('stores')
+          .select('settings')
+          .eq('id', activeStore.id)
+          .maybeSingle();
+        const curSettings = row?.settings && typeof row.settings === 'object' ? row.settings : {};
+        await supabase
+          .from('stores')
+          .update({
+            settings: { ...curSettings, delivery_card_settings: reset },
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', activeStore.id);
       } catch {}
     }
     setToastNotification('🔄 កំណត់ទម្រង់ Delivery Card ឡើងវិញរួចរាល់');
@@ -20518,6 +20624,9 @@ export default function UnifiedAdminDashboard() {
     const orientation = tpl.orientation || 'portrait';
     const isLandscape = orientation === 'landscape';
     const isThermalRotated = orientation === 'thermal-rotated';
+    const hlSize = tpl.highlightSize || 'large';
+    const thermalHighlightPx = hlSize === 'normal' ? '14px' : hlSize === 'xlarge' ? '23px' : '20px';
+    const stdHighlightPx = hlSize === 'normal' ? '15px' : hlSize === 'xlarge' ? '26px' : isLandscape ? '22px' : '23px';
     const orderLabel = order?.order_id || order?.id || 'Preview';
 
     const socialsHtml = [tpl.social1, tpl.social2, tpl.social3]
@@ -20552,7 +20661,7 @@ export default function UnifiedAdminDashboard() {
     .row { display: flex; align-items: flex-end; gap: 4px; font-size: 12px; font-weight: 800; color: #000; }
     .label { min-width: 58px; white-space: nowrap; font-size: 12px; font-weight: 800; color: #000; }
     .line { flex: 1; border-bottom: 1.5px solid #000; min-height: 17px; padding: 0 3px; font-weight: 800; font-size: 12px; color: #000; }
-    .line-highlight { font-size: 20px; font-weight: 900; line-height: 1.18; letter-spacing: 0.3px; color: #000; }
+    .line-highlight { font-size: ${thermalHighlightPx}; font-weight: 900; line-height: 1.18; letter-spacing: 0.3px; color: #000; }
     .paid-box { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 11px; font-weight: 800; color: #000; }
     .box { width: 14px; height: 14px; border: 2px solid #000; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 900; color: #000; }
     .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px; margin: 4px 0 1px; font-size: 11px; font-weight: 800; color: #000; }
@@ -20577,7 +20686,7 @@ export default function UnifiedAdminDashboard() {
     .row-full { ${isLandscape ? 'grid-column: 1 / -1;' : ''} }
     .label { min-width: ${isLandscape ? '64px' : '72px'}; white-space: nowrap; font-size: ${isLandscape ? '12px' : '12.5px'}; }
     .line { flex: 1; border-bottom: 2px dotted #333; min-height: 20px; padding: 0 4px; font-weight: 700; font-size: ${isLandscape ? '12.5px' : '13px'}; color: #000; }
-    .line-highlight { font-size: ${isLandscape ? '22px' : '23px'}; font-weight: 900; line-height: 1.25; }
+    .line-highlight { font-size: ${stdHighlightPx}; font-weight: 900; line-height: 1.25; }
     .paid-box { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 11.5px; }
     .box { width: 15px; height: 15px; border: 2px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
     .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 14px; margin: ${isLandscape ? '12px 0 8px' : '16px 0 10px'}; font-size: 11.5px; font-weight: 700; }
@@ -53162,6 +53271,18 @@ export default function UnifiedAdminDashboard() {
                         ))}
                       </div>
                     </div>
+                    {deliveryCardOrder && (
+                      <div className="pt-2 border-t border-slate-200 flex justify-end">
+                        <button
+                          type="button"
+                          disabled={isSavingDeliveryCardOrder}
+                          onClick={saveDeliveryCardOrderEdits}
+                          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black cursor-pointer shadow-xs"
+                        >
+                          {isSavingDeliveryCardOrder ? '⏳ កំពុងរក្សាទុក...' : '💾 រក្សាទុកការកែប្រែ Order នេះ'}
+                        </button>
+                      </div>
+                    )}
                   </>
                 ) : (
                   <>
@@ -53322,6 +53443,36 @@ export default function UnifiedAdminDashboard() {
                         }
                         className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
                       />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 block mb-1">
+                        ទំហំអក្សរ (លេខទទួល / ទីតាំង / តម្លៃ)
+                      </label>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {[
+                          { key: 'normal', label: 'ធម្មតា' },
+                          { key: 'large', label: 'ធំ (Recommended)' },
+                          { key: 'xlarge', label: 'ធំខ្លាំង' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() =>
+                              setDeliveryCardTemplateDraft((prev) => ({
+                                ...prev,
+                                highlightSize: opt.key,
+                              }))
+                            }
+                            className={`px-2 py-1.5 rounded-lg text-[11px] font-black border transition cursor-pointer ${
+                              (deliveryCardTemplateDraft.highlightSize || 'large') === opt.key
+                                ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
+                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                     <div>
                       <label className="text-xs font-bold text-slate-700 block mb-1">
@@ -53488,7 +53639,7 @@ export default function UnifiedAdminDashboard() {
                           fontFamily: 'Georgia, serif',
                         }}
                       >
-                        {deliveryCardTemplateDraft.brandName || 'Sabayluk'}
+                        {deliveryCardTemplateDraft.brandName}
                       </div>
                       <div
                         className="text-xs font-extrabold text-right mt-0.5"
@@ -53525,7 +53676,7 @@ export default function UnifiedAdminDashboard() {
                         : 'text-lg my-2'
                     }`}
                   >
-                    {deliveryCardTemplateDraft.title || 'Delivery Card'}
+                    {deliveryCardTemplateDraft.title}
                   </div>
 
                   <div
