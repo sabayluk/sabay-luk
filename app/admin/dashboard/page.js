@@ -14087,7 +14087,6 @@ export default function UnifiedAdminDashboard() {
                     ✕
                   </button>
                 )}
-                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
