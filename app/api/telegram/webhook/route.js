@@ -184,10 +184,11 @@ ${productLines || '(គ្មាន)'}
 - បើមានព័ត៌មានកុម្ម៉ង់ (លេខទូរស័ព្ទ, Size, ទីតាំង, តម្លៃ) ត្រូវកំណត់ "type": "order" (ទោះអត់ស្គាល់ SKU ក៏ដោយ ដាក់ sku: null)។
 - បើជា Slip វេរលុយ (ABA, ACLEDA, Wing, KHQR...) ត្រូវកំណត់ "type": "payment"។
 - បើជាសំណួរ សួរសុខទុក្ខ ឬនិយាយលេង/កំប្លែងជាមួយ "${botConfig.botName || 'Jeny'}" ត្រូវកំណត់ "type": "question" ហើយឆ្លើយតបក្នុង reply_khmer បែបរាក់ទាក់ កំប្លែងស្រាលៗ ស្និទ្ធស្នាល និងធម្មជាតិ។
+- បើសមាជិកប្រើពាក្យជេរប្រមាថ ពាក្យអសុរោះ ពាក្យអាសអាភាស ឬពាក្យមិនសមរម្យ/ឈ្លោះប្រកែកគ្នាក្នុងគ្រុប ត្រូវកំណត់ "type": "profanity"។
 
 ឆ្លើយតបជា JSON សុទ្ធ៖
 {
-  "type": "order" | "payment" | "question" | "ignore",
+  "type": "order" | "payment" | "question" | "profanity" | "ignore",
   "sku": "SKU ឬ null",
   "product_name": "ឈ្មោះទំនិញ ឬ null",
   "matched_price": 0, // តម្លៃលក់ដែលម៉ូយសរសេរផ្ទាល់ក្នុងសារប៉ុណ្ណោះ (បើម៉ូយអត់បានសរសេរតម្លៃលក់ទេ ត្រូវដាក់ 0 ដាច់ខាត ហាមយកតម្លៃពីបញ្ជីទំនិញមកដាក់)
@@ -512,6 +513,17 @@ export async function POST(request) {
         chat_id: chatId,
         text: reply,
         reply_to_message_id: msg.message_id,
+        parse_mode: 'Markdown',
+      });
+    } else if (result.type === 'profanity') {
+      await tgCall(BOT_TOKEN, 'deleteMessage', {
+        chat_id: chatId,
+        message_id: msg.message_id,
+      }).catch(() => {});
+      const senderName = msg.from?.first_name || 'បង';
+      await tgCall(BOT_TOKEN, 'sendMessage', {
+        chat_id: chatId,
+        text: `🙏 សូមអធ្យាស្រ័យបង **${senderName}**! អូន ${botConfig.botName || 'Jeny'} សុំអនុញ្ញាតលុបសារមិញនេះចេញសិនណា ដើម្បីរក្សាភាពថ្លៃថ្នូរ និងបរិយាកាសល្អក្នុងគ្រុបយើង។ សូមបងៗជួយប្រើពាក្យពេចន៍សុភាពរាបសារជាមួយគ្នាផងចាស! 💐`,
         parse_mode: 'Markdown',
       });
     } else if (result.type === 'question') {

@@ -633,11 +633,12 @@ ${
 1. "order" : ពេលម៉ូយទម្លាក់ការកុម្ម៉ង់ (មានលេខទូរស័ព្ទ, Size, ឬទីតាំង)
 2. "payment" : ពេលម៉ូយទម្លាក់រូបវិក្កយបត្រវេរលុយ (ABA, ACLEDA, Wing, KHQR...)
 3. "question" : ពេលម៉ូយសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ការដឹកជញ្ជូន ផ្ញើរូបសួររកម៉ូត ឬសួរសុខទុក្ខ/និយាយលេង/កំប្លែង/ហៅឈ្មោះ ${botName}
-4. "ignore" : លុះត្រាតែជាសារជជែកគ្នាឯងច្បាស់លាស់ដែលមិនពាក់ព័ន្ធនឹងហាង/${botName} ឬជា Sticker/លេខរៀងទទេៗ
+4. "profanity" : ពេលសមាជិកប្រើពាក្យជេរប្រមាថ ពាក្យអសុរោះ ពាក្យអាសអាភាស ឬពាក្យមិនសមរម្យ/ឈ្លោះប្រកែកគ្នាក្នុងគ្រុប
+5. "ignore" : លុះត្រាតែជាសារជជែកគ្នាឯងច្បាស់លាស់ដែលមិនពាក់ព័ន្ធនឹងហាង/${botName} ឬជា Sticker/លេខរៀងទទេៗ
 
 ទម្រង់ JSON៖
 {
-  "type": "order" | "payment" | "question" | "ignore",
+  "type": "order" | "payment" | "question" | "profanity" | "ignore",
   "sku": "កូដ SKU ដែលត្រូវនឹងរូបភាព ឬ null",
   "product_name": "ឈ្មោះទំនិញ ឬ null",
   "matched_price": 0, // តម្លៃលក់ដែលម៉ូយសរសេរផ្ទាល់ក្នុងសារប៉ុណ្ណោះ (បើម៉ូយអត់បានសរសេរតម្លៃលក់ទេ ត្រូវដាក់ 0 ដាច់ខាត ហាមយកតម្លៃពីបញ្ជីទំនិញមកដាក់)
@@ -1193,6 +1194,11 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       }
 
       await bot.sendMessage(chatId, reply, { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' });
+    } else if (result.type === 'profanity') {
+      await bot.deleteMessage(chatId, msg.message_id).catch(() => {});
+      const warnText =
+        `🙏 សូមអធ្យាស្រ័យបង **${senderName}**! អូន ${botConfig.botName || 'Jeny'} សុំអនុញ្ញាតលុបសារមិញនេះចេញសិនណា ដើម្បីរក្សាភាពថ្លៃថ្នូរ និងបរិយាកាសល្អក្នុងគ្រុបយើង។ សូមបងៗជួយប្រើពាក្យពេចន៍សុភាពរាបសារជាមួយគ្នាផងចាស! 💐`;
+      await bot.sendMessage(chatId, warnText, { parse_mode: 'Markdown' }).catch(() => {});
     } else if (result.type === 'question') {
       const replyText =
         (result.reply_khmer || '').trim() ||
