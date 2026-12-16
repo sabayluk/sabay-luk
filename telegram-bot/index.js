@@ -2946,7 +2946,7 @@ function enqueueChatTask(chatId, fn) {
                   `━━━━━━━━━━━━━━━━━━\n` +
                   (ps.slipAmt ? `💰 ចំនួនទឹកប្រាក់៖ **$${Number(ps.slipAmt).toFixed(2)}**\n` : '') +
                   (ps.refRaw ? `🔖 លេខ Ref៖ \`${ps.refRaw}\`\n` : '') +
-                  `📌 ស្ថានភាព៖ ត្រូវបានបដិសេធដោយ Admin\n` +
+                  `📌 ស្ថានភាព៖ បដិសេធ អត់ឃើញលុយចូលកុង\n` +
                   `👉 សូមបងជួយពិនិត្យ និង **ផ្ញើ Slip ថ្មីម្ដងទៀត** ផងណាបង ដើម្បីហាងរៀបចំទំនិញជូនចា៎! 💐✨`,
                 { chat_id: cId, message_id: msgId, parse_mode: 'Markdown' }
               )

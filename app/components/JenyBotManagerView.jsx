@@ -239,7 +239,7 @@ export default function JenyBotManagerView({
             `━━━━━━━━━━━━━━━━━━\n` +
             (targetSlip.amount ? `💰 ចំនួនទឹកប្រាក់៖ **${targetSlip.amount}**\n` : '') +
             (targetSlip.reference ? `🔖 លេខ Ref៖ \`${targetSlip.reference}\`\n` : '') +
-            `📌 ស្ថានភាព៖ ត្រូវបានបដិសេធដោយ Admin\n` +
+            `📌 ស្ថានភាព៖ បដិសេធ អត់ឃើញលុយចូលកុង\n` +
             `👉 សូមបងជួយពិនិត្យ និង **ផ្ញើ Slip ថ្មីម្ដងទៀត** ផងណាបង ដើម្បីហាងរៀបចំទំនិញជូនចា៎! 💐✨`
           : nextStatus === 'verified' && targetSlip
           ? `✅ **បានបង់ប្រាក់ជោគជ័យ!** 🎉✨\n` +
