@@ -1315,10 +1315,9 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         `ចាសបង! អូននៅទីនេះជួយបងជានិច្ច តើបងចង់សួរព័ត៌មានអំពីទំនិញណាមួយដែរទេបង? 😊`;
 
       const asksPhotoOrSku = /រូប|photo|pic|image|កូដ|sku|[a-z]{1,4}-\d{2,4}/i.test(text || '');
-      const asksForText = /សរសេរ|វាយអក្សរ|ផ្ញើអក្សរ|ជាអក្សរ|type|write|text/i.test(text || '');
       let sentVoice = false;
 
-      if (botConfig.enableVoiceSupport !== false && !asksForText && (hasVoice || (!asksPhotoOrSku && replyText.length <= 450))) {
+      if (botConfig.enableVoiceSupport !== false) {
         const voiceBuf = await synthesizeKhmerVoice(replyText);
         if (voiceBuf) {
           await bot
@@ -1335,7 +1334,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         }
       }
 
-      if (!sentVoice || asksForText || asksPhotoOrSku) {
+      if (!sentVoice) {
         await bot.sendMessage(chatId, replyText, { reply_to_message_id: msg.message_id });
       }
       if (asksPhotoOrSku) {
