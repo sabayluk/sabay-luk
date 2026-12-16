@@ -20535,8 +20535,8 @@ export default function UnifiedAdminDashboard() {
     .socials { font-size: 9.5px; font-weight: 800; color: #000; line-height: 1.3; text-align: left; }
     .title { text-align: center; font-size: 15px; font-weight: 900; margin: 1px 0 4px; color: #000; }
     .rows { display: flex; flex-direction: column; gap: 4px; }
-    .row { display: flex; align-items: flex-end; gap: 6px; font-size: 12px; font-weight: 800; color: #000; }
-    .label { min-width: 72px; white-space: nowrap; font-size: 12px; font-weight: 800; color: #000; }
+    .row { display: flex; align-items: flex-end; gap: 4px; font-size: 12px; font-weight: 800; color: #000; }
+    .label { min-width: 58px; white-space: nowrap; font-size: 12px; font-weight: 800; color: #000; }
     .line { flex: 1; border-bottom: 1.5px solid #000; min-height: 17px; padding: 0 3px; font-weight: 800; font-size: 12px; color: #000; }
     .line-highlight { font-size: 20px; font-weight: 900; line-height: 1.18; letter-spacing: 0.3px; color: #000; }
     .paid-box { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 11px; font-weight: 800; color: #000; }
@@ -20559,9 +20559,9 @@ export default function UnifiedAdminDashboard() {
     .socials { font-size: 10px; font-weight: 700; color: #111; line-height: 1.45; ${isLandscape ? 'display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end;' : ''} }
     .title { text-align: center; font-size: ${isLandscape ? '17px' : '20px'}; font-weight: 900; margin: ${isLandscape ? '4px 0 10px' : '6px 0 14px'}; color: #111; }
     .rows { ${isLandscape ? 'display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px;' : ''} }
-    .row { display: flex; align-items: flex-end; gap: 8px; margin-bottom: ${isLandscape ? '0' : '12px'}; font-size: ${isLandscape ? '12.5px' : '13px'}; font-weight: 700; color: #111; }
+    .row { display: flex; align-items: flex-end; gap: 5px; margin-bottom: ${isLandscape ? '0' : '12px'}; font-size: ${isLandscape ? '12.5px' : '13px'}; font-weight: 700; color: #111; }
     .row-full { ${isLandscape ? 'grid-column: 1 / -1;' : ''} }
-    .label { min-width: ${isLandscape ? '80px' : '92px'}; white-space: nowrap; font-size: ${isLandscape ? '12px' : '12.5px'}; }
+    .label { min-width: ${isLandscape ? '64px' : '72px'}; white-space: nowrap; font-size: ${isLandscape ? '12px' : '12.5px'}; }
     .line { flex: 1; border-bottom: 2px dotted #333; min-height: 20px; padding: 0 4px; font-weight: 700; font-size: ${isLandscape ? '12.5px' : '13px'}; color: #000; }
     .line-highlight { font-size: ${isLandscape ? '22px' : '23px'}; font-weight: 900; line-height: 1.25; }
     .paid-box { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 11.5px; }
@@ -53525,14 +53525,14 @@ export default function UnifiedAdminDashboard() {
                         : 'space-y-2.5 text-xs mt-2'
                     }`}
                   >
-                    <div className="flex items-end gap-2">
-                      <span className="min-w-[74px] whitespace-nowrap">លេខអ្នកផ្ញើ</span>
+                    <div className="flex items-end gap-1.5">
+                      <span className="min-w-[60px] whitespace-nowrap">លេខអ្នកផ្ញើ</span>
                       <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1">
                         {deliveryCardDraft.senderPhone || deliveryCardTemplateDraft.senderPhone}
                       </span>
                     </div>
-                    <div className="flex items-end gap-2">
-                      <span className="min-w-[74px] whitespace-nowrap">លេខអ្នកទទួល</span>
+                    <div className="flex items-end gap-1.5">
+                      <span className="min-w-[60px] whitespace-nowrap">លេខអ្នកទទួល</span>
                       <span
                         className={`flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1 font-black text-black ${
                           deliveryCardTemplateDraft.orientation === 'thermal-rotated'
@@ -53544,11 +53544,11 @@ export default function UnifiedAdminDashboard() {
                       </span>
                     </div>
                     <div
-                      className={`flex items-end gap-2 ${
+                      className={`flex items-end gap-1.5 ${
                         deliveryCardTemplateDraft.orientation === 'landscape' ? 'col-span-2' : ''
                       }`}
                     >
-                      <span className="min-w-[74px] whitespace-nowrap">ទីតាំង</span>
+                      <span className="min-w-[60px] whitespace-nowrap">ទីតាំង</span>
                       <span
                         className={`flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1 font-black text-black ${
                           deliveryCardTemplateDraft.orientation === 'thermal-rotated'
@@ -53559,8 +53559,8 @@ export default function UnifiedAdminDashboard() {
                         {deliveryCardDraft.location}
                       </span>
                     </div>
-                    <div className="flex items-end gap-2">
-                      <span className="min-w-[74px] whitespace-nowrap">តម្លៃសរុប</span>
+                    <div className="flex items-end gap-1.5">
+                      <span className="min-w-[60px] whitespace-nowrap">តម្លៃសរុប</span>
                       <span
                         className={`flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1 font-black text-black ${
                           deliveryCardTemplateDraft.orientation === 'thermal-rotated'
@@ -53577,8 +53577,8 @@ export default function UnifiedAdminDashboard() {
                         បង់លុយរួច
                       </span>
                     </div>
-                    <div className="flex items-end gap-2">
-                      <span className="min-w-[74px] whitespace-nowrap">ផ្សេងៗ</span>
+                    <div className="flex items-end gap-1.5">
+                      <span className="min-w-[60px] whitespace-nowrap">ផ្សេងៗ</span>
                       <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[18px] px-1">
                         {deliveryCardDraft.noteText}
                       </span>
