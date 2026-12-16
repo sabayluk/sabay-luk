@@ -20486,9 +20486,9 @@ export default function UnifiedAdminDashboard() {
 
     const cardCss = isThermalRotated
       ? `
-    body { font-family: 'Battambang', sans-serif; background: #fff; display: flex; justify-content: center; padding: 6px; }
-    .thermal-wrap { width: 262px; height: 400px; display: flex; align-items: center; justify-content: center; margin: 0 auto; }
-    .card { width: 392px; height: 256px; flex-shrink: 0; transform: rotate(90deg); transform-origin: center center; border: 8px solid ${borderColor}; border-radius: 18px; padding: 10px 14px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; }
+    body { font-family: 'Battambang', sans-serif; background: #fff; display: flex; justify-content: center; padding: 2px; }
+    .thermal-wrap { width: 268px; height: 424px; display: flex; align-items: center; justify-content: center; margin: 0 auto; }
+    .card { width: 420px; height: 264px; flex-shrink: 0; transform: rotate(90deg); transform-origin: center center; border: 8px solid ${borderColor}; border-radius: 18px; padding: 10px 14px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; }
     .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 2px; }
     .brand { color: ${borderColor}; font-size: 20px; font-weight: 900; line-height: 1; font-family: Georgia, serif; }
     .brand-sub { color: ${borderColor}; font-size: 10px; font-weight: 800; text-align: right; margin-top: 1px; }
@@ -20497,7 +20497,7 @@ export default function UnifiedAdminDashboard() {
     .rows { display: flex; flex-direction: column; gap: 5px; }
     .row { display: flex; align-items: flex-end; gap: 6px; font-size: 11px; font-weight: 700; color: #111; }
     .label { min-width: 68px; white-space: nowrap; }
-    .line { flex: 1; border-bottom: 1.5px dotted #333; min-height: 16px; padding: 0 3px; font-weight: 700; color: #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .line { flex: 1; border-bottom: 1.5px dotted #333; min-height: 16px; padding: 0 3px; font-weight: 700; color: #000; }
     .paid-box { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 10px; }
     .box { width: 13px; height: 13px; border: 1.5px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; }
     .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px; margin: 6px 0 2px; font-size: 10px; font-weight: 700; }
@@ -53328,17 +53328,17 @@ export default function UnifiedAdminDashboard() {
                 <div
                   className={
                     deliveryCardTemplateDraft.orientation === 'thermal-rotated'
-                      ? 'w-[240px] h-[360px] flex items-center justify-center border-2 border-dashed border-slate-300 rounded-xl bg-white/60 overflow-hidden'
+                      ? 'w-[266px] h-[400px] flex items-center justify-center border-2 border-dashed border-slate-300 rounded-xl bg-white/60 p-1'
                       : 'w-full flex justify-center'
                   }
                 >
                 <div
-                  className={`w-full bg-white rounded-[22px] shadow-md transition-all ${
+                  className={`bg-white rounded-[22px] shadow-md transition-all ${
                     deliveryCardTemplateDraft.orientation === 'landscape'
-                      ? 'max-w-[520px] p-4'
+                      ? 'w-full max-w-[520px] p-4'
                       : deliveryCardTemplateDraft.orientation === 'thermal-rotated'
-                      ? 'w-[340px] shrink-0 rotate-90 p-3'
-                      : 'max-w-[380px] p-5'
+                      ? 'w-[390px] h-[256px] shrink-0 rotate-90 p-3 flex flex-col justify-between'
+                      : 'w-full max-w-[380px] p-5'
                   }`}
                   style={{
                     border: `${
@@ -53393,7 +53393,9 @@ export default function UnifiedAdminDashboard() {
 
                   <div
                     className={`text-center font-black text-slate-900 ${
-                      deliveryCardTemplateDraft.orientation === 'landscape'
+                      deliveryCardTemplateDraft.orientation === 'thermal-rotated'
+                        ? 'text-sm my-0.5'
+                        : deliveryCardTemplateDraft.orientation === 'landscape'
                         ? 'text-base my-1'
                         : 'text-lg my-2'
                     }`}
@@ -53402,10 +53404,12 @@ export default function UnifiedAdminDashboard() {
                   </div>
 
                   <div
-                    className={`text-xs font-bold text-slate-900 mt-2 ${
-                      deliveryCardTemplateDraft.orientation === 'landscape'
-                        ? 'grid grid-cols-2 gap-x-4 gap-y-2 text-[11px]'
-                        : 'space-y-2.5'
+                    className={`font-bold text-slate-900 ${
+                      deliveryCardTemplateDraft.orientation === 'thermal-rotated'
+                        ? 'space-y-1 text-[10px] mt-0.5'
+                        : deliveryCardTemplateDraft.orientation === 'landscape'
+                        ? 'grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] mt-2'
+                        : 'space-y-2.5 text-xs mt-2'
                     }`}
                   >
                     <div className="flex items-end gap-2">
@@ -53450,7 +53454,13 @@ export default function UnifiedAdminDashboard() {
                     </div>
                   </div>
 
-                  <div className="flex justify-center items-center flex-wrap gap-3 my-4 text-[11px] font-bold text-slate-900">
+                  <div
+                    className={`flex justify-center items-center flex-wrap gap-3 font-bold text-slate-900 ${
+                      deliveryCardTemplateDraft.orientation === 'thermal-rotated'
+                        ? 'my-1 text-[10px]'
+                        : 'my-4 text-[11px]'
+                    }`}
+                  >
                     {[
                       { key: '1', label: deliveryCardTemplateDraft.carrier1 },
                       { key: '2', label: deliveryCardTemplateDraft.carrier2 },
