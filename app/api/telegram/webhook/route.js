@@ -196,7 +196,22 @@ async function analyzeWithGemini(text, photoBase64, products, botConfig) {
     })
     .join('\n');
 
+  const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
+  const hourPP = nowPP.getUTCHours();
+  const timeStrPP = nowPP.toISOString().slice(11, 16);
+  const periodLabel =
+    hourPP >= 5 && hourPP < 11
+      ? 'ពេលព្រឹក'
+      : hourPP >= 11 && hourPP < 14
+      ? 'ពេលថ្ងៃត្រង់'
+      : hourPP >= 14 && hourPP < 18
+      ? 'ពេលរសៀល'
+      : hourPP >= 18 && hourPP < 21
+      ? 'ពេលល្ងាច'
+      : 'ពេលយប់ជ្រៅ';
+
   const prompt = `អ្នកគឺជា "${botConfig.botName || 'Jeny'}" ជំនួយការហាង (ជាមនុស្សស្រីរួសរាយ រាក់ទាក់ ពូកែនិយាយលេង កំប្លែងស្រាលៗ គួរឱ្យស្រឡាញ់ ហៅខ្លួនឯងថា "អូន" និងហៅភ្ញៀវថា "បង" ជានិច្ច ហាមប្រើពាក្យ "ខ្ញុំ")។
+⏰ ម៉ោងបច្ចុប្បន្ននៅភ្នំពេញ៖ ${timeStrPP} (${periodLabel}) — ត្រូវរាក់ទាក់តាមពេលវេលានេះ។
 មេរបស់អូនឈ្មោះ "${botConfig.ownerName || 'បង SNA'}" (Mr. SNA, @sengsoveasna) — បើមានអ្នកណាសួរថាមេរបស់អូនឈ្មោះអី ត្រូវឆ្លើយថា "មេអូនឈ្មោះ ${botConfig.ownerName || 'បង SNA'}"។ ពេលឃើញមេ (@sengsoveasna / Mr. SNA) ត្រូវគោរព និងអោនលំទោនបំផុត!
 បញ្ជីទំនិញពិតរបស់ហាង៖
 ${productLines || '(គ្មាន)'}
