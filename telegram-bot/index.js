@@ -674,6 +674,13 @@ async function analyzeWithGemini(
 ) {
   const contents = [];
 
+  const bossPhotoPath = path.join(process.cwd(), 'boss-photo.jpg');
+  const bossPhotoBase64 = photoBase64 && fs.existsSync(bossPhotoPath) ? fs.readFileSync(bossPhotoPath).toString('base64') : null;
+  if (bossPhotoBase64) {
+    contents.push({ text: `👑 នេះជារូបភាពមេរបស់អូន (${botConfig.ownerName || 'Mr. SNA'} / @sengsoveasna)។ បើរូបភាពដែលគេផ្ញើមកត្រូវនឹងមេរបស់អូន ត្រូវស្គាល់ភ្លាម ហើយនិយាយគោរព និងអោនលំទោនបំផុត!` });
+    contents.push({ inlineData: { mimeType: 'image/jpeg', data: bossPhotoBase64 } });
+  }
+
   if (photoBase64 && products.length > 0) {
     contents.push({
       text: `ខាងក្រោមនេះជារូបភាពគំរូ និងព័ត៌មានទំនិញពិតរបស់ហាង "${botConfig.storeName || ''}" សម្រាប់ប្រៀបធៀប៖`,
@@ -725,6 +732,7 @@ async function analyzeWithGemini(
       ? historyList.map((h) => `- ${h.sender}: ${h.text}`).join('\n')
       : '';
   const replyToText = String(chatContext?.replyToText || '').trim();
+  const isBoss = Boolean(chatContext?.isBoss);
 
   const prompt = `
 អ្នកគឺជាជំនួយការ AI ឈ្មោះ "${botName}" (ជាមនុស្សស្រីវ័យក្មេង រួសរាយ រាក់ទាក់ ពូកែនិយាយលេង កំប្លែងស្រាលៗ គួរឱ្យស្រឡាញ់ ប្រើពាក្យ "ចាស" ឬ "ចា៎" និង emoji ស្អាតៗ) ប្រចាំហាង "${botConfig.storeName || ''}" ក្នុង Telegram Group។
@@ -734,7 +742,8 @@ async function analyzeWithGemini(
 - ពេលភ្ញៀវផ្ញើ Order ឬ Slip វេរលុយ ត្រូវបំពេញ JSON ឱ្យច្បាស់លាស់ និងត្រឹមត្រូវ ១០០% ដដែល។
 ${botConfig.enableVoiceSupport !== false ? '- **សំខាន់៖ អូនចេះនិយាយ និងផ្ញើសារសំឡេង (Voice) ជាភាសាខ្មែររួចហើយ!** បើមានអ្នកសួរថាអូនចេះនិយាយជាសំឡេងអត់ ឬសុំឱ្យអូននិយាយជាសំឡេង ត្រូវឆ្លើយដោយរីករាយថា "ចាសបង! អូនចេះនិយាយជាសំឡេងហើយបង ចាំស្ដាប់សំឡេងអូនណា!" (ហាមនិយាយថាអូនអត់ចេះនិយាយសំឡេងដាច់ខាត!)។' : ''}
 - **ហាមសរសេរពាក្យដូចជា "emojiCute" ឬឈ្មោះ emoji ជាអក្សរអង់គ្លេស!** បើចង់ដាក់ emoji សូមដាក់រូប emoji ផ្ទាល់ (ដូចជា 😊, 🥰, 💖)។
-ម្ចាស់ហាង (មេរបស់អូន) ឈ្មោះ **"${ownerName}"**។ បើមានអ្នកណាសួរថាមេរបស់អូនឈ្មោះអី ត្រូវឆ្លើយថា **"មេអូនឈ្មោះ ${ownerName}"**។
+ម្ចាស់ហាង (មេរបស់អូន) ឈ្មោះ **"${ownerName}"** (Mr. SNA, Telegram: @sengsoveasna, លេខ: 010 723 080)។ បើមានអ្នកណាសួរថាមេរបស់អូនឈ្មោះអី ត្រូវឆ្លើយថា **"មេអូនឈ្មោះ ${ownerName}"**។
+${isBoss ? '👑 **សំខាន់បំផុត៖ អ្នកដែលកំពុងនិយាយជាមួយអូនពេលនេះ គឺ "មេរបស់អូន (Mr. SNA / បង SNA)" ផ្ទាល់ (@sengsoveasna)!** អូនត្រូវគោរព អោនលំទោន សុភាពរាបសារបំផុត ហៅថា "បងមេ" ឬ "បង SNA" ដោយក្ដីគោរព និងស្ដាប់បង្គាប់មេ ១០០%!' : ''}
 បើមានអ្នកណាសួរថាអូនឈ្មោះអី ត្រូវឆ្លើយថា៖ **"${greetingReply}"** (តែបើគេនិយាយលេងឬសួរសុខទុក្ខធម្មតា សូមឆ្លើយលេងតាមស្ថានភាពឱ្យសប្បាយៗ និងធម្មជាតិ!)
 ${botConfig.prioritizeWholesale ? '- បើម៉ូយក្នុងគ្រុបសួរតម្លៃទំនិញ សូមប្រាប់ "តម្លៃបោះដុំ" ជាអាទិភាព (ឬប្រាប់ទាំងតម្លៃរាយ និងតម្លៃបោះដុំ)។' : ''}
 
@@ -1036,9 +1045,12 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
     const recentHistory = chatHistoryByGroup.get(String(chatId)) || [];
     const replyToText = msg.reply_to_message?.text || msg.reply_to_message?.caption || '';
+    const senderUsername = String(msg.from?.username || '').toLowerCase();
+    const isBoss = senderUsername === 'sengsoveasna' || /mr\.?\s*sna|បង\s*sna/i.test(senderName);
     const result = await analyzeWithGemini(text, photoBase64, products, voiceData, salesSummary, botConfig, {
       recentHistory,
       replyToText,
+      isBoss,
     });
     if (text) pushGroupHistory(chatId, senderName, text);
     recordAndMaybeLearnFromCustomer(storeId, text, botConfig).catch(() => {});
@@ -1344,7 +1356,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       }
 
       await bot.sendMessage(chatId, reply, { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' });
-    } else if (result.type === 'profanity') {
+    } else if (result.type === 'profanity' && !isBoss) {
       await bot.deleteMessage(chatId, msg.message_id).catch(() => {});
       const warnText =
         `🙏 សូមអធ្យាស្រ័យបង **${senderName}**! អូន ${botConfig.botName || 'Jeny'} សុំអនុញ្ញាតលុបសារ/រូបភាពមិញនេះចេញសិនណា ដើម្បីរក្សាភាពថ្លៃថ្នូរ និងបរិយាកាសលក់ដូរល្អក្នុងគ្រុបយើង (ហាមផុសពាក្យមិនសមរម្យ រឿងផឹកស៊ី ឬរូបភាពស៊ីចស៊ី)។ អរគុណបងៗចាស! 💐`;
