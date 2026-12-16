@@ -594,23 +594,27 @@ ${
       ? new GoogleGenAI({ apiKey: botConfig.geminiApiKey.trim() })
       : defaultAi;
 
+  const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.0-flash'];
   let response;
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  let lastErr;
+  for (const modelName of modelsToTry) {
     try {
       response = await aiClient.models.generateContent({
-        model: 'gemini-3.5-flash',
+        model: modelName,
         contents,
       });
       break;
     } catch (err) {
+      lastErr = err;
       const msg = err?.message || '';
-      if (attempt < 3 && (msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429'))) {
-        await new Promise((r) => setTimeout(r, 1500 * attempt));
+      if (msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
+        console.warn(`⚠️ Model ${modelName} busy/quota (${msg.slice(0, 60)}), switching model...`);
         continue;
       }
       throw err;
     }
   }
+  if (!response) throw lastErr;
 
   const raw = response.text.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
   return JSON.parse(raw);
