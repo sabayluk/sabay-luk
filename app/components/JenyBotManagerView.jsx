@@ -1357,9 +1357,11 @@ export default function JenyBotManagerView({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {filteredOrders.map((ord) => {
+                      const firstIt = Array.isArray(ord.items) && ord.items[0] ? ord.items[0] : {};
+                      const itemCodDisp = String(firstIt.cod_display || '').trim();
                       const noteStr = String(ord.note || '');
                       const codMatch = noteStr.match(/COD:\s*\$?([\d.]+)/i);
-                      const noCod = /COD:\s*NONE/i.test(noteStr);
+                      const noCod = Boolean(firstIt.cod_none) || /COD:\s*NONE/i.test(noteStr);
                       const itemsText = Array.isArray(ord.items)
                         ? ord.items.map((i) => `${i?.name || 'ទំនិញ'} x${i?.quantity || i?.qty || 1}`).join(', ')
                         : '';
@@ -1382,7 +1384,9 @@ export default function JenyBotManagerView({
                               បោះដុំ: ${Number(ord.total_amount || 0).toFixed(2)}
                             </div>
                             <div className="text-[11px] font-bold text-slate-500">
-                              {noCod
+                              {itemCodDisp
+                                ? `COD: ${itemCodDisp}`
+                                : noCod
                                 ? 'លក់: អត់ដាក់'
                                 : codMatch
                                 ? `COD: $${Number(codMatch[1]).toFixed(2)}`

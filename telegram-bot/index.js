@@ -1347,6 +1347,12 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
     dirtyChatHistoryStores.add(storeId);
   }
 
+  const codDisplayVal = priceBreakdownMatch
+    ? priceBreakdownMatch[0].trim()
+    : hasStatedPrice
+    ? `$${Number(codPrice).toFixed(2).replace(/\.00$/, '')}`
+    : '';
+
   const supaRes = await saveOrderToSupabase({
     order_id: orderId,
     store_id: storeId,
@@ -1373,6 +1379,8 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
         color: result.color || '',
         qty,
         price: unitPrice,
+        cod_display: codDisplayVal,
+        cod_none: !codDisplayVal && Boolean(botConfig.prioritizeWholesale),
         image: matchedProd?.image_url || '',
         image_url: matchedProd?.image_url || '',
       },

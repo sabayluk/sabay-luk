@@ -20378,15 +20378,20 @@ export default function UnifiedAdminDashboard() {
       tpl?.senderPhone || storeSettings?.phone || invoiceSettings?.phone || '';
     const receiverPhone = order.customer_phone || order.phone || '';
     const location = order.shipping_address || order.address || order.location || '';
+    const firstItem = Array.isArray(order.items) && order.items[0] ? order.items[0] : {};
+    const itemCodDisplay = String(firstItem.cod_display || '').trim();
+    const itemCodNone = Boolean(firstItem.cod_none);
     const rawNote = String(order.note || order.notes || '');
-    const hasNoCod = /COD:\s*NONE/i.test(rawNote);
+    const hasNoCod = itemCodNone || /COD:\s*NONE/i.test(rawNote);
     const codBreakdownMatch = rawNote.match(/COD:\s*([^\n|]*\+[^\n|]*=[^\n|]*)/i);
     const codMatch = rawNote.match(/COD:\s*\$?([\d.]+)/i);
     const isTelegramOrder =
       order.order_type === 'telegram' ||
       order.payment_method === 'TELEGRAM_GROUP' ||
       String(order.order_id || '').startsWith('TG-');
-    const totalAmt = hasNoCod
+    const totalAmt = itemCodDisplay
+      ? itemCodDisplay
+      : hasNoCod
       ? ''
       : codBreakdownMatch
       ? codBreakdownMatch[1].trim()
@@ -20432,21 +20437,24 @@ export default function UnifiedAdminDashboard() {
     if (!deliveryCardOrder || !supabase) return;
     setIsSavingDeliveryCardOrder(true);
     try {
-      const cleanAmtStr = String(deliveryCardDraft.totalAmt || '').replace(/[^0-9.]/g, '');
+      const rawTotalInput = String(deliveryCardDraft.totalAmt || '').trim();
+      const hasBreakdownInput = /\+.*=/.test(rawTotalInput);
+      const cleanAmtStr = rawTotalInput.replace(/[^0-9.]/g, '');
       const parsedAmt = cleanAmtStr ? Number(cleanAmtStr) : 0;
       const isTg =
         deliveryCardOrder.order_type === 'telegram' ||
         deliveryCardOrder.payment_method === 'TELEGRAM_GROUP' ||
         String(deliveryCardOrder.order_id || '').startsWith('TG-');
-      const existingNote = String(deliveryCardOrder.note || '');
-      let nextNote = String(deliveryCardDraft.noteText || '').trim();
-      if (isTg) {
-        if (cleanAmtStr && parsedAmt > 0) {
-          nextNote = `COD: $${parsedAmt}`;
-        } else {
-          nextNote = 'COD: NONE';
-        }
-      }
+      const nextCodDisplay = hasBreakdownInput
+        ? rawTotalInput
+        : cleanAmtStr && parsedAmt > 0
+        ? `$${parsedAmt}`
+        : '';
+      const existingItems = Array.isArray(deliveryCardOrder.items) ? [...deliveryCardOrder.items] : [];
+      const updatedItems =
+        existingItems.length > 0
+          ? [{ ...existingItems[0], cod_display: nextCodDisplay, cod_none: !nextCodDisplay }, ...existingItems.slice(1)]
+          : [{ name: deliveryCardDraft.noteText || 'ទំនិញ', qty: 1, cod_display: nextCodDisplay, cod_none: !nextCodDisplay }];
       const nextStatus = deliveryCardDraft.isPaid
         ? 'Paid'
         : String(deliveryCardOrder.status || '').toLowerCase() === 'paid'
@@ -20455,8 +20463,10 @@ export default function UnifiedAdminDashboard() {
 
       const updatePayload = {
         phone: deliveryCardDraft.receiverPhone || '',
+        phone_number: deliveryCardDraft.receiverPhone || '',
         address: deliveryCardDraft.location || '',
-        note: nextNote,
+        delivery_address: deliveryCardDraft.location || '',
+        items: updatedItems,
         status: nextStatus,
         ...(isTg ? {} : { total_amount: parsedAmt }),
       };
