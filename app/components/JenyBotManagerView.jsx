@@ -329,6 +329,78 @@ export default function JenyBotManagerView({
     );
   }
 
+  const toKhmerDate = (d) => {
+    const t = new Date(d).getTime();
+    if (!Number.isFinite(t)) return '';
+    return new Date(t + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  };
+  const todayStr = toKhmerDate(Date.now());
+  const yesterdayStr = toKhmerDate(Date.now() - 86400 * 1000);
+  const monthPrefix = todayStr.slice(0, 7);
+  const yearPrefix = todayStr.slice(0, 4);
+
+  const getOrderQty = (ord) => {
+    if (!Array.isArray(ord?.items)) return 1;
+    const sum = ord.items.reduce((acc, it) => acc + (Number(it?.quantity || it?.qty) || 1), 0);
+    return sum > 0 ? sum : 1;
+  };
+
+  const matchDatePeriod = (dStr, period) => {
+    if (period === 'all') return true;
+    if (!dStr) return false;
+    if (period === 'today') return dStr === todayStr;
+    if (period === 'yesterday') return dStr === yesterdayStr;
+    if (period === 'month') return dStr.startsWith(monthPrefix);
+    if (period === 'year') return dStr.startsWith(yearPrefix);
+    if (period === 'custom') return dStr === slipCustomDate;
+    return true;
+  };
+
+  const parseSlipMoney = (s) => {
+    const rawAmt = String(s?.amount || '');
+    const isKHR =
+      String(s?.currency || '').toUpperCase() === 'KHR' ||
+      rawAmt.includes('៛') ||
+      /khr|រៀល/i.test(rawAmt);
+    const rawNum = parseFloat(rawAmt.replace(/[^0-9.]/g, '')) || 0;
+    if (isKHR) {
+      const khr = rawNum > 0 ? rawNum : Math.round((Number(s?.amount_usd) || 0) * 4100);
+      return { isKHR: true, khr, usd: 0 };
+    }
+    const usd = Number(s?.amount_usd) > 0 ? Number(s.amount_usd) : rawNum;
+    return { isKHR: false, khr: 0, usd };
+  };
+
+  const calcPeriodSummary = (periodKey) => {
+    const pOrds = telegramOrders.filter((o) => {
+      const st = String(o?.status || 'Pending').toLowerCase();
+      if (st === 'cancelled' || st === 'refunded') return false;
+      return matchDatePeriod(o?.created_at ? toKhmerDate(o.created_at) : '', periodKey);
+    });
+    const pSlips = telegramSlips.filter((s) => {
+      const dStr = s?.transaction_date || (s?.created_at ? toKhmerDate(s.created_at) : '');
+      return matchDatePeriod(dStr, periodKey);
+    });
+    const ordersCount = pOrds.length;
+    const qtySold = pOrds.reduce((sum, o) => sum + getOrderQty(o), 0);
+    const totalMoney = pOrds.reduce((sum, o) => sum + Number(o?.total_amount || 0), 0);
+    const debtMoney = pOrds
+      .filter((o) => String(o?.status || 'Pending').toLowerCase() === 'pending')
+      .reduce((sum, o) => sum + Number(o?.total_amount || 0), 0);
+    let verifiedSlipUsd = 0;
+    for (const s of pSlips) {
+      if (s?.status === 'verified') {
+        const { usd, khr } = parseSlipMoney(s);
+        verifiedSlipUsd += usd + khr / 4100;
+      }
+    }
+    return { ordersCount, qtySold, totalMoney, verifiedSlipUsd, debtMoney };
+  };
+
+  const dayStats = calcPeriodSummary('today');
+  const monthStats = calcPeriodSummary('month');
+  const yearStats = calcPeriodSummary('year');
+
   return (
     <div className="space-y-6 pb-10">
       {/* Header Banner with Store Isolation Badge */}
@@ -448,45 +520,6 @@ export default function JenyBotManagerView({
 
       {/* ================= SLIPS TAB ================= */}
       {section === 'slips' && (() => {
-        const toKhmerDate = (d) =>
-          new Date(new Date(d).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
-        const todayStr = toKhmerDate(Date.now());
-        const yesterdayStr = toKhmerDate(Date.now() - 86400 * 1000);
-        const monthPrefix = todayStr.slice(0, 7);
-        const yearPrefix = todayStr.slice(0, 4);
-
-        const getOrderQty = (ord) => {
-          if (!Array.isArray(ord?.items)) return 1;
-          const sum = ord.items.reduce((acc, it) => acc + (Number(it?.quantity || it?.qty) || 1), 0);
-          return sum > 0 ? sum : 1;
-        };
-
-        const matchDatePeriod = (dStr, period) => {
-          if (period === 'all') return true;
-          if (!dStr) return false;
-          if (period === 'today') return dStr === todayStr;
-          if (period === 'yesterday') return dStr === yesterdayStr;
-          if (period === 'month') return dStr.startsWith(monthPrefix);
-          if (period === 'year') return dStr.startsWith(yearPrefix);
-          if (period === 'custom') return dStr === slipCustomDate;
-          return true;
-        };
-
-        const parseSlipMoney = (s) => {
-          const rawAmt = String(s?.amount || '');
-          const isKHR =
-            String(s?.currency || '').toUpperCase() === 'KHR' ||
-            rawAmt.includes('៛') ||
-            /khr|រៀល/i.test(rawAmt);
-          const rawNum = parseFloat(rawAmt.replace(/[^0-9.]/g, '')) || 0;
-          if (isKHR) {
-            const khr = rawNum > 0 ? rawNum : Math.round((Number(s?.amount_usd) || 0) * 4100);
-            return { isKHR: true, khr, usd: 0 };
-          }
-          const usd = Number(s?.amount_usd) > 0 ? Number(s.amount_usd) : rawNum;
-          return { isKHR: false, khr: 0, usd };
-        };
-
         const dateFilteredSlips = telegramSlips.filter((s) => {
           const dStr = s.transaction_date || (s.created_at ? toKhmerDate(s.created_at) : '');
           return matchDatePeriod(dStr, slipDateFilter);
@@ -606,36 +639,6 @@ export default function JenyBotManagerView({
           }
           groupMap.set(matchedKey, gEntry);
         }
-
-        // Compute Day / Month / Year summary across all Telegram orders & verified slips
-        const calcPeriodSummary = (periodKey) => {
-          const pOrds = telegramOrders.filter((o) => {
-            const st = String(o.status || 'Pending').toLowerCase();
-            if (st === 'cancelled' || st === 'refunded') return false;
-            return matchDatePeriod(o.created_at ? toKhmerDate(o.created_at) : '', periodKey);
-          });
-          const pSlips = telegramSlips.filter((s) => {
-            const dStr = s.transaction_date || (s.created_at ? toKhmerDate(s.created_at) : '');
-            return matchDatePeriod(dStr, periodKey);
-          });
-          const ordersCount = pOrds.length;
-          const qtySold = pOrds.reduce((sum, o) => sum + getOrderQty(o), 0);
-          const totalMoney = pOrds.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
-          const debtMoney = pOrds
-            .filter((o) => String(o.status || 'Pending').toLowerCase() === 'pending')
-            .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
-          let verifiedSlipUsd = 0;
-          for (const s of pSlips) {
-            if (s.status === 'verified') {
-              const { usd, khr } = parseSlipMoney(s);
-              verifiedSlipUsd += usd + khr / 4100;
-            }
-          }
-          return { ordersCount, qtySold, totalMoney, verifiedSlipUsd, debtMoney };
-        };
-        const dayStats = calcPeriodSummary('today');
-        const monthStats = calcPeriodSummary('month');
-        const yearStats = calcPeriodSummary('year');
 
         const combinedUsd = totalUsd + totalKhr / 4100;
         const groupRows = Array.from(groupMap.values()).sort(
@@ -1168,11 +1171,16 @@ export default function JenyBotManagerView({
       {section === 'orders' && (() => {
         const q = tgOrderSearch.trim().toLowerCase();
         const filteredOrders = telegramOrders.filter((o) => {
+          if (!o) return false;
+          if (slipDateFilter !== 'all') {
+            const dStr = o.created_at ? toKhmerDate(o.created_at) : '';
+            if (!matchDatePeriod(dStr, slipDateFilter)) return false;
+          }
           const st = String(o.status || 'Pending').toLowerCase();
           if (tgOrderStatusFilter !== 'all' && st !== tgOrderStatusFilter) return false;
           if (!q) return true;
           const itemsStr = Array.isArray(o.items)
-            ? o.items.map((i) => `${i.name || ''} ${i.sku || ''}`).join(' ')
+            ? o.items.map((i) => `${i?.name || ''} ${i?.sku || ''}`).join(' ')
             : '';
           return (
             String(o.order_id || '').toLowerCase().includes(q) ||
@@ -1301,7 +1309,7 @@ export default function JenyBotManagerView({
                       const noteStr = String(ord.note || '');
                       const codM = noteStr.match(/COD:\s*\$?([\d.]+)/i);
                       const itemsText = Array.isArray(ord.items)
-                        ? ord.items.map((i) => `${i.name || 'ទំនិញ'} x${i.quantity || i.qty || 1}`).join(', ')
+                        ? ord.items.map((i) => `${i?.name || 'ទំនិញ'} x${i?.quantity || i?.qty || 1}`).join(', ')
                         : '';
                       return [
                         ord.order_id || '',
@@ -1349,7 +1357,7 @@ export default function JenyBotManagerView({
                       const codMatch = noteStr.match(/COD:\s*\$?([\d.]+)/i);
                       const noCod = /COD:\s*NONE/i.test(noteStr);
                       const itemsText = Array.isArray(ord.items)
-                        ? ord.items.map((i) => `${i.name || 'ទំនិញ'} x${i.quantity || i.qty || 1}`).join(', ')
+                        ? ord.items.map((i) => `${i?.name || 'ទំនិញ'} x${i?.quantity || i?.qty || 1}`).join(', ')
                         : '';
                       return (
                         <tr key={ord.id || ord.order_id} className="hover:bg-slate-50/80">
