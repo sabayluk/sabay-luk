@@ -20411,7 +20411,7 @@ export default function UnifiedAdminDashboard() {
         (payload) => {
           const newOrder = payload?.new;
           if (!newOrder) return;
-          const stId = currentStoreId || 'store_default_sabayluk';
+          const stId = (typeof window !== 'undefined' && localStorage.getItem('sabay_active_store_id')) || 'store_default_sabayluk';
           if (newOrder.store_id && newOrder.store_id !== stId) return;
           const statusLower = String(newOrder.status || '').toLowerCase();
           if (statusLower !== 'paid') return;
@@ -20425,7 +20425,7 @@ export default function UnifiedAdminDashboard() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [autoPrintDeliveryCard, currentStoreId]);
+  }, [autoPrintDeliveryCard]);
 
   // State សម្រាប់ Modal មើលលម្អិតការបញ្ជាទិញ (View Order Detail Modal)
   const [selectedOrderDetails, setSelectedOrderDetails] = useState(null);
