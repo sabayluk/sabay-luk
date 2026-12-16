@@ -1030,7 +1030,7 @@ ${
 
 ប្រភេទ (type)៖
 1. "order" : ពេលម៉ូយទម្លាក់ការកុម្ម៉ង់ (មានលេខទូរស័ព្ទ, Size, ឬទីតាំង)
-2. "payment" : ពេលម៉ូយទម្លាក់រូបវិក្កយបត្រវេរលុយ (ABA, ACLEDA, Wing, KHQR...)
+2. "payment" : ពេលម៉ូយទម្លាក់រូបវិក្កយបត្រវេរលុយធនាគារពិត (ABA, ACLEDA, Wing, KHQR...)។ ត្រូវអានឈ្មោះអ្នកទទួល និងលេខគណនីឱ្យច្បាស់ក្នុង "recipient_name" (គណនីហាងឈ្មោះតែមួយគត់គឺ SENGSOVEASNA — ABA: 001410668 / 010723080 / 004500394 | ACLEDA: 010723080 | Wing: 103632777 / 103632776)។ បើជារូប Chat/វិក្កយបត្រផ្សេងមិនមែន Slip ធនាគារ ហាមដាក់ "payment"។
 3. "question" : ពេលម៉ូយសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ការដឹកជញ្ជូន ផ្ញើរូបសួររកម៉ូត ឬសួរសុខទុក្ខ/និយាយលេង/កំប្លែង/ហៅឈ្មោះ ${botName}
 4. "edit_order" : ពេលម៉ូយសុំកែប្រែ Order ដែលកុម្ម៉ង់រួច (ឧ. ប្ដូរ Size 40 ទៅ 41, កែលេខទូរស័ព្ទ, ប្ដូរទីតាំង, ប្ដូរពណ៌, ឬកែតម្លៃ)
 5. "cancel_order" : ពេលម៉ូយសុំ Cancel / លុប / បោះបង់ Order (ឧ. "សុំ Cancel #17", "បោះបង់កុម្ម៉ង់", "លុប Order")
@@ -2252,14 +2252,44 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
             (slipAmt > 0 && b.dateKey === todayKey && Math.abs(Number(b.amount) - slipAmt) < 0.01))
       );
 
+      const SHOP_ACCOUNTS = ['001410668', '010723080', '004500394', '103632777', '103632776'];
+      const recipRaw = String(result.recipient_name || '').trim();
+      const recipNorm = recipRaw.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const recipDigits = recipRaw.replace(/\D/g, '');
+      const isShopRecipient =
+        recipNorm.includes('sengsoveasna') ||
+        recipNorm.includes('soveasna') ||
+        (recipDigits.length >= 6 && SHOP_ACCOUNTS.some((acc) => recipDigits.includes(acc) || acc.includes(recipDigits)));
+
+      if (!recipRaw || !isShopRecipient) {
+        const rejectReason = !recipRaw
+          ? `⚠️ **អត់ឃើញឈ្មោះ ឬលេខគណនីអ្នកទទួល (SENGSOVEASNA) លើ Slip ទេបង!**\n👉 សូមបង Screenshot ឱ្យឃើញឈ្មោះអ្នកទទួល **SENGSOVEASNA** និងលេខ Ref ច្បាស់ៗ ទើបអូនកត់ចូលប្រព័ន្ធបានណាបង! 🙏`
+          : `🚫 **Slip នេះមិនមែនវេរចូលគណនីហាងទេបង!**\n🏦 អ្នកទទួលលើ Slip៖ **${recipRaw}**\n👉 ហាងទទួលតែគណនីឈ្មោះ **SENGSOVEASNA** (ABA / ACLEDA / Wing) ប៉ុណ្ណោះ ដូច្នេះអូន **មិនកត់ត្រាចូលប្រព័ន្ធទេ** ណាបង! 🙏`;
+        await bot.sendMessage(chatId, rejectReason, {
+          reply_to_message_id: msg.message_id,
+          parse_mode: 'Markdown',
+        });
+        return;
+      }
+
       const prevUsed = slipKey ? db.usedSlips[slipKey] : null;
       const isBlurrySlip =
         ['blurry', 'too_dark', 'cropped'].includes(result.photo_quality) &&
         (!refRaw || slipAmt <= 0 || !result.transaction_date);
+      const isUnreadableSlip = isBlurrySlip || !refRaw || slipAmt <= 0;
+
+      if (isUnreadableSlip) {
+        await bot.sendMessage(
+          chatId,
+          `⚠️ **រូប Slip ព្រិល / ងងឹត / ដាច់គែម មើលមិនច្បាស់ទឹកប្រាក់ ឬលេខ Ref ទេបង!**\n` +
+            `👉 អូន **មិនទាន់កត់ចូលប្រព័ន្ធទេ** — សូមបងជួយថត ឬ Screenshot ពេញអេក្រង់ឱ្យច្បាស់ឈ្មោះ **SENGSOVEASNA**, លេខ Ref, ចំនួនទឹកប្រាក់ និងថ្ងៃខែ រួចផ្ញើម្ដងទៀតណាបង 🙏`,
+          { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }
+        );
+        return;
+      }
+
       let reply = isDuplicate
         ? `🚨 **ប្រយ័ត្ន៖ Slip ស្ទួន / Slip ចាស់!**\n📌 លេខ Ref \`${refRaw}\` ធ្លាប់បានប្រើរួចហើយ${prevUsed?.date ? ` (កាលពីថ្ងៃ ${prevUsed.date})` : ''}!\n👉 សូមបងពិនិត្យ និងផ្ញើ Slip ថ្មីដែលទើបវេរសម្រាប់កុម្ម៉ង់នេះណាបង 🙏\n`
-        : isBlurrySlip || (!refRaw && slipAmt <= 0)
-        ? `⚠️ **រូប Slip ព្រិល / ងងឹត / ដាច់គែម មើលមិនច្បាស់ទឹកប្រាក់ ឬលេខ Ref ទេបង!**\n👉 សូមបងជួយថត ឬ Screenshot ពេញអេក្រង់ឱ្យច្បាស់លេខ Ref, ចំនួនទឹកប្រាក់ និងថ្ងៃខែ រួចផ្ញើម្ដងទៀតណាបង 🙏\n`
         : `💳 **ទទួលបានវិក្កយបត្របង់ប្រាក់!**\n`;
 
       if (result.amount) {
