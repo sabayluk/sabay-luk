@@ -102,6 +102,10 @@ export default function JenyBotManagerView({
   const [tgOrderStatusFilter, setTgOrderStatusFilter] = useState('all');
   const [lightboxSlip, setLightboxSlip] = useState(null);
   const [selectedGroupDetail, setSelectedGroupDetail] = useState(null);
+  const [groupDetailDateFilter, setGroupDetailDateFilter] = useState('all');
+  const [groupDetailCustomDate, setGroupDetailCustomDate] = useState(() =>
+    new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10)
+  );
 
   const downloadCsvFile = (filename, headers, rows) => {
     if (typeof window === 'undefined') return;
@@ -1898,13 +1902,27 @@ export default function JenyBotManagerView({
       {/* Group Detail Modal */}
       {selectedGroupDetail && (() => {
         const gLower = selectedGroupDetail.toLowerCase();
-        const gSlips = telegramSlips.filter((s) =>
+        const allGSlips = telegramSlips.filter((s) =>
           String(s.group_name || '').toLowerCase().includes(gLower) ||
           gLower.includes(String(s.group_name || '').toLowerCase())
         );
-        const gOrders = telegramOrders.filter((o) => {
+        const allGOrders = telegramOrders.filter((o) => {
           const cleanGrp = String(o.customer_name || '').replace(/\s*\(#\d+\)\s*$/, '').trim().toLowerCase();
           return cleanGrp && (cleanGrp.includes(gLower) || gLower.includes(cleanGrp));
+        });
+        const matchGroupDate = (dStr) => {
+          if (groupDetailDateFilter === 'all') return true;
+          if (!dStr) return false;
+          if (groupDetailDateFilter === 'custom') return dStr === groupDetailCustomDate;
+          return matchDatePeriod(dStr, groupDetailDateFilter);
+        };
+        const gSlips = allGSlips.filter((s) => {
+          const ds = s.transaction_date || (s.created_at ? toKhmerDate(s.created_at) : '');
+          return matchGroupDate(ds);
+        });
+        const gOrders = allGOrders.filter((o) => {
+          const ds = o.created_at ? toKhmerDate(o.created_at) : '';
+          return matchGroupDate(ds);
         });
         return (
           <div
@@ -1931,20 +1949,53 @@ export default function JenyBotManagerView({
                 </button>
               </div>
 
+              {/* Date & Period Picker inside Group Detail Modal */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 flex flex-wrap items-center gap-1.5">
+                {[
+                  { key: 'all', label: '🌐 ទាំងអស់' },
+                  { key: 'today', label: '📅 ថ្ងៃនេះ' },
+                  { key: 'yesterday', label: '📆 ម្សិលមិញ' },
+                  { key: 'month', label: '🗓️ ខែនេះ' },
+                  { key: 'year', label: '📆 ឆ្នាំនេះ' },
+                  { key: 'custom', label: '📌 រើសថ្ងៃ' },
+                ].map((df) => (
+                  <button
+                    key={df.key}
+                    type="button"
+                    onClick={() => setGroupDetailDateFilter(df.key)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer transition ${
+                      groupDetailDateFilter === df.key
+                        ? 'bg-slate-900 text-white shadow-2xs'
+                        : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {df.label}
+                  </button>
+                ))}
+                {groupDetailDateFilter === 'custom' && (
+                  <input
+                    type="date"
+                    value={groupDetailCustomDate}
+                    onChange={(e) => setGroupDetailCustomDate(e.target.value)}
+                    className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-bold"
+                  />
+                )}
+              </div>
+
               {(() => {
-                const toK = (d) => new Date(new Date(d).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+                const toK = toKhmerDate;
                 const tStr = toK(Date.now());
                 const mStr = tStr.slice(0, 7);
                 const yStr = tStr.slice(0, 4);
                 const gQty = (o) => (Array.isArray(o.items) ? o.items.reduce((a, i) => a + (Number(i?.quantity || i?.qty) || 1), 0) : 1);
                 const summarize = (mode) => {
-                  const ords = gOrders.filter((o) => {
+                  const ords = allGOrders.filter((o) => {
                     const st = String(o.status || 'Pending').toLowerCase();
                     if (st === 'cancelled' || st === 'refunded') return false;
                     const ds = o.created_at ? toK(o.created_at) : '';
                     return mode === 'all' ? true : mode === 'day' ? ds === tStr : mode === 'month' ? ds.startsWith(mStr) : ds.startsWith(yStr);
                   });
-                  const slps = gSlips.filter((s) => {
+                  const slps = allGSlips.filter((s) => {
                     const ds = s.transaction_date || (s.created_at ? toK(s.created_at) : '');
                     return mode === 'all' ? true : mode === 'day' ? ds === tStr : mode === 'month' ? ds.startsWith(mStr) : ds.startsWith(yStr);
                   });
