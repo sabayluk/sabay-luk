@@ -844,6 +844,34 @@ async function analyzeWithGemini(
     )
     .join('\n');
 
+  // Build quick Size -> In-Stock Models index for Smart Alternative Finder
+  const sizeToModels = new Map();
+  for (const p of products) {
+    const pPrice = botConfig.prioritizeWholesale ? (p.wholesale_price ?? p.price ?? 0) : (p.price ?? 0);
+    const label = `${p.sku || p.name} ($${pPrice})`;
+    if (Array.isArray(p.variants) && p.variants.length > 0) {
+      for (const v of p.variants) {
+        const q = Number(v.stock_qty ?? v.qty ?? 0);
+        const sz = String(v.size || '').trim();
+        if (sz && q > 0) {
+          const arr = sizeToModels.get(sz) || [];
+          if (!arr.some((x) => x.sku === p.sku)) arr.push({ sku: p.sku || p.name, text: `${label} [សល់ ${q}]` });
+          sizeToModels.set(sz, arr);
+        }
+      }
+    } else if (Number(p.stock_qty || 0) > 0 && p.size) {
+      for (const sz of String(p.size).split(/[,/\s]+/).map((s) => s.trim()).filter(Boolean)) {
+        const arr = sizeToModels.get(sz) || [];
+        if (!arr.some((x) => x.sku === p.sku)) arr.push({ sku: p.sku || p.name, text: label });
+        sizeToModels.set(sz, arr);
+      }
+    }
+  }
+  const sizeIndexText = Array.from(sizeToModels.entries())
+    .slice(0, 20)
+    .map(([sz, list]) => `- Size ${sz}: ${list.slice(0, 8).map((x) => x.text).join(', ')}`)
+    .join('\n');
+
   const storePolicy = (botConfig.storePolicy || '').trim();
   const botName = botConfig.botName || 'Jeny';
   const ownerName = botConfig.ownerName || 'បង SNA';
@@ -935,6 +963,7 @@ ${isBoss ? '👑 **សំខាន់បំផុត៖ អ្នកដែលក
 បើមានអ្នកណាសួរថាអូនឈ្មោះអី ត្រូវឆ្លើយថា៖ **"${greetingReply}"** (តែបើគេនិយាយលេងឬសួរសុខទុក្ខធម្មតា សូមឆ្លើយលេងតាមស្ថានភាពឱ្យសប្បាយៗ និងធម្មជាតិ!)
 ${botConfig.prioritizeWholesale ? '- បើម៉ូយក្នុងគ្រុបសួរតម្លៃទំនិញ សូមប្រាប់ "តម្លៃបោះដុំ" ជាអាទិភាព (ឬប្រាប់ទាំងតម្លៃរាយ និងតម្លៃបោះដុំ)។' : ''}
 - **ស្តុកតាម Size & ពណ៌៖** ពេលម៉ូយសួរថា ម៉ូតណាមួយមាន Size ឬពណ៌ណាអត់ (ឧ. "B-189 មាន Size 42 អត់?") ត្រូវពិនិត្យ "ស្តុកតាម Size/ពណ៌" ក្នុងបញ្ជីទំនិញខាងក្រោមជាក់លាក់ ហើយប្រាប់ចំនួនពិតប្រាកដ (ឧ. "Size 42 នៅសល់ 3 គូបង!" ឬ "Size 42 អស់ហើយ នៅសល់តែ 40 និង 41 ចាស!")។
+- **🧠 ដោះស្រាយពេលអស់ស្តុក (Smart Alternative Finder)៖** បើម៉ូយសួររកម៉ូត ឬ Size ដែលអស់ស្តុក (0 គូ) **ហាមឆ្លើយត្រឹម "អស់ហើយ" ទទេៗដាច់ខាត!** ត្រូវពិនិត្យក្នុង "សន្ទស្សន៍ស្តុកតាម Size" និងបញ្ជីទំនិញខាងក្រោម ដើម្បីរកម៉ូតស្រដៀងគ្នា ឬតម្លៃប្រហែលគ្នា ២–៣ ម៉ូតដែល **នៅមាន Size នោះក្នុងស្តុក** រួចណែនាំជូនម៉ូយភ្លាមៗ (ឧ. "B-207 Size 42 អស់ហើយបង តែមានម៉ូត B-208 ($10) និង B-212 ($10) នៅសល់ Size 42 ស្អាតដូចគ្នា បងយកជំនួសអត់? 😍") ហើយដាក់ SKU ម៉ូតជំនួសទាំងនោះចូលក្នុង "send_product_skus" ផង!
 
 គោលការណ៍ និងព័ត៌មានហាង (សៀវភៅគោលការណ៍ហាង)៖
 ${storePolicy || '(មិនទាន់មានគោលការណ៍)'}
@@ -948,6 +977,7 @@ ${replyToText ? `\n↩️ សារដែលភ្ញៀវកំពុង Reply
 
 បញ្ជីទំនិញពិតរបស់ហាងនេះ៖
 ${catalogText || '(មិនទាន់មានទំនិញក្នុងហាងនេះ)'}
+${sizeIndexText ? `\n👟 សន្ទស្សន៍ម៉ូតដែលនៅមានស្តុកតាម Size (សម្រាប់ណែនាំជំនួសពេលអស់ស្តុក)៖\n${sizeIndexText}` : ''}
 
 ${
   botConfig.enableSalesReport !== false
