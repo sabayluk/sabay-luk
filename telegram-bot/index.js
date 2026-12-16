@@ -1107,8 +1107,15 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       const qty = Math.max(1, Number(result.qty) || 1);
       const wholesaleUnit = Number(matchedProd?.wholesale_price || matchedProd?.price || 0);
       const retailUnit = Number(matchedProd?.price || 0);
-      const textUsdMatch = String(text || '').match(/(?:\$|USD\s*)(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*(?:\$|USD)/i);
-      const parsedTextUsd = textUsdMatch ? parseFloat(textUsdMatch[1] || textUsdMatch[2] || '0') : 0;
+      const textUsdMatch = String(text || '').match(
+        /(?:\$|USD\s*)(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*(?:\$|USD|ដុល្លារ?|រៀល|khr)?(?:(?=\s|$)|(?<=[\d]))/i
+      );
+      const explicitPriceMatch = String(text || '').match(
+        /(?:\$|USD\s*)(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*(?:\$|USD|ដុល្លារ?)|(?:តម្លៃ|លក់|cod)\s*[:៖]?\s*\$?\s*(\d+(?:\.\d{1,2})?)/i
+      );
+      const parsedTextUsd = explicitPriceMatch
+        ? parseFloat(explicitPriceMatch[1] || explicitPriceMatch[2] || explicitPriceMatch[3] || '0')
+        : 0;
       const statedUnit = Number(result.matched_price) || parsedTextUsd || 0;
 
       // In wholesale groups, the price written by the member (e.g. $18) is the COD/Delivery Card price,

@@ -368,8 +368,12 @@ export async function POST(request) {
       const matchedProd = result.sku ? products.find((p) => p.sku?.toLowerCase() === String(result.sku).toLowerCase()) : null;
       const qty = Math.max(1, Number(result.qty) || 1);
       const wholesaleUnit = Number(matchedProd?.wholesale_price || matchedProd?.price || 0);
-      const textUsdMatch = String(text || '').match(/(?:\$|USD\s*)(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*(?:\$|USD)/i);
-      const parsedTextUsd = textUsdMatch ? parseFloat(textUsdMatch[1] || textUsdMatch[2] || '0') : 0;
+      const explicitPriceMatch = String(text || '').match(
+        /(?:\$|USD\s*)(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*(?:\$|USD|ដុល្លារ?)|(?:តម្លៃ|លក់|cod)\s*[:៖]?\s*\$?\s*(\d+(?:\.\d{1,2})?)/i
+      );
+      const parsedTextUsd = explicitPriceMatch
+        ? parseFloat(explicitPriceMatch[1] || explicitPriceMatch[2] || explicitPriceMatch[3] || '0')
+        : 0;
       const statedUnit = Number(result.matched_price) || parsedTextUsd || 0;
       const hasStatedPrice = statedUnit > 0;
       const unitPrice = botConfig.prioritizeWholesale
