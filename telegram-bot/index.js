@@ -1565,18 +1565,82 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       const parsedRef = refMatch ? refMatch[1].trim() : null;
       if (parsedAmt > 0 || parsedRef) {
         const db = loadOrders();
+        const todayPP = toPhnomPenhDateKey(new Date());
         db.bankNotifications = Array.isArray(db.bankNotifications) ? db.bankNotifications : [];
         db.bankNotifications.push({
           storeId,
           amount: parsedAmt,
           reference: parsedRef,
-          dateKey: toPhnomPenhDateKey(new Date()),
+          dateKey: todayPP,
           rawText: text.slice(0, 300),
           createdAt: new Date().toISOString(),
         });
         if (db.bankNotifications.length > 500) {
           db.bankNotifications = db.bankNotifications.slice(-500);
         }
+
+        // Reverse Auto-Verify: check if any member sent a Slip 1-2 mins ago waiting for this bank alert
+        db.pendingBankSlips = Array.isArray(db.pendingBankSlips) ? db.pendingBankSlips : [];
+        const cutoffMs = Date.now() - 2 * 3600 * 1000;
+        const matchIdx = db.pendingBankSlips.findIndex((ps) => {
+          if (ps.storeId !== storeId) return false;
+          if (new Date(ps.createdAt || 0).getTime() < cutoffMs) return false;
+          const refOk = parsedRef && ps.refRaw && parsedRef.toLowerCase() === ps.refRaw.toLowerCase();
+          const amtOk = parsedAmt > 0 && ps.dateKey === todayPP && Math.abs(Number(ps.slipAmt) - parsedAmt) < 0.05;
+          return refOk || amtOk;
+        });
+
+        if (matchIdx >= 0) {
+          const ps = db.pendingBankSlips.splice(matchIdx, 1)[0];
+          const unpaidOrds = (Array.isArray(db.orders) ? db.orders : []).filter(
+            (o) =>
+              (o.storeId || DEFAULT_STORE_ID) === storeId &&
+              String(o.chatId) === String(ps.chatId) &&
+              !['cancelled', 'paid', 'completed', 'delivered'].includes(String(o.status || '').toLowerCase())
+          );
+          const totalUnpaid = unpaidOrds.reduce((s, o) => s + (Number(o.price) || 0), 0);
+          const latestOrd = unpaidOrds[unpaidOrds.length - 1];
+          let toSettle = [];
+          if (unpaidOrds.length > 1 && totalUnpaid > 0 && Math.abs(ps.slipAmt - totalUnpaid) < 0.05) {
+            toSettle = unpaidOrds;
+          } else if (latestOrd && Number(latestOrd.price) > 0 && Math.abs(ps.slipAmt - Number(latestOrd.price)) < 0.05) {
+            toSettle = [latestOrd];
+          }
+          for (const ord of toSettle) {
+            ord.status = 'Paid';
+            ord.paidAt = new Date().toISOString();
+          }
+          const settledIds = toSettle.map((o) => o.orderId).filter(Boolean);
+          if (supabase && settledIds.length > 0) {
+            await supabase.from('orders').update({ status: 'Paid' }).in('order_id', settledIds).catch(() => {});
+          }
+          if (supabase && ps.refRaw) {
+            try {
+              const { data: sRow } = await supabase.from('stores').select('settings').eq('id', storeId).maybeSingle();
+              const curSettings = sRow?.settings && typeof sRow.settings === 'object' ? sRow.settings : {};
+              const slipsArr = Array.isArray(curSettings.telegram_slips) ? curSettings.telegram_slips : [];
+              const updatedSlips = slipsArr.map((sl) =>
+                String(sl.reference || '').toLowerCase() === ps.refRaw.toLowerCase()
+                  ? { ...sl, status: 'verified', bank_matched: true, matched_order_ids: settledIds }
+                  : sl
+              );
+              await supabase
+                .from('stores')
+                .update({ settings: { ...curSettings, telegram_slips: updatedSlips }, updated_at: new Date().toISOString() })
+                .eq('id', storeId);
+            } catch (_) {}
+          }
+          const numList = toSettle.map((o) => `#${o.orderNumber}`).join(', ');
+          await bot
+            .sendMessage(
+              ps.chatId,
+              `✅ **ផ្ទៀងផ្ទាត់លុយចូលធនាគារជោគជ័យ!**\n💰 ទទួលបានទឹកប្រាក់ **$${Number(ps.slipAmt).toFixed(2)}** ក្នុងគ្រុបធនាគាររួចហើយ!\n` +
+                (numList ? `✅ កាត់បញ្ជីកុម្ម៉ង់ **${numList}** ជា **Paid** រួចរាល់ចា៎! 🎉` : `✅ Slip ត្រូវបានផ្ទៀងផ្ទាត់ត្រឹមត្រូវ ១០០% ចា៎!`),
+              { reply_to_message_id: ps.replyToMessageId || undefined, parse_mode: 'Markdown' }
+            )
+            .catch(() => {});
+        }
+
         saveOrders(db);
       }
     }
@@ -2308,7 +2372,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       }
 
       let settledOrderIds = [];
-      if (!isDuplicate && !isBlurrySlip && unpaidChatOrders.length > 0 && slipAmt > 0) {
+      if (!isDuplicate && !isBlurrySlip && bankMatched && unpaidChatOrders.length > 0 && slipAmt > 0) {
         let settledOrders = [];
         if (unpaidChatOrders.length > 1 && totalUnpaidAmt > 0 && Math.abs(slipAmt - totalUnpaidAmt) < 0.05) {
           settledOrders = unpaidChatOrders;
@@ -2341,6 +2405,22 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
       if (bankMatched) {
         reply += `✅ **ផ្ទៀងផ្ទាត់៖** ឃើញលុយចូលក្នុងគ្រុបធនាគាររួចហើយ!\n`;
+      } else if (!isDuplicate && !isBlurrySlip && slipAmt > 0) {
+        db.pendingBankSlips = Array.isArray(db.pendingBankSlips) ? db.pendingBankSlips : [];
+        db.pendingBankSlips.push({
+          storeId,
+          chatId,
+          replyToMessageId: msg.message_id,
+          slipAmt,
+          refRaw,
+          dateKey: result.transaction_date || todayKey,
+          createdAt: new Date().toISOString(),
+        });
+        if (db.pendingBankSlips.length > 100) {
+          db.pendingBankSlips = db.pendingBankSlips.slice(-100);
+        }
+        saveOrders(db);
+        reply += `⏳ **កំពុងរង់ចាំលុយចូលគ្រុបធនាគារ!** ពេល Bot ធនាគារលោតសារលុយចូល អូននឹងកាត់បញ្ជីកុម្ម៉ង់ជា **Paid** ដោយស្វ័យប្រវត្តិភ្លាមៗចា៎!\n`;
       }
 
       await saveTelegramSlipToSupabase({
@@ -2359,7 +2439,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         bankMatched: Boolean(bankMatched),
         isDuplicate: Boolean(isDuplicate),
         matchedOrderIds: settledOrderIds,
-        status: isDuplicate ? 'duplicate' : settledOrderIds.length > 0 || bankMatched ? 'verified' : 'pending',
+        status: isDuplicate ? 'duplicate' : bankMatched ? 'verified' : 'pending',
       });
 
       if (!isDuplicate && slipKey) {
