@@ -1509,10 +1509,11 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
         const unpaidFmt = fmtP(groupUnpaidTotal);
         reply =
-          `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់។\n` +
-          `      ចំនួនសរុប ${groupTotalItems} ទំនិញ\n\n` +
-          `💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចាស!\n` +
-          `      ប្រាក់មិនទាន់បានបង់លុយ សរុប ${unpaidFmt}$`;
+          `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់\n` +
+          `📦 ចំនួនសរុប៖ **${groupTotalItems} ទំនិញ**\n` +
+          `━━━━━━━━━━━━━━━━━━\n` +
+          `💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចា៎! ✨\n` +
+          `💵 ប្រាក់មិនទាន់បានបង់លុយសរុប៖ **$${unpaidFmt}**`;
       }
 
       await bot.sendMessage(chatId, reply, {
