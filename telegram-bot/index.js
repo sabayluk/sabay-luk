@@ -1333,14 +1333,24 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         : 0;
       const statedUnit = Number(result.matched_price) || parsedTextUsd || 0;
 
+      // Detect breakdown format like "10+2= 12$" or "$10 + $2 = $12" -> item $10 + delivery $2 = total $12
+      const priceBreakdownMatch = String(text || '').match(
+        /\$?\s*(\d+(?:\.\d+)?)\s*\+\s*\$?\s*(\d+(?:\.\d+)?)\s*=\s*\$?\s*(\d+(?:\.\d+)?)\s*\$?/
+      );
+      const breakdownItem = priceBreakdownMatch ? parseFloat(priceBreakdownMatch[1]) : 0;
+      const breakdownFee = priceBreakdownMatch ? parseFloat(priceBreakdownMatch[2]) : 0;
+      const breakdownTotal = priceBreakdownMatch ? parseFloat(priceBreakdownMatch[3]) : 0;
+
       // In wholesale groups, the price written by the member (e.g. $18) is the COD/Delivery Card price,
       // while the actual amount owed to the shop is the product's wholesale_price (e.g. $10).
-      const hasStatedPrice = statedUnit > 0;
+      const hasStatedPrice = statedUnit > 0 || breakdownTotal > 0;
       const unitPrice = botConfig.prioritizeWholesale
-        ? (wholesaleUnit > 0 ? wholesaleUnit : statedUnit)
-        : (hasStatedPrice ? statedUnit : retailUnit);
+        ? (wholesaleUnit > 0 ? wholesaleUnit : (breakdownItem > 0 ? breakdownItem : statedUnit))
+        : (hasStatedPrice ? (breakdownItem > 0 ? breakdownItem : statedUnit) : retailUnit);
       const totalPrice = unitPrice * qty;
-      const codPrice = hasStatedPrice ? statedUnit * qty : (botConfig.prioritizeWholesale ? 0 : totalPrice);
+      const codPrice = breakdownTotal > 0
+        ? breakdownTotal
+        : (hasStatedPrice ? statedUnit * qty : (botConfig.prioritizeWholesale ? 0 : totalPrice));
       const productName = result.sku
         ? `${result.product_name || matchedProd?.name || 'ទំនិញ'} (${result.sku})`
         : result.product_name || 'ទំនិញពី Telegram';
@@ -1442,8 +1452,12 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       }
 
       if (botConfig.prioritizeWholesale) {
-        const codFmt = codPrice.toFixed(2).replace(/\.00$/, '');
-        const wholesaleFmt = totalPrice.toFixed(2).replace(/\.00$/, '');
+        const fmtP = (n) => Number(n).toFixed(2).replace(/\.00$/, '');
+        const codFmt = fmtP(codPrice);
+        const wholesaleFmt = fmtP(totalPrice);
+        const priceDisplay = breakdownTotal > 0
+          ? `💵 តម្លៃ៖ $${fmtP(breakdownItem)} + សេវា ${fmtP(breakdownFee)}$ សរុប ${fmtP(breakdownTotal)}$`
+          : (hasStatedPrice ? `💵 តម្លៃ៖ $${codFmt}` : '');
         reply =
           `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់។\n` +
           `💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចាស!\n` +
@@ -1451,7 +1465,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           (result.phone ? `📞 លេខទូរស័ព្ទ៖ ${result.phone}\n` : '') +
           (result.size ? `👟 Size៖ ${result.size}${result.color ? ` | ពណ៌៖ ${result.color}` : ''}\n` : '') +
           (result.location ? `📍 ទីតាំង៖ ${result.location}\n` : '') +
-          (hasStatedPrice ? `💵 តម្លៃ៖ $${codFmt}` : '');
+          priceDisplay;
         reply = reply.trimEnd();
       }
 
