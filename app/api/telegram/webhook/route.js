@@ -89,12 +89,28 @@ async function getStoreConfig(storeId) {
 
 async function getProducts(storeId) {
   if (!supabase) return [];
-  const { data } = await supabase
-    .from('products')
-    .select('id, sku, name, price, wholesale_price, stock_qty, size, image_url')
-    .eq('store_id', storeId)
-    .limit(100);
-  return Array.isArray(data) ? data : [];
+  const [{ data }, { data: variantRows }] = await Promise.all([
+    supabase
+      .from('products')
+      .select('id, sku, name, price, wholesale_price, stock_qty, size, image_url')
+      .eq('store_id', storeId)
+      .limit(100),
+    supabase
+      .from('product_variants')
+      .select('product_id, size, color, stock_qty')
+      .eq('store_id', storeId)
+      .limit(1000),
+  ]);
+  const variantsByProd = new Map();
+  for (const v of variantRows || []) {
+    const arr = variantsByProd.get(v.product_id) || [];
+    arr.push(v);
+    variantsByProd.set(v.product_id, arr);
+  }
+  return (Array.isArray(data) ? data : []).map((p) => ({
+    ...p,
+    variants: variantsByProd.get(p.id) || [],
+  }));
 }
 
 async function buildGroupReport(storeId, chatId, chatTitle) {
@@ -172,7 +188,12 @@ async function analyzeWithGemini(text, photoBase64, products, botConfig) {
 
   const productLines = products
     .slice(0, 50)
-    .map((p) => `- SKU: ${p.sku} | ${p.name} | តម្លៃរាយ: $${p.price || 0} | តម្លៃដុំ: $${p.wholesale_price || p.price || 0}`)
+    .map((p) => {
+      const vStr = Array.isArray(p.variants) && p.variants.length > 0
+        ? ` | ស្តុកតាម Size/ពណ៌: [${p.variants.map((v) => `${v.size ? `Size ${v.size}` : ''}${v.color ? `/${v.color}` : ''}: ${Number(v.stock_qty) || 0}`).join(', ')}]`
+        : '';
+      return `- SKU: ${p.sku} | ${p.name} | តម្លៃរាយ: $${p.price || 0} | តម្លៃដុំ: $${p.wholesale_price || p.price || 0} | ស្តុកសរុប: ${p.stock_qty ?? 'N/A'}${vStr}`;
+    })
     .join('\n');
 
   const prompt = `អ្នកគឺជា "${botConfig.botName || 'Jeny'}" ជំនួយការហាង (ជាមនុស្សស្រីរួសរាយ រាក់ទាក់ ពូកែនិយាយលេង កំប្លែងស្រាលៗ គួរឱ្យស្រឡាញ់ ហៅខ្លួនឯងថា "អូន" និងហៅភ្ញៀវថា "បង" ជានិច្ច ហាមប្រើពាក្យ "ខ្ញុំ")។

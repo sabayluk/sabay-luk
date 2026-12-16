@@ -171,8 +171,20 @@ async function fetchStoreProducts(storeId) {
     }
 
     const list = Array.isArray(data) ? data : [];
+    const { data: variantRows } = await supabase
+      .from('product_variants')
+      .select('product_id, size, color, stock_qty')
+      .eq('store_id', storeId)
+      .limit(3000);
+    const variantsByProd = new Map();
+    for (const v of variantRows || []) {
+      const arr = variantsByProd.get(v.product_id) || [];
+      arr.push(v);
+      variantsByProd.set(v.product_id, arr);
+    }
     await Promise.all(
       list.map(async (p) => {
+        p.variants = variantsByProd.get(p.id) || [];
         if (p.image_url) {
           p._base64 = await urlToBase64(p.image_url);
         }
@@ -775,13 +787,25 @@ async function analyzeWithGemini(
     contents.push({ inlineData: { mimeType: 'image/jpeg', data: bossPhotoBase64 } });
   }
 
+  const formatVariants = (p) => {
+    if (!Array.isArray(p?.variants) || p.variants.length === 0) return '';
+    const parts = p.variants.map((v) => {
+      const sz = v.size ? `Size ${v.size}` : '';
+      const clr = v.color ? `${v.color}` : '';
+      const lbl = [sz, clr].filter(Boolean).join('/');
+      const q = Number(v.stock_qty) || 0;
+      return `${lbl || 'Variant'}: ${q > 0 ? q : '0 (អស់)'}`;
+    });
+    return ` | ស្តុកតាម Size/ពណ៌: [${parts.join(', ')}]`;
+  };
+
   if (photoBase64 && products.length > 0) {
     contents.push({
       text: `ខាងក្រោមនេះជារូបភាពគំរូ និងព័ត៌មានទំនិញពិតរបស់ហាង "${botConfig.storeName || ''}" សម្រាប់ប្រៀបធៀប៖`,
     });
 
     for (const p of products) {
-      const label = `SKU: ${p.sku || 'N/A'} | ឈ្មោះ: ${p.name} | តម្លៃរាយ: $${p.price ?? 0} | តម្លៃបោះដុំ: $${p.wholesale_price ?? p.price ?? 0} | Size: ${p.size || 'N/A'} | ស្តុក: ${p.stock_qty ?? 'N/A'}`;
+      const label = `SKU: ${p.sku || 'N/A'} | ឈ្មោះ: ${p.name} | តម្លៃរាយ: $${p.price ?? 0} | តម្លៃបោះដុំ: $${p.wholesale_price ?? p.price ?? 0} | Size: ${p.size || 'N/A'} | ស្តុកសរុប: ${p.stock_qty ?? 'N/A'}${formatVariants(p)}`;
       contents.push({ text: label });
       if (p._base64) {
         contents.push({ inlineData: { mimeType: 'image/jpeg', data: p._base64 } });
@@ -792,7 +816,7 @@ async function analyzeWithGemini(
   const catalogText = products
     .map(
       (p) =>
-        `- SKU: ${p.sku || 'N/A'} | ${p.name} | តម្លៃរាយ: $${p.price ?? 0} | តម្លៃបោះដុំ: $${p.wholesale_price ?? p.price ?? 0} | Size: ${p.size || 'N/A'} | ស្តុក: ${p.stock_qty ?? 'N/A'}`
+        `- SKU: ${p.sku || 'N/A'} | ${p.name} | តម្លៃរាយ: $${p.price ?? 0} | តម្លៃបោះដុំ: $${p.wholesale_price ?? p.price ?? 0} | Size: ${p.size || 'N/A'} | ស្តុកសរុប: ${p.stock_qty ?? 'N/A'}${formatVariants(p)}`
     )
     .join('\n');
 
@@ -847,6 +871,7 @@ ${botConfig.enableVoiceSupport !== false ? '- **សំខាន់៖ អូន�
 ${isBoss ? '👑 **សំខាន់បំផុត៖ អ្នកដែលកំពុងនិយាយជាមួយអូនពេលនេះ គឺ "មេរបស់អូន (Mr. SNA / បង SNA)" ផ្ទាល់ (@sengsoveasna)!** អូនត្រូវគោរព អោនលំទោន សុភាពរាបសារបំផុត ហៅថា "បងមេ" ឬ "បង SNA" ដោយក្ដីគោរព និងស្ដាប់បង្គាប់មេ ១០០%!' : ''}
 បើមានអ្នកណាសួរថាអូនឈ្មោះអី ត្រូវឆ្លើយថា៖ **"${greetingReply}"** (តែបើគេនិយាយលេងឬសួរសុខទុក្ខធម្មតា សូមឆ្លើយលេងតាមស្ថានភាពឱ្យសប្បាយៗ និងធម្មជាតិ!)
 ${botConfig.prioritizeWholesale ? '- បើម៉ូយក្នុងគ្រុបសួរតម្លៃទំនិញ សូមប្រាប់ "តម្លៃបោះដុំ" ជាអាទិភាព (ឬប្រាប់ទាំងតម្លៃរាយ និងតម្លៃបោះដុំ)។' : ''}
+- **ស្តុកតាម Size & ពណ៌៖** ពេលម៉ូយសួរថា ម៉ូតណាមួយមាន Size ឬពណ៌ណាអត់ (ឧ. "B-189 មាន Size 42 អត់?") ត្រូវពិនិត្យ "ស្តុកតាម Size/ពណ៌" ក្នុងបញ្ជីទំនិញខាងក្រោមជាក់លាក់ ហើយប្រាប់ចំនួនពិតប្រាកដ (ឧ. "Size 42 នៅសល់ 3 គូបង!" ឬ "Size 42 អស់ហើយ នៅសល់តែ 40 និង 41 ចាស!")។
 
 គោលការណ៍ និងព័ត៌មានហាង (សៀវភៅគោលការណ៍ហាង)៖
 ${storePolicy || '(មិនទាន់មានគោលការណ៍)'}
