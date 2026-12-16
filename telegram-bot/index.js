@@ -2140,8 +2140,11 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
             (slipAmt > 0 && b.dateKey === todayKey && Math.abs(Number(b.amount) - slipAmt) < 0.01))
       );
 
+      const prevUsed = slipKey ? db.usedSlips[slipKey] : null;
       let reply = isDuplicate
-        ? `🚨 **ប្រយ័ត្ន៖ Slip ស្ទួន!** (លេខ Ref នេះធ្លាប់ប្រើរួចហើយ)\n`
+        ? `🚨 **ប្រយ័ត្ន៖ Slip ស្ទួន / Slip ចាស់!**\n📌 លេខ Ref \`${refRaw}\` ធ្លាប់បានប្រើរួចហើយ${prevUsed?.date ? ` (កាលពីថ្ងៃ ${prevUsed.date})` : ''}!\n👉 សូមបងពិនិត្យ និងផ្ញើ Slip ថ្មីដែលទើបវេរសម្រាប់កុម្ម៉ង់នេះណាបង 🙏\n`
+        : (!refRaw && slipAmt <= 0)
+        ? `⚠️ **រូប Slip ព្រិល ឬមើលមិនច្បាស់ទឹកប្រាក់ និងលេខ Ref ទេបង!**\n👉 សូមបងជួយថត ឬ Screenshot ឱ្យច្បាស់លេខ Ref និងចំនួនទឹកប្រាក់ រួចផ្ញើម្ដងទៀតណាបង 🙏\n`
         : `💳 **ទទួលបានវិក្កយបត្របង់ប្រាក់!**\n`;
 
       if (result.amount) {
@@ -2155,6 +2158,9 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         reply += `📅 ថ្ងៃខែ៖ ${result.transaction_date}${result.transaction_time ? ` ${result.transaction_time}` : ''}${isOld ? ` ⚠️ (Slip ថ្ងៃចាស់ ថ្ងៃនេះ ${todayKey})` : ' ✅'}\n`;
       }
       if (refRaw) reply += `🔖 Ref៖ \`${refRaw}\`\n`;
+      else if (slipAmt > 0 && !isDuplicate) {
+        reply += `⚠️ **រូបរាងព្រិល/ដាច់បន្តិចបង អត់ឃើញលេខ Ref ទេ!**\n👉 សូមបងថតឱ្យឃើញលេខ Ref ច្បាស់ម្ដងទៀត ដើម្បីអូនផ្ទៀងផ្ទាត់ជូនចា៎ 🙏\n`;
+      }
 
       let settledOrderIds = [];
       if (!isDuplicate && unpaidChatOrders.length > 0 && slipAmt > 0) {
@@ -2181,9 +2187,9 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           const targetAmt = unpaidChatOrders.length > 1 ? totalUnpaidAmt : Number(latestChatOrder.price);
           const diff = slipAmt - targetAmt;
           if (diff < 0) {
-            reply += `⚠️ ខ្វះលុយ $${Math.abs(diff).toFixed(2)} ធៀបនឹងកុម្ម៉ង់នៅជំពាក់ ($${targetAmt.toFixed(2)})\n`;
+            reply += `⚠️ **វេរខ្វះលុយ!** Slip នេះវេរ **$${slipAmt.toFixed(2)}** តែថ្លៃបោះដុំសរុប **$${targetAmt.toFixed(2)}**\n👉 សូមបងវេរបន្ថែម **$${Math.abs(diff).toFixed(2)}** ទៀត រួចទម្លាក់ Slip មកអូនណាបង! 💰\n`;
           } else {
-            reply += `ℹ️ លើស $${diff.toFixed(2)} ធៀបនឹងកុម្ម៉ង់នៅជំពាក់ ($${targetAmt.toFixed(2)})\n`;
+            reply += `ℹ️ **វេរលើសលុយ!** Slip នេះវេរ **$${slipAmt.toFixed(2)}** លើសពីថ្លៃបោះដុំ (**$${targetAmt.toFixed(2)}**) ចំនួន **$${diff.toFixed(2)}**\n👉 ប្រាក់លើស **$${diff.toFixed(2)}** នឹងទុកកាត់កងសម្រាប់កុម្ម៉ង់ក្រោយ ឬទាក់ទង **${botConfig.ownerName || 'បង SNA'}** ដើម្បីបង្វិលសងវិញចា៎! 🙏\n`;
           }
         }
       }
