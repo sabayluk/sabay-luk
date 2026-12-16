@@ -56,6 +56,7 @@ function createDefaultConfig(store) {
     autoDeductStock: true,
     prioritizeWholesale: true,
     enableVoiceSupport: true,
+    replyMode: 'voice_only',
     enablePaymentSlipCheck: true,
     enableSalesReport: true,
     enableDailySummary: true,
@@ -1620,6 +1621,34 @@ export default function JenyBotManagerView({
               </select>
             </div>
           )}
+          <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3 bg-purple-50/70 p-3 rounded-xl border border-purple-200">
+            <div>
+              <div className="text-xs font-black text-purple-950">🎙️ របៀបឆ្លើយរបស់ Jeny ពេលនិយាយលេង / សួរសំណួរ</div>
+              <div className="text-[11px] text-purple-800">
+                ប្ដូរបានតាមចិត្តរវាង សំឡេងសុទ្ធ, សំឡេង + អក្សរ, ឬ អក្សរសុទ្ធ។
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { key: 'voice_only', label: '🔊 សំឡេងសុទ្ធ' },
+                { key: 'voice_and_text', label: '🔊+💬 សំឡេង & អក្សរ' },
+                { key: 'text_only', label: '💬 អក្សរសុទ្ធ' },
+              ].map((m) => (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => setConfig((p) => ({ ...p, replyMode: m.key }))}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black border transition cursor-pointer ${
+                    (config.replyMode || 'voice_only') === m.key
+                      ? 'bg-purple-600 text-white border-purple-700 shadow-xs'
+                      : 'bg-white text-slate-700 border-purple-200 hover:bg-purple-100'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         {/* 2. Identity & Custom Replies */}

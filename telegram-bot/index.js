@@ -106,6 +106,7 @@ function getDefaultConfig(storeId, storeName = 'បង SNA', ownerName = 'បង
     autoDeductStock: true,
     prioritizeWholesale: true,
     enableVoiceSupport: true,
+    replyMode: 'voice_only',
     enablePaymentSlipCheck: true,
     enableSalesReport: true,
     enableDailySummary: true,
@@ -1684,9 +1685,10 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       pushGroupHistory(chatId, botConfig.botName || 'Jeny', replyText, storeId);
 
       const asksPhotoOrSku = /រូប|photo|pic|image|កូដ|sku|[a-z]{1,4}-\d{2,4}/i.test(text || '');
+      const replyMode = botConfig.enableVoiceSupport === false ? 'text_only' : (botConfig.replyMode || 'voice_only');
       let sentVoice = false;
 
-      if (botConfig.enableVoiceSupport !== false) {
+      if (replyMode !== 'text_only') {
         const voiceBuf = await synthesizeKhmerVoice(replyText);
         if (voiceBuf) {
           await bot
@@ -1703,7 +1705,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         }
       }
 
-      if (!sentVoice) {
+      if (replyMode === 'text_only' || replyMode === 'voice_and_text' || !sentVoice) {
         await bot.sendMessage(chatId, replyText, { reply_to_message_id: msg.message_id });
       }
       if (asksPhotoOrSku) {
