@@ -20458,7 +20458,42 @@ export default function UnifiedAdminDashboard() {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
 
-  const handlePrintDeliveryCard = (order, draftOverride = null, templateOverride = null) => {
+  const printDeliveryHtmlViaIframe = (html) => {
+    if (typeof document === 'undefined') return;
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.style.visibility = 'hidden';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentWindow?.document || iframe.contentDocument;
+    if (doc) {
+      doc.open();
+      doc.write(html);
+      doc.close();
+      setTimeout(() => {
+        try {
+          iframe.contentWindow?.focus();
+          iframe.contentWindow?.print();
+        } catch {}
+        setTimeout(() => {
+          try {
+            if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+          } catch {}
+        }, 60000);
+      }, 450);
+    }
+  };
+
+  const handlePrintDeliveryCard = (
+    order,
+    draftOverride = null,
+    templateOverride = null,
+    useSilentIframe = false
+  ) => {
     if ((!order && !draftOverride) || typeof window === 'undefined') return;
     const tpl = { ...DEFAULT_DELIVERY_CARD_SETTINGS, ...(templateOverride || deliveryCardSettings) };
     const data = draftOverride || buildDeliveryCardDraftFromOrder(order, tpl);
@@ -20564,7 +20599,7 @@ export default function UnifiedAdminDashboard() {
     <div class="footer">${escapeDeliveryHtml(tpl.footerText)}</div>
   </div>`;
 
-    const html = `<!DOCTYPE html>
+    const buildHtml = (includeAutoScript) => `<!DOCTYPE html>
 <html lang="km">
 <head>
   <meta charset="UTF-8" />
@@ -20577,9 +20612,14 @@ export default function UnifiedAdminDashboard() {
 </head>
 <body>
   ${isThermalRotated ? `<div class="thermal-wrap">${cardInnerHtml}</div>` : cardInnerHtml}
-  <script>window.onload = () => { setTimeout(() => { window.print(); }, 250); };</script>
+  ${includeAutoScript ? '<script>window.onload = () => { setTimeout(() => { window.print(); }, 250); };</script>' : ''}
 </body>
 </html>`;
+
+    if (useSilentIframe) {
+      printDeliveryHtmlViaIframe(buildHtml(false));
+      return;
+    }
 
     const win = window.open(
       '',
@@ -20588,8 +20628,11 @@ export default function UnifiedAdminDashboard() {
     );
     if (win) {
       win.document.open();
-      win.document.write(html);
+      win.document.write(buildHtml(true));
       win.document.close();
+    } else {
+      // Fallback to hidden iframe if browser blocked pop-up
+      printDeliveryHtmlViaIframe(buildHtml(false));
     }
   };
 
@@ -20601,6 +20644,22 @@ export default function UnifiedAdminDashboard() {
         if (k) autoPrintedIdsRef.current.add(String(k));
       }
     }
+    const triggerAutoPrintForOrder = (ord, isInsertEvent = false) => {
+      if (!ord) return;
+      const stId =
+        (typeof window !== 'undefined' && localStorage.getItem('sabay_active_store_id')) ||
+        'store_default_sabayluk';
+      if (ord.store_id && ord.store_id !== stId) return;
+      const statusLower = String(ord.status || '').toLowerCase();
+      if (statusLower === 'cancelled' || statusLower === 'refunded') return;
+      if (!isInsertEvent && statusLower !== 'paid') return;
+      const key = String(ord.order_id || ord.id || '');
+      if (!key || autoPrintedIdsRef.current.has(key)) return;
+      autoPrintedIdsRef.current.add(key);
+      setToastNotification(`🖨️ កំពុង Auto-Print វិក្កយបត្រដឹកជញ្ជូន: ${key}`);
+      handlePrintDeliveryCard(ord, null, null, true);
+    };
+
     let channel = null;
     try {
       channel = supabase
@@ -20609,23 +20668,37 @@ export default function UnifiedAdminDashboard() {
           'postgres_changes',
           { event: '*', schema: 'public', table: 'orders' },
           (payload) => {
-            const newOrder = payload?.new;
-            if (!newOrder) return;
-            const stId = (typeof window !== 'undefined' && localStorage.getItem('sabay_active_store_id')) || 'store_default_sabayluk';
-            if (newOrder.store_id && newOrder.store_id !== stId) return;
-            const statusLower = String(newOrder.status || '').toLowerCase();
-            if (statusLower === 'cancelled' || statusLower === 'refunded') return;
-            const isNewInsert = payload?.eventType === 'INSERT';
-            if (!isNewInsert && statusLower !== 'paid') return;
-            const key = String(newOrder.order_id || newOrder.id || '');
-            if (!key || autoPrintedIdsRef.current.has(key)) return;
-            autoPrintedIdsRef.current.add(key);
-            handlePrintDeliveryCard(newOrder);
+            triggerAutoPrintForOrder(payload?.new, payload?.eventType === 'INSERT');
           }
         )
         .subscribe();
     } catch {}
+
+    // Fallback poll every 8 seconds in case Realtime WebSocket drops
+    const pollStartedAt = Date.now();
+    const pollTimer = setInterval(async () => {
+      try {
+        const stId =
+          (typeof window !== 'undefined' && localStorage.getItem('sabay_active_store_id')) ||
+          'store_default_sabayluk';
+        const sinceIso = new Date(Math.max(pollStartedAt - 5000, Date.now() - 120000)).toISOString();
+        const { data: recentOrders } = await supabase
+          .from('orders')
+          .select('*')
+          .eq('store_id', stId)
+          .gte('created_at', sinceIso)
+          .order('created_at', { ascending: true })
+          .limit(20);
+        if (Array.isArray(recentOrders)) {
+          for (const ord of recentOrders) {
+            triggerAutoPrintForOrder(ord, true);
+          }
+        }
+      } catch {}
+    }, 8000);
+
     return () => {
+      clearInterval(pollTimer);
       if (channel && supabase?.removeChannel) {
         supabase.removeChannel(channel);
       }
