@@ -20463,18 +20463,18 @@ export default function UnifiedAdminDashboard() {
     if (typeof document === 'undefined') return;
     const iframe = document.createElement('iframe');
     iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
+    iframe.style.left = '-9999px';
+    iframe.style.top = '0';
+    iframe.style.width = '500px';
+    iframe.style.height = '700px';
     iframe.style.border = '0';
-    iframe.style.visibility = 'hidden';
+    iframe.style.opacity = '0.01';
+    iframe.style.pointerEvents = 'none';
     document.body.appendChild(iframe);
-    const doc = iframe.contentWindow?.document || iframe.contentDocument;
-    if (doc) {
-      doc.open();
-      doc.write(html);
-      doc.close();
+    let printed = false;
+    const doPrint = () => {
+      if (printed) return;
+      printed = true;
       setTimeout(() => {
         try {
           iframe.contentWindow?.focus();
@@ -20485,7 +20485,15 @@ export default function UnifiedAdminDashboard() {
             if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
           } catch {}
         }, 60000);
-      }, 450);
+      }, 300);
+    };
+    iframe.onload = doPrint;
+    const doc = iframe.contentWindow?.document || iframe.contentDocument;
+    if (doc) {
+      doc.open();
+      doc.write(html);
+      doc.close();
+      setTimeout(doPrint, 800);
     }
   };
 
@@ -20646,18 +20654,20 @@ export default function UnifiedAdminDashboard() {
         if (k) autoPrintedIdsRef.current.add(String(k));
       }
     }
-    const triggerAutoPrintForOrder = (ord, isInsertEvent = false) => {
+    const currentStoreId =
+      activeStore?.id ||
+      (typeof window !== 'undefined' && localStorage.getItem('sabay_active_store_id')) ||
+      'store_default_sabayluk';
+
+    const triggerAutoPrintForOrder = (ord, isInsertEvent = false, fromPoll = false) => {
       if (!ord) return;
-      const stId =
-        (typeof window !== 'undefined' && localStorage.getItem('sabay_active_store_id')) ||
-        'store_default_sabayluk';
-      if (ord.store_id && ord.store_id !== stId) return;
+      if (ord.store_id && ord.store_id !== currentStoreId) return;
       const statusLower = String(ord.status || '').toLowerCase();
       if (statusLower === 'cancelled' || statusLower === 'refunded') return;
       if (!isInsertEvent && statusLower !== 'paid') return;
-      if (ord.created_at) {
+      if (fromPoll && ord.created_at) {
         const createdMs = new Date(ord.created_at).getTime();
-        if (Number.isFinite(createdMs) && createdMs < autoPrintEnabledAtRef.current - 15000 && isInsertEvent) {
+        if (Number.isFinite(createdMs) && createdMs < autoPrintEnabledAtRef.current - 5000) {
           return;
         }
       }
@@ -20671,39 +20681,35 @@ export default function UnifiedAdminDashboard() {
     let channel = null;
     try {
       channel = supabase
-        .channel('auto-print-delivery-orders')
+        .channel(`auto-print-delivery-orders-${currentStoreId}`)
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'orders' },
           (payload) => {
-            triggerAutoPrintForOrder(payload?.new, payload?.eventType === 'INSERT');
+            triggerAutoPrintForOrder(payload?.new, payload?.eventType === 'INSERT', false);
           }
         )
         .subscribe();
     } catch {}
 
-    // Fallback poll every 8 seconds in case Realtime WebSocket drops
-    const pollStartedAt = Date.now();
+    // Fallback poll every 6 seconds in case Realtime WebSocket drops
     const pollTimer = setInterval(async () => {
       try {
-        const stId =
-          (typeof window !== 'undefined' && localStorage.getItem('sabay_active_store_id')) ||
-          'store_default_sabayluk';
-        const sinceIso = new Date(Math.max(pollStartedAt - 5000, Date.now() - 120000)).toISOString();
+        const sinceIso = new Date(autoPrintEnabledAtRef.current - 5000).toISOString();
         const { data: recentOrders } = await supabase
           .from('orders')
           .select('*')
-          .eq('store_id', stId)
+          .eq('store_id', currentStoreId)
           .gte('created_at', sinceIso)
           .order('created_at', { ascending: true })
           .limit(20);
         if (Array.isArray(recentOrders)) {
           for (const ord of recentOrders) {
-            triggerAutoPrintForOrder(ord, true);
+            triggerAutoPrintForOrder(ord, true, true);
           }
         }
       } catch {}
-    }, 8000);
+    }, 6000);
 
     return () => {
       clearInterval(pollTimer);
@@ -20711,7 +20717,7 @@ export default function UnifiedAdminDashboard() {
         supabase.removeChannel(channel);
       }
     };
-  }, [autoPrintDeliveryCard]);
+  }, [autoPrintDeliveryCard, activeStore?.id]);
 
   // State សម្រាប់ Modal មើលលម្អិតការបញ្ជាទិញ (View Order Detail Modal)
   const [selectedOrderDetails, setSelectedOrderDetails] = useState(null);
