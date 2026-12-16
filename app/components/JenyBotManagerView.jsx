@@ -161,8 +161,29 @@ export default function JenyBotManagerView({
     }
     loadBotConfig();
     loadTelegramData();
+
+    const ch = supabase
+      .channel(`jeny-tg-live-${storeId}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'stores', filter: `id=eq.${storeId}` },
+        (payload) => {
+          const nextSlips = payload?.new?.settings?.telegram_slips;
+          if (Array.isArray(nextSlips)) setTelegramSlips(nextSlips);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders', filter: `store_id=eq.${storeId}` },
+        () => {
+          loadTelegramData();
+        }
+      )
+      .subscribe();
+
     return () => {
       active = false;
+      if (ch && supabase?.removeChannel) supabase.removeChannel(ch);
     };
   }, [storeId, activeStore]);
 
