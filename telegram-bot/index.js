@@ -1030,7 +1030,8 @@ ${
 
 ប្រភេទ (type)៖
 1. "order" : ពេលម៉ូយទម្លាក់ការកុម្ម៉ង់ (មានលេខទូរស័ព្ទ, Size, ឬទីតាំង)
-2. "payment" : ពេលម៉ូយទម្លាក់រូបវិក្កយបត្រវេរលុយធនាគារពិត (ABA, ACLEDA, Wing, KHQR...)។ ត្រូវអានឈ្មោះអ្នកទទួល និងលេខគណនីឱ្យច្បាស់ក្នុង "recipient_name" (គណនីហាងឈ្មោះតែមួយគត់គឺ SENGSOVEASNA — ABA: 001410668 / 010723080 / 004500394 | ACLEDA: 010723080 | Wing: 103632777 / 103632776)។ បើជារូប Chat/វិក្កយបត្រផ្សេងមិនមែន Slip ធនាគារ ហាមដាក់ "payment"។
+2. "payment" : លុះត្រាតែម៉ូយទម្លាក់រូប **វិក្កយបត្រធនាគារពេញអេក្រង់ផ្ទាល់** (ABA, ACLEDA, Wing, Bakong...) ដែលបង្ហាញតែ Slip ពេញអេក្រង់ប៉ុណ្ណោះ (គណនីហាងឈ្មោះតែមួយគត់គឺ SENGSOVEASNA — ABA: 001410668 / 010723080 / 004500394 | ACLEDA: 010723080 | Wing: 103632777 / 103632776)។
+   - **🚫 សំខាន់បំផុត (ហាមចាប់យក Slip Screenshot ក្នុង Chat)៖** បើរូបភាពជា **Screenshot នៃការជជែក Chat** (Messenger, Telegram, WhatsApp... ដែលមានប្រអប់សារ Voice message, ឈ្មោះមនុស្សនៅលើ ឬរូប Slip តូចៗបង្កប់ក្នុង Chat មិនពេញអេក្រង់) នោះគឺជាលុយអតិថិជនទិញពីសមាជិក មិនមែនលុយវេរឱ្យហាងទេ! ត្រូវដាក់ "is_chat_screenshot_slip": true ហើយបើគ្មានព័ត៌មានកុម្ម៉ង់ទេ ត្រូវដាក់ type ជា "ignore" (កុំចាប់អារម្មណ៍ ទុកវាចោលតែម្ដង)! បើមានព័ត៌មានកុម្ម៉ង់ភ្ជាប់មកជាមួយ ត្រូវដាក់ type ជា "order" វិញ។
 3. "question" : ពេលម៉ូយសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ការដឹកជញ្ជូន ផ្ញើរូបសួររកម៉ូត ឬសួរសុខទុក្ខ/និយាយលេង/កំប្លែង/ហៅឈ្មោះ ${botName}
 4. "edit_order" : ពេលម៉ូយសុំកែប្រែ Order ដែលកុម្ម៉ង់រួច (ឧ. ប្ដូរ Size 40 ទៅ 41, កែលេខទូរស័ព្ទ, ប្ដូរទីតាំង, ប្ដូរពណ៌, ឬកែតម្លៃ)
 5. "cancel_order" : ពេលម៉ូយសុំ Cancel / លុប / បោះបង់ Order (ឧ. "សុំ Cancel #17", "បោះបង់កុម្ម៉ង់", "លុប Order")
@@ -1042,6 +1043,7 @@ ${
   "type": "order" | "payment" | "question" | "edit_order" | "cancel_order" | "profanity" | "ignore",
   "emotion": "happy" | "excited" | "surprised" | "sad" | "shy",
   "photo_quality": "clear" | "blurry" | "too_dark" | "cropped" | null, // វាយតម្លៃភាពច្បាស់នៃរូបភាពទំនិញ ឬ Slip (null បើគ្មានរូប)
+  "is_chat_screenshot_slip": false, // true បើជា Screenshot Chat (Messenger/Telegram) ដែលមាន Slip តូចៗបង្កប់ក្នុង Chat មិនពេញអេក្រង់
   "order_clarity": "clear" | "unclear", // ដាក់ "unclear" បើសារកុម្ម៉ង់មិនច្បាស់លាស់ (ឧ. មានលេខទំហំជាន់គ្នា "40 ឬ 41", គ្មានម៉ូតនិងគ្មានរូប, ឬខ្វះទាំងលេខទូរស័ព្ទនិងទីតាំង)
   "unclear_reason": "មូលហេតុខ្លីៗជាភាសាខ្មែរ បើ order_clarity ជា unclear ឬ null",
   "reaction": "❤️" | "🥰" | "😂" | "🙏" | "🔥" | "🎉" | "😍" | "😢" | "💔" | "😮" | "😱" | null, // រើស emoji ចុច Reaction លើសារភ្ញៀវ/មេ (sad -> 😢/💔, surprised -> 😮/😱, excited -> 🎉/🔥, happy -> ❤️/🥰, កំប្លែង -> 😂, Order -> ❤️/🙏, Slip -> 🙏) — ហាមប្រើ 👍 ដាច់ខាត! ឬ null
@@ -2292,6 +2294,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       await finalizePendingTelegramOrder({ bot, pending: pendingPayload });
     } else if (result.type === 'payment') {
       if (botConfig.enablePaymentSlipCheck === false) return;
+      if (result.is_chat_screenshot_slip) return;
 
       const db = loadOrders();
       db.usedSlips = db.usedSlips && typeof db.usedSlips === 'object' ? db.usedSlips : {};
