@@ -96,6 +96,7 @@ export default function JenyBotManagerView({
   const [tgOrderSearch, setTgOrderSearch] = useState('');
   const [tgOrderStatusFilter, setTgOrderStatusFilter] = useState('all');
   const [lightboxSlip, setLightboxSlip] = useState(null);
+  const [selectedGroupDetail, setSelectedGroupDetail] = useState(null);
 
   const [config, setConfig] = useState(() => createDefaultConfig(activeStore));
 
@@ -489,16 +490,82 @@ export default function JenyBotManagerView({
               pendingKhr += khr;
             }
             const gName = s.group_name || 'Telegram Group';
-            const gEntry = groupMap.get(gName) || { name: gName, count: 0, usd: 0, khr: 0 };
+            const gEntry = groupMap.get(gName) || {
+              name: gName,
+              count: 0,
+              verifiedCount: 0,
+              pendingSlipCount: 0,
+              usd: 0,
+              khr: 0,
+              verifiedUsd: 0,
+              verifiedKhr: 0,
+              orderCount: 0,
+              pendingOrderCount: 0,
+              paidOrderCount: 0,
+              ordersTotal: 0,
+              lastAt: s.created_at || '',
+            };
             gEntry.count += 1;
+            if (st === 'verified') {
+              gEntry.verifiedCount += 1;
+              gEntry.verifiedUsd += usd;
+              gEntry.verifiedKhr += khr;
+            } else {
+              gEntry.pendingSlipCount += 1;
+            }
             gEntry.usd += usd;
             gEntry.khr += khr;
+            if (s.created_at && (!gEntry.lastAt || s.created_at > gEntry.lastAt)) {
+              gEntry.lastAt = s.created_at;
+            }
             groupMap.set(gName, gEntry);
           }
         }
+
+        // Merge Telegram Orders into groupMap by group name prefix
+        for (const ord of telegramOrders) {
+          const stOrd = String(ord.status || 'Pending').toLowerCase();
+          if (stOrd === 'cancelled' || stOrd === 'refunded') continue;
+          if (slipDateFilter !== 'all' && ord.created_at) {
+            const dStr = toKhmerDate(ord.created_at);
+            if (slipDateFilter === 'today' && dStr !== todayStr) continue;
+            if (slipDateFilter === 'yesterday' && dStr !== yesterdayStr) continue;
+            if (slipDateFilter === 'month' && !dStr.startsWith(monthPrefix)) continue;
+            if (slipDateFilter === 'custom' && dStr !== slipCustomDate) continue;
+          }
+          const rawGrp = String(ord.customer_name || 'Telegram Group').replace(/\s*\(#\d+\)\s*$/, '').trim() || 'Telegram Group';
+          const matchedKey =
+            Array.from(groupMap.keys()).find(
+              (k) => k.toLowerCase() === rawGrp.toLowerCase() || k.toLowerCase().includes(rawGrp.toLowerCase()) || rawGrp.toLowerCase().includes(k.toLowerCase())
+            ) || rawGrp;
+          const gEntry = groupMap.get(matchedKey) || {
+            name: matchedKey,
+            count: 0,
+            verifiedCount: 0,
+            pendingSlipCount: 0,
+            usd: 0,
+            khr: 0,
+            verifiedUsd: 0,
+            verifiedKhr: 0,
+            orderCount: 0,
+            pendingOrderCount: 0,
+            paidOrderCount: 0,
+            ordersTotal: 0,
+            lastAt: ord.created_at || '',
+          };
+          gEntry.orderCount += 1;
+          if (stOrd === 'pending') gEntry.pendingOrderCount += 1;
+          else gEntry.paidOrderCount += 1;
+          gEntry.ordersTotal += Number(ord.total_amount || 0);
+          if (ord.created_at && (!gEntry.lastAt || ord.created_at > gEntry.lastAt)) {
+            gEntry.lastAt = ord.created_at;
+          }
+          groupMap.set(matchedKey, gEntry);
+        }
+
         const combinedUsd = totalUsd + totalKhr / 4100;
         const groupRows = Array.from(groupMap.values()).sort(
-          (a, b) => b.usd + b.khr / 4100 - (a.usd + a.khr / 4100)
+          (a, b) => b.usd + b.khr / 4100 + b.ordersTotal - (a.usd + a.khr / 4100 + a.ordersTotal)
         );
 
         const verifiedCount = dateFilteredSlips.filter((s) => s.status === 'verified').length;
@@ -569,39 +636,110 @@ export default function JenyBotManagerView({
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50/70 border-b border-slate-100 text-slate-500 font-black">
                       <tr>
-                        <th className="px-4 py-2">ឈ្មោះគ្រុប Telegram</th>
-                        <th className="px-4 py-2 text-center">ចំនួន Slip</th>
-                        <th className="px-4 py-2 text-right">សរុប USD ($)</th>
-                        <th className="px-4 py-2 text-right">សរុប KHR (៛)</th>
-                        <th className="px-4 py-2 text-right">សរុបរួម (~USD)</th>
+                        <th className="px-4 py-2.5">ឈ្មោះគ្រុប Telegram</th>
+                        <th className="px-4 py-2.5 text-center">Orders (សរុប/Pending/Paid)</th>
+                        <th className="px-4 py-2.5 text-right">ថ្លៃបោះដុំ (Orders)</th>
+                        <th className="px-4 py-2.5 text-center">Slips (✅/⏳)</th>
+                        <th className="px-4 py-2.5 text-right">លុយវេរ USD ($)</th>
+                        <th className="px-4 py-2.5 text-right">លុយវេរ KHR (៛)</th>
+                        <th className="px-4 py-2.5 text-right">សរុបវេរ (~USD)</th>
+                        <th className="px-4 py-2.5 text-right">នៅខ្វះ / លើស</th>
+                        <th className="px-4 py-2.5 text-right">សកម្មភាព</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {groupRows.map((g) => (
-                        <tr key={g.name} className="hover:bg-slate-50">
-                          <td className="px-4 py-2 font-bold text-slate-800">
-                            <button
-                              type="button"
-                              onClick={() => setSlipSearch(g.name)}
-                              className="text-left hover:text-indigo-600 cursor-pointer"
-                              title="ចុចដើម្បី Filter តាមគ្រុបនេះ"
-                            >
-                              👥 {g.name}
-                            </button>
-                          </td>
-                          <td className="px-4 py-2 text-center font-black text-slate-700">{g.count}</td>
-                          <td className="px-4 py-2 text-right font-black text-emerald-700">
-                            ${g.usd.toFixed(2)}
-                          </td>
-                          <td className="px-4 py-2 text-right font-black text-blue-700">
-                            {Math.round(g.khr).toLocaleString()}៛
-                          </td>
-                          <td className="px-4 py-2 text-right font-black text-slate-900">
-                            ${(g.usd + g.khr / 4100).toFixed(2)}
-                          </td>
-                        </tr>
-                      ))}
+                      {groupRows.map((g) => {
+                        const paidApprox = g.usd + g.khr / 4100;
+                        const diff = paidApprox - g.ordersTotal;
+                        return (
+                          <tr key={g.name} className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5 font-bold text-slate-800">
+                              <button
+                                type="button"
+                                onClick={() => setSlipSearch(g.name)}
+                                className="text-left hover:text-indigo-600 cursor-pointer block"
+                                title="ចុចដើម្បី Filter តាមគ្រុបនេះ"
+                              >
+                                👥 {g.name}
+                              </button>
+                              {g.lastAt && (
+                                <div className="text-[10px] text-slate-400 font-normal">
+                                  ថ្មីបំផុត: {new Date(g.lastAt).toLocaleString('km-KH')}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-center whitespace-nowrap">
+                              <span className="font-black text-slate-800">{g.orderCount}</span>
+                              <span className="text-[10px] text-slate-500 ml-1">
+                                (<span className="text-amber-700 font-bold">{g.pendingOrderCount}⏳</span> / <span className="text-emerald-700 font-bold">{g.paidOrderCount}✅</span>)
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-black text-slate-800 whitespace-nowrap">
+                              ${g.ordersTotal.toFixed(2)}
+                            </td>
+                            <td className="px-4 py-2.5 text-center whitespace-nowrap">
+                              <span className="font-black text-slate-800">{g.count}</span>
+                              <span className="text-[10px] text-slate-500 ml-1">
+                                (<span className="text-emerald-700 font-bold">{g.verifiedCount}✅</span> / <span className="text-amber-700 font-bold">{g.pendingSlipCount}⏳</span>)
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-black text-emerald-700 whitespace-nowrap">
+                              ${g.usd.toFixed(2)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-black text-blue-700 whitespace-nowrap">
+                              {Math.round(g.khr).toLocaleString()}៛
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-black text-slate-900 whitespace-nowrap">
+                              ${paidApprox.toFixed(2)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-black whitespace-nowrap">
+                              {g.ordersTotal === 0 && paidApprox === 0 ? (
+                                <span className="text-slate-400">-</span>
+                              ) : diff < -0.05 ? (
+                                <span className="text-rose-600">⚠️ ខ្វះ ${Math.abs(diff).toFixed(2)}</span>
+                              ) : diff > 0.05 ? (
+                                <span className="text-emerald-700">➕ លើស ${diff.toFixed(2)}</span>
+                              ) : (
+                                <span className="text-emerald-700">✅ គ្រប់</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedGroupDetail(g.name)}
+                                className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-black cursor-pointer"
+                              >
+                                👁️ មើលលម្អិត
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
+                    <tfoot className="bg-slate-100 border-t-2 border-slate-200 font-black text-slate-900">
+                      <tr>
+                        <td className="px-4 py-2.5">សរុបរួមទាំងអស់ ({groupRows.length} គ្រុប)</td>
+                        <td className="px-4 py-2.5 text-center">
+                          {groupRows.reduce((s, g) => s + g.orderCount, 0)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          ${groupRows.reduce((s, g) => s + g.ordersTotal, 0).toFixed(2)}
+                        </td>
+                        <td className="px-4 py-2.5 text-center">
+                          {groupRows.reduce((s, g) => s + g.count, 0)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right text-emerald-700">
+                          ${totalUsd.toFixed(2)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right text-blue-700">
+                          {Math.round(totalKhr).toLocaleString()}៛
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          ${combinedUsd.toFixed(2)}
+                        </td>
+                        <td className="px-4 py-2.5" colSpan={2}></td>
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
               </div>
@@ -1350,6 +1488,110 @@ export default function JenyBotManagerView({
       </div>
         </>
       )}
+
+      {/* Group Detail Modal */}
+      {selectedGroupDetail && (() => {
+        const gLower = selectedGroupDetail.toLowerCase();
+        const gSlips = telegramSlips.filter((s) =>
+          String(s.group_name || '').toLowerCase().includes(gLower) ||
+          gLower.includes(String(s.group_name || '').toLowerCase())
+        );
+        const gOrders = telegramOrders.filter((o) => {
+          const cleanGrp = String(o.customer_name || '').replace(/\s*\(#\d+\)\s*$/, '').trim().toLowerCase();
+          return cleanGrp && (cleanGrp.includes(gLower) || gLower.includes(cleanGrp));
+        });
+        return (
+          <div
+            onClick={() => setSelectedGroupDetail(null)}
+            className="fixed inset-0 z-[9998] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto p-5 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                <div>
+                  <h3 className="text-base font-black text-slate-900">👥 ព័ត៌មានលម្អិតគ្រុប៖ {selectedGroupDetail}</h3>
+                  <p className="text-xs text-slate-500">
+                    Orders: {gOrders.length} • Slips: {gSlips.length}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedGroupDetail(null)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-bold cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-black text-slate-800">💳 បង្កាន់ដៃ Slip ({gSlips.length})</div>
+                {gSlips.length === 0 ? (
+                  <div className="text-xs text-slate-400 italic">គ្មាន Slip</div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {gSlips.map((s) => (
+                      <div key={s.id} className="border border-slate-200 rounded-xl p-2.5 flex gap-2.5 items-center">
+                        {s.image_url && (
+                          <img
+                            src={s.image_url}
+                            alt="Slip"
+                            onClick={() => setLightboxSlip(s)}
+                            className="w-14 h-16 object-cover rounded-lg border cursor-pointer shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1 text-xs">
+                          <div className="font-black text-slate-900">{s.amount || `$${Number(s.amount_usd || 0).toFixed(2)}`}</div>
+                          <div className="font-mono text-[11px] text-slate-600 truncate">Ref: {s.reference || '-'}</div>
+                          <div className="text-[10px] text-slate-400">{s.transaction_date} {s.transaction_time} • {s.status}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-black text-slate-800">📦 ការកុម្ម៉ង់ ({gOrders.length})</div>
+                {gOrders.length === 0 ? (
+                  <div className="text-xs text-slate-400 italic">គ្មាន Order</div>
+                ) : (
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 border-b text-slate-600 font-black">
+                        <tr>
+                          <th className="px-3 py-2">Order ID</th>
+                          <th className="px-3 py-2">លេខទទួល & ទីតាំង</th>
+                          <th className="px-3 py-2">ទំនិញ</th>
+                          <th className="px-3 py-2 text-right">បោះដុំ</th>
+                          <th className="px-3 py-2 text-center">ស្ថានភាព</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {gOrders.slice(0, 50).map((o) => (
+                          <tr key={o.id || o.order_id}>
+                            <td className="px-3 py-2 font-mono font-bold">{o.order_id}</td>
+                            <td className="px-3 py-2">
+                              <div className="font-bold">{o.phone || '-'}</div>
+                              <div className="text-[10px] text-slate-500">{o.address || '-'}</div>
+                            </td>
+                            <td className="px-3 py-2">
+                              {Array.isArray(o.items) ? o.items.map((i) => `${i.name || ''} x${i.quantity || i.qty || 1}`).join(', ') : '-'}
+                            </td>
+                            <td className="px-3 py-2 text-right font-black text-emerald-700">${Number(o.total_amount || 0).toFixed(2)}</td>
+                            <td className="px-3 py-2 text-center font-bold">{o.status}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Full-size Slip Image Lightbox */}
       {lightboxSlip && (
