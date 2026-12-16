@@ -49,6 +49,7 @@ const customerProfilesByStore = new Map(); // storeId -> Map<userKey, profile>
 const dailyEventsByStore = new Map();      // storeId -> Map<chatId, [{ date, summary }]>
 const insideJokesByStore = new Map();      // storeId -> Map<chatId, string[]>
 const lastActivityByGroup = new Map();     // chatId -> { ts, storeId, title }
+const moodByGroup = new Map();             // chatId -> { emotion, turnsRemaining }
 const dirtyChatHistoryStores = new Set();
 
 function pushGroupHistory(chatId, sender, text, storeId = null) {
@@ -691,17 +692,31 @@ async function reactToTelegramMessage(bot, chatId, messageId, emoji) {
   } catch {}
 }
 
-async function synthesizeKhmerVoice(rawText) {
+async function synthesizeKhmerVoice(rawText, emotion = 'happy') {
   const cleanText = String(rawText || '')
     .replace(/[*_`~]/g, '')
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
   if (!cleanText) return null;
+  const prosodyMap = {
+    excited: { rate: '+8%', pitch: '+8Hz' },
+    surprised: { rate: '+6%', pitch: '+10Hz' },
+    sad: { rate: '-10%', pitch: '-8Hz' },
+    shy: { rate: '-3%', pitch: '+4Hz' },
+    happy: { rate: '+2%', pitch: '+3Hz' },
+  };
+  const prosody = prosodyMap[String(emotion || 'happy').toLowerCase()] || prosodyMap.happy;
   try {
     const tts = new MsEdgeTTS();
     await tts.setMetadata('km-KH-SreymomNeural', OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const { audioStream } = tts.toStream(cleanText.slice(0, 450));
+    let streamObj;
+    try {
+      streamObj = tts.toStream(cleanText.slice(0, 450), prosody);
+    } catch {
+      streamObj = tts.toStream(cleanText.slice(0, 450));
+    }
+    const { audioStream } = streamObj;
     const chunks = [];
     for await (const chunk of audioStream) {
       chunks.push(chunk);
@@ -930,6 +945,11 @@ async function analyzeWithGemini(
     insideJokesList.length > 0
       ? `🎭 ពាក្យញ៉ោះលេង & រឿងកំប្លែងប្រចាំគ្រុប (Inside Jokes)៖ ${insideJokesList.join(' • ')}`
       : '';
+  const curMood = chatContext?.currentMood || null;
+  const moodBlock =
+    curMood?.emotion === 'sad' && curMood.turnsRemaining > 0
+      ? `🥺 អារម្មណ៍បច្ចុប្បន្នរបស់អូន៖ កំពុងអន់ចិត្ត/sad បន្តិច (សល់ ${curMood.turnsRemaining} សារ) — បើគេមិនទាន់លួង សូមនិយាយបែបអន់ចិត្តស្រាលៗគួរឱ្យអាណិត តែបើគេលួង ឬសរសើរ ឬកុម្ម៉ង់អីវ៉ាន់ ទើបញញឹមសប្បាយវិញ!`
+      : '';
 
   const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
   const hourPP = nowPP.getUTCHours();
@@ -955,6 +975,12 @@ async function analyzeWithGemini(
 **ចរិតលក្ខណៈពេលភ្ញៀវនិយាយលេង ឬសួរសុខទុក្ខ (Playful Moods & Humor)៖**
 - បើបងៗភ្ញៀវនិយាយលេង សួរសុខទុក្ខ ញ៉ោះលេង ឬសរសើរ/កំប្លែងជាមួយ ${botName} (ដោយមិនបានសួររឿងទំនិញ) ត្រូវឆ្លើយតបនិយាយលេងទៅវិញបែបរាក់ទាក់ កំប្លែងស្រាលៗ ស្និទ្ធស្នាល ងរង៉ក់តិចៗគួរឱ្យស្រឡាញ់ (ឧ. "ហិហិ បងឯងញ៉ោះអូនទៀតហើយ! ប្រយ័ត្នអូនប្រាប់មេ ${ownerName} ណា 😝") និងធម្មជាតិ **ដោយមិនបាច់ទាញចូលរឿងលក់អីវ៉ាន់ទេ** (លុះត្រាតែភ្ញៀវសួររឿងទំនិញ ឬតម្លៃ ទើបឆ្លើយរឿងអីវ៉ាន់)។
 - អាចយកពាក្យញ៉ោះលេងប្រចាំគ្រុប (Inside Jokes) មកលេងបន្តឱ្យសប្បាយដូចមិត្តភក្តិពិតៗ។
+- **🎭 ប្រព័ន្ធអារម្មណ៍ពិតប្រាកដ (Emotion & Mood Engine)៖** កំណត់ "emotion" ក្នុង JSON តាមស្ថានភាពពិត៖
+  - "excited" (🤩): ពេលម៉ូយកុម្ម៉ង់ច្រើនគូ, ផ្ញើ Slip លឿន, ឬមេ ${ownerName} សរសើរ (ប្រើពាក្យ "យេ៎! 🎉", "ឡូយកប់ស៊េរីបង!")
+  - "surprised" (😲): ពេលម៉ូយទម្លាក់ Order ធំខុសពីធម្មតា, ឃើញរូបប្លែកៗ ឬលឺដំណឹងថ្មីៗ (ប្រើ "អុញ! ពិតមែនហ្អីបង?!", "អូហូ!")
+  - "sad" (🥺): ពេលម៉ូយ Cancel Order, ថាមិនទាន់ទិញ, ឬញ៉ោះបែបអន់ចិត្ត (ប្រើ "ហ៊ឺ... 🥺 អូនសោកស្ដាយណាស់បង")
+  - "shy" (🤭): ពេលគេសរសើរអូនខ្លាំងៗ (ប្រើ "អូយ អៀនណាស់បង 🤭")
+  - "happy" (😊): ពេលនិយាយលេងធម្មតា ឬទទួលបានសារអរគុណ។
 - ពេលភ្ញៀវផ្ញើ Order ឬ Slip វេរលុយ ត្រូវបំពេញ JSON ឱ្យច្បាស់លាស់ និងត្រឹមត្រូវ ១០០% ដដែល។
 ${botConfig.enableVoiceSupport !== false ? '- **សំខាន់៖ អូនចេះនិយាយ និងផ្ញើសារសំឡេង (Voice) ជាភាសាខ្មែររួចហើយ!** បើមានអ្នកសួរថាអូនចេះនិយាយជាសំឡេងអត់ ឬសុំឱ្យអូននិយាយជាសំឡេង ត្រូវឆ្លើយដោយរីករាយថា "ចាសបង! អូនចេះនិយាយជាសំឡេងហើយបង ចាំស្ដាប់សំឡេងអូនណា!" (ហាមនិយាយថាអូនអត់ចេះនិយាយសំឡេងដាច់ខាត!)។' : ''}
 - **ហាមសរសេរពាក្យដូចជា "emojiCute" ឬឈ្មោះ emoji ជាអក្សរអង់គ្លេស!** បើចង់ដាក់ emoji សូមដាក់រូប emoji ផ្ទាល់ (ដូចជា 😊, 🥰, 💖)។
@@ -976,6 +1002,7 @@ ${historyBlock ? `\n💬 ប្រវត្តិសន្ទនាថ្មី�
 ${custProfileBlock ? `\n${custProfileBlock}` : ''}
 ${dailyEventsBlock ? `\n${dailyEventsBlock}` : ''}
 ${insideJokesBlock ? `\n${insideJokesBlock}` : ''}
+${moodBlock ? `\n${moodBlock}` : ''}
 ${replyToText ? `\n↩️ សារដែលភ្ញៀវកំពុង Reply តបទៅ៖ "${replyToText}"` : ''}
 
 បញ្ជីទំនិញពិតរបស់ហាងនេះ៖
@@ -1012,7 +1039,8 @@ ${
 ទម្រង់ JSON៖
 {
   "type": "order" | "payment" | "question" | "edit_order" | "cancel_order" | "profanity" | "ignore",
-  "reaction": "❤️" | "👍" | "😂" | "🙏" | "🔥" | null, // រើស emoji ចុច Reaction លើសារភ្ញៀវ/មេ (ឧ. សរសើរ/មេ -> ❤️, កំប្លែង -> 😂, Order -> 👍, អរគុណ/Slip -> 🙏) ឬ null
+  "emotion": "happy" | "excited" | "surprised" | "sad" | "shy",
+  "reaction": "❤️" | "👍" | "😂" | "🙏" | "🔥" | "🎉" | "😍" | "😢" | "😮" | null, // រើស emoji ចុច Reaction លើសារភ្ញៀវ/មេ (ឧ. សរសើរ/មេ -> ❤️, កំប្លែង -> 😂, Order -> 👍, អរគុណ/Slip -> 🙏, រំភើប -> 🎉, ភ្ញាក់ផ្អើល -> 😮, កើតទុក្ខ -> 😢) ឬ null
   "target_order_number": null, // លេខរៀង Order បើមាន (ឧ. បើគេសរសេរ #17 ដាក់ 17 ឬ null)
   "sku": "កូដ SKU ដែលត្រូវនឹងរូបភាព ឬ null",
   "product_name": "ឈ្មោះទំនិញ ឬ null",
@@ -1901,6 +1929,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     const dailyEvents = storeEvMap.get(String(chatId)) || [];
     const storeJokeMap = insideJokesByStore.get(storeId) || new Map();
     const insideJokes = storeJokeMap.get(String(chatId)) || [];
+    const currentMood = moodByGroup.get(String(chatId)) || null;
     lastActivityByGroup.set(String(chatId), { ts: Date.now(), storeId, title: chatTitle });
     const isBoss = senderUsername === 'sengsoveasna' || /mr\.?\s*sna|បង\s*sna/i.test(senderName);
     const result = await analyzeWithGemini(text, photoBase64, products, voiceData, salesSummary, botConfig, {
@@ -1910,7 +1939,16 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       customerProfile,
       dailyEvents,
       insideJokes,
+      currentMood,
     });
+    const validEmotions = new Set(['happy', 'excited', 'surprised', 'sad', 'shy']);
+    const detectedEmotion = validEmotions.has(result.emotion) ? result.emotion : 'happy';
+    if (detectedEmotion === 'sad') {
+      const prevTurns = currentMood?.emotion === 'sad' ? currentMood.turnsRemaining : 2;
+      moodByGroup.set(String(chatId), { emotion: 'sad', turnsRemaining: Math.max(1, prevTurns - 1) });
+    } else {
+      moodByGroup.set(String(chatId), { emotion: detectedEmotion, turnsRemaining: 1 });
+    }
     if (text) pushGroupHistory(chatId, senderName, text, storeId);
     if (result.inside_joke && String(result.inside_joke).trim() && String(result.inside_joke).toLowerCase() !== 'null') {
       const jk = String(result.inside_joke).trim().slice(0, 100);
@@ -1964,11 +2002,23 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     }
     recordAndMaybeLearnFromCustomer(storeId, text, botConfig).catch(() => {});
 
-    const allowedReactions = new Set(['❤️', '👍', '😂', '🙏', '🔥', '🎉', '😍']);
+    const allowedReactions = new Set(['❤️', '👍', '😂', '🙏', '🔥', '🎉', '😍', '😢', '😮', '💔']);
+    const emotionReactionFallback =
+      detectedEmotion === 'sad'
+        ? '😢'
+        : detectedEmotion === 'surprised'
+        ? '😮'
+        : detectedEmotion === 'excited'
+        ? '🎉'
+        : detectedEmotion === 'shy'
+        ? '😍'
+        : null;
     const chosenReaction = allowedReactions.has(result.reaction)
       ? result.reaction
       : isBoss && result.type !== 'profanity'
       ? '❤️'
+      : emotionReactionFallback
+      ? emotionReactionFallback
       : result.type === 'order'
       ? '👍'
       : result.type === 'payment'
@@ -2419,7 +2469,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         }, 4000);
         let voiceBuf = null;
         try {
-          voiceBuf = await synthesizeKhmerVoice(replyText);
+          voiceBuf = await synthesizeKhmerVoice(replyText, detectedEmotion);
         } finally {
           clearInterval(recTimer);
         }
