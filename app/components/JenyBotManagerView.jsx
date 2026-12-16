@@ -41,7 +41,7 @@ const DEFAULT_EXAMPLES = [
 
 function createDefaultConfig(store) {
   const storeName = store?.name || 'ហាងរបស់យើង';
-  const owner = store?.owner_name || 'បងម្ចាស់ហាង';
+  const owner = store?.owner_name || 'បង SNA';
   return {
     enabled: true,
     botName: 'Jeny',
