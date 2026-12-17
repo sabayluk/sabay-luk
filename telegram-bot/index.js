@@ -2105,6 +2105,14 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     const currentMood = moodByGroup.get(String(chatId)) || null;
     lastActivityByGroup.set(String(chatId), { ts: Date.now(), storeId, title: chatTitle });
     const isBoss = senderUsername === 'sengsoveasna' || /mr\.?\s*sna|បង\s*sna/i.test(senderName);
+    if (senderUsername === 'sengsoveasna' && msg.from?.id) {
+      const bDb = loadOrders();
+      bDb.bossUserIds = bDb.bossUserIds && typeof bDb.bossUserIds === 'object' ? bDb.bossUserIds : {};
+      if (String(bDb.bossUserIds[storeId] || '') !== String(msg.from.id)) {
+        bDb.bossUserIds[storeId] = msg.from.id;
+        saveOrders(bDb);
+      }
+    }
     const result = await analyzeWithGemini(text, photoBase64, products, voiceData, salesSummary, botConfig, {
       recentHistory,
       replyToText,
@@ -2983,6 +2991,15 @@ function enqueueChatTask(chatId, fn) {
       const clickUser = String(query.from?.username || '').toLowerCase();
       const clickFirst = String(query.from?.first_name || '');
       const isBossClicker = clickUser === 'sengsoveasna' || /mr\.?\s*sna|បង\s*sna/i.test(clickFirst);
+      if (clickUser === 'sengsoveasna' && query.from?.id) {
+        const bDb = loadOrders();
+        const bSid = fixedStoreId || groupToStoreIdMap.get(String(cId)) || DEFAULT_STORE_ID;
+        bDb.bossUserIds = bDb.bossUserIds && typeof bDb.bossUserIds === 'object' ? bDb.bossUserIds : {};
+        if (String(bDb.bossUserIds[bSid] || '') !== String(query.from.id)) {
+          bDb.bossUserIds[bSid] = query.from.id;
+          saveOrders(bDb);
+        }
+      }
       if (!isBossClicker) {
         await bot
           .answerCallbackQuery(query.id, {
@@ -3333,6 +3350,120 @@ async function buildNewDayResetMessage(chatId, chatTitle, newDayKey, cfg) {
   );
 }
 
+async function buildOwnerMidnightDigest(storeId, todayKey) {
+  if (!supabase) return null;
+  try {
+    const startMs = new Date(`${todayKey}T00:00:00+07:00`).getTime();
+    const startIso = new Date(startMs).toISOString();
+    const endIso = new Date(startMs + 86400000).toISOString();
+
+    const { data: allOrders } = await supabase
+      .from('orders')
+      .select('order_id, customer_name, total_amount, status, items')
+      .eq('store_id', storeId)
+      .gte('created_at', startIso)
+      .lt('created_at', endIso)
+      .limit(500);
+
+    const orders = (allOrders || []).filter((o) => String(o.status || '').toLowerCase() !== 'cancelled');
+    let totalQty = 0;
+    let totalWholesale = 0;
+    let pendingWholesale = 0;
+    let paidCount = 0;
+    let pendingCount = 0;
+    const perGroup = new Map();
+
+    for (const o of orders) {
+      const amt = Number(o.total_amount || 0);
+      const isPaid = ['completed', 'paid', 'delivered'].includes(String(o.status || '').toLowerCase());
+      let oQty = 0;
+      if (Array.isArray(o.items) && o.items.length > 0) {
+        for (const it of o.items) oQty += Number(it?.qty || 1);
+      } else {
+        oQty = 1;
+      }
+      totalQty += oQty;
+      totalWholesale += amt;
+      if (isPaid) paidCount++;
+      else {
+        pendingCount++;
+        pendingWholesale += amt;
+      }
+
+      const m = String(o.order_id || '').match(/^TG-(\d+)-/);
+      const gKey = m ? `-${m[1]}` : 'website';
+      const gTitle = m
+        ? String(o.customer_name || gKey).replace(/\s*\(#\d+\)\s*$/, '').trim()
+        : 'Website / POS';
+      const prev = perGroup.get(gKey) || { title: gTitle, orders: 0, qty: 0, total: 0, pending: 0 };
+      prev.orders++;
+      prev.qty += oQty;
+      prev.total += amt;
+      if (!isPaid) prev.pending += amt;
+      perGroup.set(gKey, prev);
+    }
+
+    const { data: sRow } = await supabase.from('stores').select('settings').eq('id', storeId).maybeSingle();
+    const allSlips = Array.isArray(sRow?.settings?.telegram_slips) ? sRow.settings.telegram_slips : [];
+    const todaySlips = allSlips.filter((s) => s && s.status !== 'rejected' && s.status !== 'duplicate' && s.transaction_date === todayKey);
+
+    let slipUsd = 0;
+    let slipKhr = 0;
+    for (const s of todaySlips) {
+      const rawA = String(s.amount || '');
+      const isK = String(s.currency || '').toUpperCase() === 'KHR' || rawA.includes('៛');
+      const rawN = parseFloat(rawA.replace(/[^0-9.]/g, '')) || 0;
+      const usdVal = isK ? (Number(s.amount_usd) || rawN / 4100) : (Number(s.amount_usd) || rawN);
+      if (isK) slipKhr += rawN > 0 ? rawN : Math.round(usdVal * 4100);
+      else slipUsd += usdVal;
+    }
+
+    // Breakdown of bank notifications received today (ABA / Wing / ACLEDA)
+    const db = loadOrders();
+    const bankNotifs = (Array.isArray(db.bankNotifications) ? db.bankNotifications : []).filter(
+      (b) => b.storeId === storeId && b.dateKey === todayKey
+    );
+    let abaTotal = 0;
+    let wingTotal = 0;
+    let acledaTotal = 0;
+    for (const b of bankNotifs) {
+      const raw = String(b.rawText || '');
+      const val = Number(b.amount || 0);
+      if (/wing/i.test(raw)) wingTotal += val;
+      else if (/acleda/i.test(raw)) acledaTotal += val;
+      else abaTotal += val;
+    }
+    const bankTotal = abaTotal + wingTotal + acledaTotal;
+    const totalPaidApprox = slipUsd + slipKhr / 4100;
+    const oweAmt = Math.max(pendingWholesale, totalWholesale - Math.max(totalPaidApprox, bankTotal) > 0 ? totalWholesale - Math.max(totalPaidApprox, bankTotal) : 0);
+
+    const groupLines = Array.from(perGroup.values())
+      .sort((a, b) => b.qty - a.qty)
+      .slice(0, 12)
+      .map((g) => `• ${g.title}: **${g.qty} គូ** ($${g.total.toFixed(2)}${g.pending > 0 ? ` | ខ្វះ $${g.pending.toFixed(2)}` : ' ✅'})`)
+      .join('\n');
+
+    return (
+      `🧾 **របាយការណ៍សរុបគ្រប់គ្រុបប្រចាំថ្ងៃ (${todayKey})**\n` +
+      `👑 ផ្ញើជូនមេ SNA (@sengsoveasna)\n` +
+      `━━━━━━━━━━━━━━━━━━\n` +
+      `📦 កុម្ម៉ង់សរុប៖ **${orders.length} Order** (${paidCount} Paid ✅ | ${pendingCount} Pending ⏳)\n` +
+      `👟 ទំនិញលក់បានសរុប៖ **${totalQty} គូ/មុខ**\n` +
+      `💰 ថ្លៃបោះដុំសរុប៖ **$${totalWholesale.toFixed(2)}**\n` +
+      `🏦 លុយចូលគ្រុបធនាគារ៖\n` +
+      `   • ABA: **$${abaTotal.toFixed(2)}**\n` +
+      `   • Wing: **$${wingTotal.toFixed(2)}**\n` +
+      `   • ACLEDA: **$${acledaTotal.toFixed(2)}**\n` +
+      `   • សរុបធនាគារ៖ **$${bankTotal.toFixed(2)}**\n` +
+      `💳 វេរតាម Slip ថ្ងៃនេះ៖ **$${slipUsd.toFixed(2)}**${slipKhr > 0 ? ` + **${Math.round(slipKhr).toLocaleString()}៛**` : ''}\n` +
+      `⚠️ នៅខ្វះ / ជំពាក់សរុប៖ **$${oweAmt.toFixed(2)}**\n` +
+      (groupLines ? `\n📋 **តាមគ្រុបនីមួយៗ៖**\n${groupLines}` : '')
+    );
+  } catch {
+    return null;
+  }
+}
+
 async function runDailyGroupSummaryCheck() {
   if (!supabase) return;
   const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
@@ -3406,6 +3537,19 @@ async function runDailyGroupSummaryCheck() {
         const resetMsg = await buildNewDayResetMessage(gid, chatTitles.get(gid) || gid, newDayKey, cfg);
         await botInst.sendMessage(gid, resetMsg, { parse_mode: 'Markdown' }).catch(() => {});
         db.newDayResetSent[resetKey] = new Date().toISOString();
+        changed = true;
+      }
+    }
+
+    // Send Owner Midnight Digest (all groups combined) directly to Boss SNA
+    db.ownerDigestSent = db.ownerDigestSent && typeof db.ownerDigestSent === 'object' ? db.ownerDigestSent : {};
+    const digestKey = `${storeId}:${todayKey}`;
+    const bossTargetId = cfg.bossTelegramChatId || db.bossUserIds?.[storeId];
+    if (bossTargetId && !db.ownerDigestSent[digestKey]) {
+      const digestMsg = await buildOwnerMidnightDigest(storeId, todayKey);
+      if (digestMsg) {
+        await botInst.sendMessage(bossTargetId, digestMsg, { parse_mode: 'Markdown' }).catch(() => {});
+        db.ownerDigestSent[digestKey] = new Date().toISOString();
         changed = true;
       }
     }
