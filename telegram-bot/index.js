@@ -1579,6 +1579,30 @@ async function processIncomingBankNotification({ botInst, storeId, text, msgDate
     db.bankNotifications = db.bankNotifications.slice(-500);
   }
 
+  // Push live bank voice alert to Supabase so the open Dashboard speaks it out loud immediately
+  if (supabase && Date.now() - alertTime.getTime() < 5 * 60 * 1000) {
+    try {
+      const { data: sRow } = await supabase.from('stores').select('settings').eq('id', storeId).maybeSingle();
+      const curSettings = sRow?.settings && typeof sRow.settings === 'object' ? sRow.settings : {};
+      await supabase
+        .from('stores')
+        .update({
+          settings: {
+            ...curSettings,
+            latest_bank_voice_alert: {
+              id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              amountUsd: parsedUsd,
+              amountKhr: parsedKhr,
+              reference: parsedRef || parsedApv || '',
+              createdAt: alertTime.toISOString(),
+            },
+          },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', storeId);
+    } catch (_) {}
+  }
+
   // Reverse Auto-Verify: check if any member sent a Slip within the last 10 hours waiting for this bank alert
   db.pendingBankSlips = Array.isArray(db.pendingBankSlips) ? db.pendingBankSlips : [];
   const cutoffMs = Date.now() - 10 * 3600 * 1000;

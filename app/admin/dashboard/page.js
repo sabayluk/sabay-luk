@@ -20925,6 +20925,104 @@ export default function UnifiedAdminDashboard() {
   const [searchOrder, setSearchOrder] = useState('');
   const [selectedOrderIds, setSelectedOrderIds] = useState([]);
   const [isBulkUpdatingOrders, setIsBulkUpdatingOrders] = useState(false);
+  const [bankVoiceAlertEnabled, setBankVoiceAlertEnabled] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    return localStorage.getItem('sabay_bank_voice_alert') !== 'off';
+  });
+  const lastSpokenBankAlertIdRef = useRef(null);
+
+  const speakBankPaymentAlert = (alertObj, isTest = false) => {
+    if (typeof window === 'undefined') return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        const playTone = (freq, start, dur) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
+          gain.gain.setValueAtTime(0.18, ctx.currentTime + start);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + start);
+          osc.stop(ctx.currentTime + start + dur);
+        };
+        playTone(587.33, 0, 0.18);
+        playTone(880, 0.14, 0.35);
+      }
+    } catch (_) {}
+
+    const usd = Number(alertObj?.amountUsd || 0);
+    const khr = Number(alertObj?.amountKhr || 0);
+    const amtPhrase = isTest
+      ? 'បើកសំឡេងប្រកាសលុយចូលរួចរាល់'
+      : usd > 0
+      ? `ទទួលបានទឹកប្រាក់ ${Number.isInteger(usd) ? usd : usd.toFixed(2)} ដុល្លារ`
+      : khr > 0
+      ? `ទទួលបានទឹកប្រាក់ ${khr.toLocaleString()} រៀល`
+      : 'ទទួលបានទឹកប្រាក់ថ្មី';
+
+    if (!isTest) {
+      const disp = usd > 0 ? `$${usd.toFixed(2)}` : `${khr.toLocaleString()}៛`;
+      setToastNotification?.(`💰 លុយចូលគ្រុបធនាគារ៖ ${disp}!`);
+    }
+
+    try {
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(amtPhrase);
+        utter.lang = 'km-KH';
+        utter.rate = 0.95;
+        const voices = window.speechSynthesis.getVoices() || [];
+        const kmVoice = voices.find((v) => /km/i.test(v.lang));
+        if (kmVoice) utter.voice = kmVoice;
+        window.speechSynthesis.speak(utter);
+      }
+    } catch (_) {}
+  };
+
+  useEffect(() => {
+    const sid = activeStoreId || 'store_default_sabayluk';
+    if (!bankVoiceAlertEnabled || !supabase) return;
+
+    const handleAlertPayload = (alertObj) => {
+      if (!alertObj?.id || lastSpokenBankAlertIdRef.current === alertObj.id) return;
+      const ageMs = Date.now() - new Date(alertObj.createdAt || 0).getTime();
+      if (ageMs > 2 * 60 * 1000) {
+        lastSpokenBankAlertIdRef.current = alertObj.id;
+        return;
+      }
+      lastSpokenBankAlertIdRef.current = alertObj.id;
+      speakBankPaymentAlert(alertObj, false);
+    };
+
+    const channel = supabase
+      .channel(`bank-voice-alert-${sid}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'stores', filter: `id=eq.${sid}` },
+        (payload) => {
+          const alertObj = payload?.new?.settings?.latest_bank_voice_alert;
+          if (alertObj) handleAlertPayload(alertObj);
+        }
+      )
+      .subscribe();
+
+    const pollTimer = setInterval(async () => {
+      try {
+        const { data } = await supabase.from('stores').select('settings').eq('id', sid).maybeSingle();
+        const alertObj = data?.settings?.latest_bank_voice_alert;
+        if (alertObj) handleAlertPayload(alertObj);
+      } catch (_) {}
+    }, 5000);
+
+    return () => {
+      clearInterval(pollTimer);
+      supabase.removeChannel(channel);
+    };
+  }, [activeStoreId, bankVoiceAlertEnabled]);
 
   const handleBulkUpdateOrders = async (targetIds, newStatus) => {
     const ids = Array.from(new Set((targetIds || []).filter(Boolean)));
@@ -22364,6 +22462,26 @@ export default function UnifiedAdminDashboard() {
                 >
                   <span>🖨️</span>
                   <span>Auto-Print ដឹកជញ្ជូន: {autoPrintDeliveryCard ? 'បើក ✅' : 'បិទ'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !bankVoiceAlertEnabled;
+                    setBankVoiceAlertEnabled(next);
+                    if (typeof window !== 'undefined') {
+                      localStorage.setItem('sabay_bank_voice_alert', next ? 'on' : 'off');
+                    }
+                    if (next) speakBankPaymentAlert({ amountUsd: 10 }, true);
+                  }}
+                  className={`px-3 py-2 rounded-xl sm:rounded-2xl text-xs font-black border transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                    bankVoiceAlertEnabled
+                      ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm'
+                      : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
+                  }`}
+                  title="បើក/បិទ សំឡេងប្រកាស Auto ពេលលុយចូលគ្រុបធនាគារ"
+                >
+                  <span>{bankVoiceAlertEnabled ? '🔊' : '🔇'}</span>
+                  <span>សំឡេងលុយចូល: {bankVoiceAlertEnabled ? 'បើក ✅' : 'បិទ'}</span>
                 </button>
                 <div className="relative flex items-center w-full sm:w-72 md:w-80 shrink-0">
                 <input
