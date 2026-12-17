@@ -20984,7 +20984,7 @@ export default function UnifiedAdminDashboard() {
   };
 
   useEffect(() => {
-    const sid = activeStoreId || 'store_default_sabayluk';
+    const sid = activeStore?.id || 'store_default_sabayluk';
     if (!bankVoiceAlertEnabled || !supabase) return;
 
     const handleAlertPayload = (alertObj) => {
@@ -21022,7 +21022,7 @@ export default function UnifiedAdminDashboard() {
       clearInterval(pollTimer);
       supabase.removeChannel(channel);
     };
-  }, [activeStoreId, bankVoiceAlertEnabled]);
+  }, [activeStore?.id, bankVoiceAlertEnabled]);
 
   const handleBulkUpdateOrders = async (targetIds, newStatus) => {
     const ids = Array.from(new Set((targetIds || []).filter(Boolean)));
