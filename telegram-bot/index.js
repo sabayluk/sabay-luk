@@ -2424,10 +2424,36 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       }
 
       if (!isDuplicate && result.transaction_date && result.transaction_date !== todayKey) {
+        const oldSlipToken = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        db.pendingBankSlips = Array.isArray(db.pendingBankSlips) ? db.pendingBankSlips : [];
+        db.pendingBankSlips.push({
+          token: oldSlipToken,
+          storeId,
+          chatId,
+          replyToMessageId: msg.message_id,
+          slipAmt,
+          refRaw,
+          dateKey: result.transaction_date,
+          createdAt: new Date().toISOString(),
+        });
+        if (db.pendingBankSlips.length > 100) {
+          db.pendingBankSlips = db.pendingBankSlips.slice(-100);
+        }
+        saveOrders(db);
         await bot.sendMessage(
           chatId,
           `⚠️ Slip ថ្ងៃចាស់ 📅 ថ្ងៃខែ៖ ${result.transaction_date}${result.transaction_time ? ` ${result.transaction_time}` : ''} ហាងមិនទទួល ⚠️\n🔔 @sengsoveasna សូមបងពិនិត្យ 👀🙏`,
-          { reply_to_message_id: msg.message_id }
+          {
+            reply_to_message_id: msg.message_id,
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  { text: '✅ Approve', callback_data: `slip_ok:${oldSlipToken}` },
+                  { text: '❌ Reject', callback_data: `slip_bad:${oldSlipToken}` },
+                ],
+              ],
+            },
+          }
         );
         return;
       }
