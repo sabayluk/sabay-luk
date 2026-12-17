@@ -2184,19 +2184,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         (!result.sku && !result.product_name && !photoBase64);
 
       if (isTooUnclearOrder) {
-        const missList = [];
-        if (!result.sku && !result.product_name && !photoBase64) missList.push('📦 រូបភាព ឬកូដម៉ូតទំនិញ');
-        if (!result.phone) missList.push('📞 លេខទូរស័ព្ទ');
-        if (!result.size) missList.push('👟 Size');
-        if (!result.location) missList.push('📍 ទីតាំងដឹកជញ្ជូន');
-        await bot.sendMessage(
-          chatId,
-          `⚠️ **ការកុម្ម៉ង់នៅមិនទាន់ច្បាស់លាស់ទេបង!**\n` +
-            (result.unclear_reason ? `📌 មូលហេតុ៖ ${result.unclear_reason}\n` : '') +
-            (missList.length > 0 ? `👉 សូមបងជួយបញ្ជាក់បន្ថែម៖ ${missList.join(' • ')}\n` : '') +
-            `🙏 សូមបងផ្ញើព័ត៌មានឱ្យច្បាស់ម្ដងទៀត ដើម្បីអូនកត់ត្រាបានត្រឹមត្រូវ ១០០% ចា៎!`,
-          { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }
-        );
+        // Stay silent when order details are unclear or unrecognized
         return;
       }
 
