@@ -2425,9 +2425,11 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
       let reply = isDuplicate
         ? `🚨 **ប្រយ័ត្ន៖ Slip ស្ទួន / Slip ចាស់!**\n📌 លេខ Ref \`${refRaw}\` ធ្លាប់បានប្រើរួចហើយ${prevUsed?.date ? ` (កាលពីថ្ងៃ ${prevUsed.date})` : ''}!\n👉 @sengsovesna សូមបងពិនិត្យ 🙏`
+        : bankMatched
+        ? ''
         : `💳 **ទទួលបានវិក្កយបត្របង់ប្រាក់!**\n`;
 
-      if (!isDuplicate) {
+      if (!isDuplicate && !bankMatched) {
         if (result.amount) {
           reply += isKHR
             ? `💰 ចំនួន៖ ${rawNum.toLocaleString()}៛ (≈ $${slipAmt.toFixed(2)})\n`
@@ -2478,7 +2480,15 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
       let pendingSlipToken = '';
       if (!isDuplicate && bankMatched) {
-        reply += `✅ **បានបង់ប្រាក់ជោគជ័យ!** 🎉✨ — ផ្ទៀងផ្ទាត់ឃើញលុយចូលក្នុងគ្រុបធនាគាររួចរាល់!\n🙏 អរគុណច្រើនបង! 💐💖\n`;
+        const amtDisplay = result.amount
+          ? isKHR
+            ? `${rawNum.toLocaleString()}៛ (≈ $${slipAmt.toFixed(2)})`
+            : result.amount
+          : `$${slipAmt.toFixed(2)}`;
+        const datePart = result.transaction_date
+          ? `📅 ថ្ងៃខែ៖ ${result.transaction_date}${result.transaction_time ? ` ${result.transaction_time}` : ''}${result.transaction_date !== todayKey ? ` ⚠️ (Slip ថ្ងៃចាស់ ថ្ងៃនេះ ${todayKey})` : ' ✅'}\n`
+          : '';
+        reply = `💰ទទួលបាន  ${amtDisplay}✅\n${datePart}✅ **បានបង់ប្រាក់ជោគជ័យ!** 🎉` + (reply ? `\n${reply}` : '');
       } else if (!isDuplicate && !isBlurrySlip && slipAmt > 0) {
         pendingSlipToken = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         db.pendingBankSlips = Array.isArray(db.pendingBankSlips) ? db.pendingBankSlips : [];
