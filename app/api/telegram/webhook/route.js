@@ -357,7 +357,7 @@ export async function POST(request) {
     if (!calledJeny && !looksLikeOrderOrAction) return NextResponse.json({ ok: true });
 
     if (await isGroupAdmin(BOT_TOKEN, chatId, msg)) {
-      if (!hasAdminCommandSignal(text, msg)) return NextResponse.json({ ok: true });
+      if (!hasAdminCommandSignal(text, msg) && !looksLikeOrderOrAction) return NextResponse.json({ ok: true });
     }
 
     if (/^\/(report|summary)\b/i.test(text.trim())) {

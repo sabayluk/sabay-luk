@@ -1688,7 +1688,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       );
       return;
     }
-    if (!hasAdminCommandSignal(text, msg)) {
+    if (!hasAdminCommandSignal(text, msg) && !looksLikeOrderOrAction) {
       return;
     }
   }
