@@ -20925,6 +20925,7 @@ export default function UnifiedAdminDashboard() {
   const [searchOrder, setSearchOrder] = useState('');
   const [selectedOrderIds, setSelectedOrderIds] = useState([]);
   const [isBulkUpdatingOrders, setIsBulkUpdatingOrders] = useState(false);
+  const [showVipLeaderboard, setShowVipLeaderboard] = useState(true);
   const [bankVoiceAlertEnabled, setBankVoiceAlertEnabled] = useState(() => {
     if (typeof window === 'undefined') return true;
     return localStorage.getItem('sabay_bank_voice_alert') !== 'off';
@@ -22427,6 +22428,105 @@ export default function UnifiedAdminDashboard() {
             )}
           </div>
         )}
+
+        {/* 🏆 VIP LEADERBOARD (TOP SELLING MEMBERS / GROUPS) */}
+        {(() => {
+          const validOrders = (filteredOrders || []).filter(
+            (o) => !['Cancelled', 'Refunded'].includes(o.status)
+          );
+          if (validOrders.length === 0) return null;
+          const vipMap = new Map();
+          for (const o of validOrders) {
+            const rawName = String(o.customer_name || o.phone || 'អតិថិជនទូទៅ').trim();
+            const cleanName = String(o.order_id || '').startsWith('TG-')
+              ? rawName.replace(/\s*\(#\d+\)\s*$/, '').trim()
+              : rawName;
+            const prev = vipMap.get(cleanName) || { name: cleanName, orders: 0, qty: 0, total: 0, paid: 0 };
+            const itemsArr = (Array.isArray(o.items) ? o.items : []).filter(
+              (it) => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && (it.name || it.title)
+            );
+            const oQty = itemsArr.length > 0 ? itemsArr.reduce((s, it) => s + (Number(it.qty) || 1), 0) : 1;
+            prev.orders += 1;
+            prev.qty += oQty;
+            prev.total += Number(o.total_amount || 0);
+            if (['Completed', 'Paid', 'Delivered'].includes(o.status)) prev.paid += 1;
+            vipMap.set(cleanName, prev);
+          }
+          const topVips = Array.from(vipMap.values())
+            .sort((a, b) => b.qty - a.qty || b.total - a.total)
+            .slice(0, 5);
+          if (topVips.length === 0) return null;
+          const medals = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣'];
+          const copyLeaderboard = () => {
+            const text =
+              `🏆 ចំណាត់ថ្នាក់សមាជិកលក់ដាច់ (${getPeriodLabel()})\n` +
+              `━━━━━━━━━━━━━━━━━━\n` +
+              topVips
+                .map((v, idx) => `${medals[idx] || `#${idx + 1}`} ${v.name} — ${v.qty} គូ (${v.orders} Order | $${v.total.toFixed(2)})`)
+                .join('\n');
+            navigator.clipboard?.writeText(text).then(() => {
+              setToastNotification?.('📋 បាន Copy តារាងចំណាត់ថ្នាក់ VIP រួចរាល់!');
+              setTimeout(() => setToastNotification?.(null), 3000);
+            });
+          };
+          return (
+            <div className="bg-gradient-to-r from-amber-50 via-yellow-50/70 to-orange-50 rounded-3xl border border-amber-200/80 shadow-sm p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-xl">🏆</span>
+                  <div>
+                    <h3 className="text-sm font-black text-amber-950">ចំណាត់ថ្នាក់សមាជិកលក់ដាច់ (VIP Leaderboard)</h3>
+                    <p className="text-[11px] font-bold text-amber-700/80">តាមរយៈពេល៖ {getPeriodLabel()}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={copyLeaderboard}
+                    className="px-3 py-1.5 rounded-xl text-xs font-black bg-white hover:bg-amber-100 text-amber-900 border border-amber-200 shadow-2xs transition cursor-pointer"
+                  >
+                    📋 Copy តារាង
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowVipLeaderboard((v) => !v)}
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-black bg-white/80 hover:bg-white text-amber-800 border border-amber-200 transition cursor-pointer"
+                  >
+                    {showVipLeaderboard ? 'លាក់ ▲' : 'បង្ហាញ ▼'}
+                  </button>
+                </div>
+              </div>
+              {showVipLeaderboard && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                  {topVips.map((v, idx) => (
+                    <div
+                      key={v.name}
+                      className={`rounded-2xl p-3 border transition ${
+                        idx === 0
+                          ? 'bg-white border-amber-400 shadow-sm ring-1 ring-amber-300/60'
+                          : 'bg-white/85 border-amber-200/70'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5 mb-1">
+                        <span className="text-base">{medals[idx] || `#${idx + 1}`}</span>
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                          {v.qty} គូ
+                        </span>
+                      </div>
+                      <p className="text-xs font-black text-gray-900 truncate" title={v.name}>
+                        {v.name}
+                      </p>
+                      <div className="mt-1 flex items-center justify-between text-[11px] font-bold text-gray-500">
+                        <span>{v.orders} Order</span>
+                        <span className="text-emerald-700 font-black">${v.total.toFixed(2)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* ⭐️ MAIN DATA TABLE (SALES ORDERS) ⭐️ */}
         <div className="bg-white rounded-3xl shadow-sm border border-gray-200 overflow-hidden">
