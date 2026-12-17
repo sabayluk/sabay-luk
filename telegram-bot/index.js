@@ -1471,13 +1471,10 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
         .reduce((s, o) => s + (Number(o.price) || 0), 0);
     }
 
-    const unpaidFmt = fmtP(groupUnpaidTotal);
     reply =
       `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់\n` +
       `📦 ចំនួនសរុប៖ **${groupTotalItems} ទំនិញ**\n` +
-      `━━━━━━━━━━━━━━━━━━\n` +
-      `💰 សូមបងវេរថ្លៃបោះដុំ **$${wholesaleFmt}** មកជាមុន ដើម្បីហាងរៀបចំទំនិញជូនចា៎! ✨\n` +
-      `💵 ប្រាក់មិនទាន់បានបង់លុយសរុប៖ **$${unpaidFmt}**`;
+      `━━━━━━━━━━━━━━━━━━`;
   }
 
   // Missing-Info & Invalid Phone Error Resolver
