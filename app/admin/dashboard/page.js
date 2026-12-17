@@ -53866,7 +53866,7 @@ export default function UnifiedAdminDashboard() {
               </div>
 
               {/* Right: Live Preview */}
-              <div className="flex flex-col items-center justify-center bg-slate-100 border border-slate-200 rounded-2xl p-4">
+              <div className="flex flex-col items-center justify-center bg-slate-100 border border-slate-200 rounded-2xl p-4 lg:sticky lg:top-2 lg:self-start">
                 <div className="w-full flex flex-wrap items-center justify-between gap-2 mb-3">
                   <span className="text-[11px] font-black text-slate-500 uppercase tracking-wider">
                     Live Preview (
