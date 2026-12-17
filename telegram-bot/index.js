@@ -1076,7 +1076,7 @@ ${
   "transaction_date": "កាលបរិច្ឆេទ YYYY-MM-DD បើជា payment ឬ null",
   "transaction_time": "ម៉ោង HH:mm បើជា payment ឬ null",
   "missing_info": ["បញ្ជីព័ត៌មានដែលខ្វះ"],
-  "send_product_skus": ["បញ្ជី SKU (យ៉ាងច្រើន ${maxPhotos}) បើម៉ូយសុំមើលរូបភាពទំនិញ ឬសួរថាមានម៉ូតអីខ្លះ"],
+  "send_product_skus": ["បញ្ជី SKU (យ៉ាងច្រើន ${maxPhotos}) បើម៉ូយសុំមើលរូបភាពទំនិញ, សួរថាមានម៉ូតអីខ្លះ, ឬសួររកម៉ូតតាម Size (ឧ. មានម៉ូតអីខ្លះនៅសល់ Size 42?)"],
   "user_memory_note": "កំណត់ត្រាខ្លី ១ ប្រយោគជាភាសាខ្មែរ បើម៉ូយនិយាយរឿងផ្ទាល់ខ្លួន សុខភាព ចំណូលចិត្ត ឈ្មោះហៅក្រៅ ឬរឿងកំប្លែងគួរចងចាំទុកថ្ងៃក្រោយ (ឧ. 'ថាឈឺក្បាល', 'ចូលចិត្តពណ៌ខ្មៅ') ឬ null",
   "inside_joke": "ឃ្លាកំប្លែង ឬពាក្យញ៉ោះលេងខ្លី ១ ឃ្លាប្រចាំគ្រុបដែលអាចយកទៅលេងបន្តថ្ងៃក្រោយ (បើមាន) ឬ null",
   "escalate_to_boss": { "reason": "សង្ខេបមូលហេតុ/បញ្ហា", "phone": "លេខទូរស័ព្ទ ឬ null", "suggested_options": "ជម្រើសដំណោះស្រាយ ១-២ ចំណុចសម្រាប់មេ" }, // ដាក់ null បើមិនមែនជាករណីស្មុគស្មាញត្រូវជូនមេ
@@ -2869,7 +2869,12 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         `ចាសបង! អូននៅទីនេះជួយបងជានិច្ច តើបងចង់សួរព័ត៌មានអំពីទំនិញណាមួយដែរទេបង? 😊`;
       pushGroupHistory(chatId, botConfig.botName || 'Jeny', replyText, storeId);
 
-      const asksPhotoOrSku = /រូប|photo|pic|image|កូដ|sku|[a-z]{1,4}-\d{2,4}/i.test(text || '');
+      const sizeQueryMatch = String(text || '').match(/(?:size|ទំហំ|លេខ)\s*([2-5]\d)/i);
+      const askedSize = sizeQueryMatch ? sizeQueryMatch[1] : null;
+      const asksPhotoOrSku =
+        /រូប|photo|pic|image|កូដ|sku|ម៉ូតអីខ្លះ|មានម៉ូត|សល់\s*(?:size|លេខ|ទំហំ)|[a-z]{1,4}-\d{2,4}/i.test(text || '') ||
+        Boolean(askedSize && /មាន|សល់|ម៉ូត|អត់|\?/i.test(text || '')) ||
+        (Array.isArray(result.send_product_skus) && result.send_product_skus.length > 0);
       const replyMode = botConfig.enableVoiceSupport === false ? 'text_only' : (botConfig.replyMode || 'voice_only');
       let sentVoice = false;
 
@@ -2913,14 +2918,39 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
             candidateSkus.add(p.sku);
           }
         }
-        const skusToSend = Array.from(candidateSkus).slice(0, 2);
+        // Instant Size-to-Photo Finder: add real in-stock products matching askedSize
+        const sizeQtyBySku = new Map();
+        if (askedSize) {
+          for (const p of products) {
+            if (!p.sku || !p.image_url) continue;
+            if (Array.isArray(p.variants) && p.variants.length > 0) {
+              const v = p.variants.find((vr) => String(vr.size || '').trim() === askedSize && Number(vr.stock_qty ?? vr.qty ?? 0) > 0);
+              if (v) {
+                candidateSkus.add(p.sku);
+                sizeQtyBySku.set(p.sku.toLowerCase(), Number(v.stock_qty ?? v.qty ?? 0));
+              }
+            } else if (Number(p.stock_qty || 0) > 0 && String(p.size || '').split(/[,/\s]+/).map((s) => s.trim()).includes(askedSize)) {
+              candidateSkus.add(p.sku);
+              sizeQtyBySku.set(p.sku.toLowerCase(), Number(p.stock_qty || 0));
+            }
+          }
+        }
+        const maxSendPhotos = Math.max(1, Math.min(6, Number(botConfig.maxPhotosToSend) || 4));
+        const skusToSend = Array.from(candidateSkus).slice(0, maxSendPhotos);
         for (const sku of skusToSend) {
           const prod = products.find((p) => p.sku && p.sku.toLowerCase() === String(sku).toLowerCase());
           if (prod && prod.image_url) {
             const displayPrice = botConfig.prioritizeWholesale
               ? prod.wholesale_price ?? prod.price ?? 0
               : prod.price ?? 0;
-            const cap = `📦 ${prod.name} (${prod.sku})\n💵 តម្លៃ៖ $${displayPrice}${prod.size ? `\n👟 Size៖ ${prod.size}` : ''}`;
+            const priceLabel = botConfig.prioritizeWholesale ? 'តម្លៃបោះដុំ' : 'តម្លៃ';
+            const sizeStock = askedSize ? sizeQtyBySku.get(prod.sku.toLowerCase()) : null;
+            const sizeLine = askedSize
+              ? `\n👟 Size ${askedSize}៖ ${sizeStock != null ? `នៅសល់ ${sizeStock} គូ ✅` : prod.size || askedSize}`
+              : prod.size
+              ? `\n👟 Size៖ ${prod.size}`
+              : '';
+            const cap = `📦 ${prod.name} (${prod.sku})\n💵 ${priceLabel}៖ $${displayPrice}${sizeLine}`;
             await bot.sendPhoto(chatId, prod.image_url, { caption: cap, reply_to_message_id: msg.message_id }).catch(() => {});
           }
         }
