@@ -20299,7 +20299,16 @@ export default function UnifiedAdminDashboard() {
     brandSub: 'POS',
     title: 'Delivery Card',
     senderPhone: '',
-    groupSenderPhones: [],
+    groupSenderPhones: [
+      { groupKey: '01 VIP SNA សមាជិកបោះដុំ', phone: '096 720 55 22' },
+      { groupKey: '02VIP Socheat សមាជិកបោះដុំ', phone: '010 777 659' },
+      { groupKey: 'New 05VIP Sopheak សមាជិកបោះដុំ', phone: '086 625 427' },
+      { groupKey: '04VIP Seyha សមាជិកបោះដុំ', phone: '081 488 696' },
+      { groupKey: 'New 06VIP Vichet សមាជិកបោះដុំ', phone: '010 264 155' },
+      { groupKey: 'New 08VIP SokVanak សមាជិកបោះដុំ', phone: '096 666 49 68' },
+      { groupKey: '34VIP Tyda សមាជិកបោះដុំ', phone: '010 597 686' },
+      { groupKey: '35 VIP b Lin សមាជិកបោះដុំ', phone: '010 597 686' },
+    ],
     social1: '📘 Sabayluk POS',
     social2: '🎵 Sabayluk POS',
     social3: '▶️ Sabayluk POS',
@@ -20315,27 +20324,35 @@ export default function UnifiedAdminDashboard() {
   const getDeliveryCardStorageKey = (storeId) =>
     `sabay_delivery_card_settings_${storeId || 'store_default_sabayluk'}`;
 
+  const mergeDeliveryTpl = (rawObj) => {
+    const m = { ...DEFAULT_DELIVERY_CARD_SETTINGS, ...(rawObj || {}) };
+    if (!Array.isArray(m.groupSenderPhones) || m.groupSenderPhones.length === 0) {
+      m.groupSenderPhones = [...DEFAULT_DELIVERY_CARD_SETTINGS.groupSenderPhones];
+    }
+    return m;
+  };
+
   const loadDeliveryCardSettings = (storeId) => {
-    if (typeof window === 'undefined') return { ...DEFAULT_DELIVERY_CARD_SETTINGS };
+    if (typeof window === 'undefined') return mergeDeliveryTpl();
     try {
       const raw = localStorage.getItem(getDeliveryCardStorageKey(storeId));
-      if (!raw) return { ...DEFAULT_DELIVERY_CARD_SETTINGS };
-      return { ...DEFAULT_DELIVERY_CARD_SETTINGS, ...JSON.parse(raw) };
+      if (!raw) return mergeDeliveryTpl();
+      return mergeDeliveryTpl(JSON.parse(raw));
     } catch {
-      return { ...DEFAULT_DELIVERY_CARD_SETTINGS };
+      return mergeDeliveryTpl();
     }
   };
 
   const [deliveryCardSettings, setDeliveryCardSettings] = useState(() =>
     activeStore?.settings?.delivery_card_settings
-      ? { ...DEFAULT_DELIVERY_CARD_SETTINGS, ...activeStore.settings.delivery_card_settings }
+      ? mergeDeliveryTpl(activeStore.settings.delivery_card_settings)
       : loadDeliveryCardSettings(activeStore?.id)
   );
 
   useEffect(() => {
     const cloudTpl = activeStore?.settings?.delivery_card_settings;
     if (cloudTpl && typeof cloudTpl === 'object') {
-      const merged = { ...DEFAULT_DELIVERY_CARD_SETTINGS, ...cloudTpl };
+      const merged = mergeDeliveryTpl(cloudTpl);
       setDeliveryCardSettings(merged);
       if (typeof window !== 'undefined') {
         try {
@@ -20382,13 +20399,19 @@ export default function UnifiedAdminDashboard() {
       .trim()
       .toLowerCase();
     const grpSenderList = Array.isArray(tpl?.groupSenderPhones) ? tpl.groupSenderPhones : [];
+    const normGrp = (s) => String(s || '').toLowerCase().replace(/\s+/g, '');
+    const orderGrpNorm = normGrp(orderGrpName);
     const matchedGrpSender = grpSenderList.find((row) => {
       const gk = String(row?.groupKey || '').trim().toLowerCase();
       const gp = String(row?.phone || '').trim();
       if (!gk || !gp) return false;
       const gkDigits = gk.replace(/\D/g, '');
       if (tgGrpId && gkDigits && gkDigits === tgGrpId) return true;
-      return orderGrpName && (orderGrpName.includes(gk) || gk.includes(orderGrpName));
+      const gkNorm = normGrp(gk);
+      return (
+        (orderGrpName && (orderGrpName.includes(gk) || gk.includes(orderGrpName))) ||
+        (orderGrpNorm && (orderGrpNorm.includes(gkNorm) || gkNorm.includes(orderGrpNorm)))
+      );
     });
     const senderPhone =
       (matchedGrpSender?.phone || '').trim() ||
