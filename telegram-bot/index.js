@@ -1530,7 +1530,7 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
 }
 
 // Shared bank notification processor used by both Bot API (human-forwarded) & Userbot Listener (PayWay/Wing bots)
-async function processIncomingBankNotification({ botInst, storeId, text }) {
+async function processIncomingBankNotification({ botInst, storeId, text, msgDate }) {
   if (!text) return;
   const usdMatch = text.match(/(?:\$|USD\s*)([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*(?:USD|\$)/i);
   const khrMatch = text.match(/(?:៛|KHR\s*)([\d,]+)|([\d,]+)\s*(?:KHR|៛|រៀល)/i);
@@ -1543,8 +1543,9 @@ async function processIncomingBankNotification({ botInst, storeId, text }) {
   const parsedApv = apvMatch ? apvMatch[1].trim() : null;
   if (!(parsedAmt > 0 || parsedRef || parsedApv)) return;
 
+  const alertTime = msgDate instanceof Date && !isNaN(msgDate.getTime()) ? msgDate : new Date();
   const db = loadOrders();
-  const todayPP = toPhnomPenhDateKey(new Date());
+  const todayPP = toPhnomPenhDateKey(alertTime);
   db.bankNotifications = Array.isArray(db.bankNotifications) ? db.bankNotifications : [];
   // Avoid recording exact duplicate alert within 60 seconds
   const isDupAlert = db.bankNotifications.some(
@@ -1552,7 +1553,7 @@ async function processIncomingBankNotification({ botInst, storeId, text }) {
       b.storeId === storeId &&
       ((parsedRef && b.reference === parsedRef) ||
         (Math.abs(Number(b.amount) - parsedAmt) < 0.01 &&
-          Date.now() - new Date(b.createdAt || 0).getTime() < 60 * 1000 &&
+          Math.abs(alertTime.getTime() - new Date(b.createdAt || 0).getTime()) < 60 * 1000 &&
           b.rawText === text.slice(0, 300)))
   );
   if (isDupAlert) return;
@@ -1564,7 +1565,7 @@ async function processIncomingBankNotification({ botInst, storeId, text }) {
     apv: parsedApv,
     dateKey: todayPP,
     rawText: text.slice(0, 300),
-    createdAt: new Date().toISOString(),
+    createdAt: alertTime.toISOString(),
   });
   if (db.bankNotifications.length > 500) {
     db.bankNotifications = db.bankNotifications.slice(-500);
@@ -1626,18 +1627,33 @@ async function processIncomingBankNotification({ botInst, storeId, text }) {
     }
     const numList = toSettle.map((o) => `#${o.orderNumber}`).join(', ');
     if (botInst) {
-      await botInst
-        .sendMessage(
-          ps.chatId,
-          `✅ **បានបង់ប្រាក់ជោគជ័យ!** 🎉✨\n` +
-            `━━━━━━━━━━━━━━━━━━\n` +
-            `💰 ចំនួនទឹកប្រាក់៖ **$${Number(ps.slipAmt).toFixed(2)}**\n` +
-            (ps.refRaw ? `🔖 លេខ Ref៖ \`${ps.refRaw}\`\n` : '') +
-            (numList ? `🟢 កាត់បញ្ជីកុម្ម៉ង់ **${numList}** ជា **ជោគជ័យ (Delivered)** រួចរាល់!\n` : '') +
-            `🙏 អរគុណច្រើនបង! 💐💖`,
-          { reply_to_message_id: ps.replyToMessageId || undefined, parse_mode: 'Markdown' }
-        )
-        .catch(() => {});
+      const approvedText =
+        `✅ **បានបង់ប្រាក់ជោគជ័យ!** 🎉✨\n` +
+        `━━━━━━━━━━━━━━━━━━\n` +
+        `💰 ចំនួនទឹកប្រាក់៖ **$${Number(ps.slipAmt).toFixed(2)}**\n` +
+        (ps.refRaw ? `🔖 លេខ Ref៖ \`${ps.refRaw}\`\n` : '') +
+        (numList ? `🟢 កាត់បញ្ជីកុម្ម៉ង់ **${numList}** ជា **ជោគជ័យ (Delivered)** រួចរាល់!\n` : '') +
+        `🙏 អរគុណច្រើនបង! 💐💖`;
+      let editedOk = false;
+      if (ps.botMessageId) {
+        try {
+          await botInst.editMessageText(approvedText, {
+            chat_id: ps.chatId,
+            message_id: ps.botMessageId,
+            parse_mode: 'Markdown',
+            reply_markup: { inline_keyboard: [] },
+          });
+          editedOk = true;
+        } catch (_) {}
+      }
+      if (!editedOk) {
+        await botInst
+          .sendMessage(ps.chatId, approvedText, {
+            reply_to_message_id: ps.replyToMessageId || undefined,
+            parse_mode: 'Markdown',
+          })
+          .catch(() => {});
+      }
     }
   }
 
@@ -2472,7 +2488,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
       let pendingSlipToken = '';
       if (bankMatched) {
-        reply += `✅ **ផ្ទៀងផ្ទាត់៖** ឃើញលុយចូលក្នុងគ្រុបធនាគាររួចហើយ!\n`;
+        reply += `✅ **បានបង់ប្រាក់ជោគជ័យ!** 🎉✨ — ផ្ទៀងផ្ទាត់ឃើញលុយចូលក្នុងគ្រុបធនាគាររួចរាល់!\n🙏 អរគុណច្រើនបង! 💐💖\n`;
       } else if (!isDuplicate && !isBlurrySlip && slipAmt > 0) {
         pendingSlipToken = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         db.pendingBankSlips = Array.isArray(db.pendingBankSlips) ? db.pendingBankSlips : [];
@@ -2534,7 +2550,14 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           ],
         };
       }
-      await bot.sendMessage(chatId, reply, sendOpts);
+      const sentSlipMsg = await bot.sendMessage(chatId, reply, sendOpts);
+      if (pendingSlipToken && sentSlipMsg?.message_id) {
+        const psItem = (db.pendingBankSlips || []).find((x) => x.token === pendingSlipToken);
+        if (psItem) {
+          psItem.botMessageId = sentSlipMsg.message_id;
+          saveOrders(db);
+        }
+      }
     } else if (result.type === 'cancel_order' || result.type === 'edit_order') {
       const replyNumMatch = String(replyToText || '').match(/#(\d+)/);
       const textNumMatch = String(text || '').match(/#(\d+)/);
@@ -3618,32 +3641,54 @@ async function startBankUserbotListener() {
     await client.connect();
     console.log('👁️ Bank Userbot Listener កំពុងស្ដាប់សារ PayWay by ABA / Wing / ACLEDA ដោយស្វ័យប្រវត្តិ!');
 
+    const dispatchBankAlertText = async (rawText, msgDate) => {
+      if (!rawText) return;
+      const isBankAlertText =
+        /(?:paid by|received at|trx\.?\s*id|apv:|wingpay|aba pay|khqr)/i.test(rawText) &&
+        /(?:soveasna\s*seng|seng\s*soveasna|\$\s*[\d,]+|៛\s*[\d,]+)/i.test(rawText);
+      if (!isBankAlertText) return;
+
+      for (const [storeId, cfg] of storeConfigsById.entries()) {
+        if (cfg.enabled === false) continue;
+        let botInst = null;
+        for (const inst of activeBotInstances.values()) {
+          if (inst.storeId === storeId || inst.isCentral) {
+            botInst = inst.bot;
+            if (inst.storeId === storeId) break;
+          }
+        }
+        if (botInst) {
+          await processIncomingBankNotification({ botInst, storeId, text: rawText, msgDate });
+        }
+      }
+    };
+
+    // Backfill recent bank notifications from the last 24h on startup so earlier payments are matched immediately
+    try {
+      const dialogs = await client.getDialogs({ limit: 35 });
+      let backfilled = 0;
+      for (const d of dialogs) {
+        const title = String(d.title || d.name || '');
+        if (!/aba|wing|acleda|payway|bank|notif|លុយ|ទទួល/i.test(title)) continue;
+        const msgs = await client.getMessages(d.entity, { limit: 40 });
+        for (const m of msgs.reverse()) {
+          const rawText = String(m?.message || '').trim();
+          if (!rawText) continue;
+          const msgDate = m.date ? new Date(m.date * 1000) : new Date();
+          if (Date.now() - msgDate.getTime() > 48 * 3600 * 1000) continue;
+          await dispatchBankAlertText(rawText, msgDate);
+          backfilled++;
+        }
+      }
+      if (backfilled > 0) console.log(`🔄 Backfilled ${backfilled} bank alert messages on startup`);
+    } catch (_) {}
+
     client.addEventHandler(async (event) => {
       try {
         const msg = event?.message;
         const rawText = String(msg?.message || '').trim();
-        if (!rawText) return;
-
-        // Check if message comes from a bank alert bot or contains SOVEASNA SENG / SENG SOVEASNA payment alert
-        const isBankAlertText =
-          /(?:paid by|received at|trx\.?\s*id|apv:|wingpay|aba pay|khqr)/i.test(rawText) &&
-          /(?:soveasna\s*seng|seng\s*soveasna|\$\s*[\d,]+|៛\s*[\d,]+)/i.test(rawText);
-        if (!isBankAlertText) return;
-
-        // Resolve bot instance & storeId
-        for (const [storeId, cfg] of storeConfigsById.entries()) {
-          if (cfg.enabled === false) continue;
-          let botInst = null;
-          for (const inst of activeBotInstances.values()) {
-            if (inst.storeId === storeId || inst.isCentral) {
-              botInst = inst.bot;
-              if (inst.storeId === storeId) break;
-            }
-          }
-          if (botInst) {
-            await processIncomingBankNotification({ botInst, storeId, text: rawText });
-          }
-        }
+        const msgDate = msg?.date ? new Date(msg.date * 1000) : new Date();
+        await dispatchBankAlertText(rawText, msgDate);
       } catch {}
     }, new NewMessage({}));
   } catch (err) {
