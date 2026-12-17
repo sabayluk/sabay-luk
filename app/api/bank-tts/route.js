@@ -1,13 +1,42 @@
 import { NextResponse } from 'next/server';
+import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
-    const text = String(searchParams.get('text') || '').trim().slice(0, 200);
+    const text = String(searchParams.get('text') || '').trim().slice(0, 240);
     if (!text) {
       return NextResponse.json({ error: 'Missing text' }, { status: 400 });
     }
 
+    // 1. Primary: Jeny's exact sweet Khmer voice (km-KH-SreymomNeural)
+    try {
+      const tts = new MsEdgeTTS();
+      await tts.setMetadata('km-KH-SreymomNeural', OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+      let streamObj;
+      try {
+        streamObj = tts.toStream(text, { rate: '+2%', pitch: '+4Hz' });
+      } catch {
+        streamObj = tts.toStream(text);
+      }
+      const { audioStream } = streamObj;
+      const chunks = [];
+      for await (const chunk of audioStream) {
+        chunks.push(chunk);
+      }
+      const buf = Buffer.concat(chunks);
+      if (buf.length > 0) {
+        return new NextResponse(buf, {
+          status: 200,
+          headers: {
+            'Content-Type': 'audio/mpeg',
+            'Cache-Control': 'public, max-age=86400',
+          },
+        });
+      }
+    } catch (_) {}
+
+    // 2. Fallback: Google Translate Khmer TTS
     const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=km&client=tw-ob&q=${encodeURIComponent(text)}`;
     const upstream = await fetch(ttsUrl, {
       headers: {

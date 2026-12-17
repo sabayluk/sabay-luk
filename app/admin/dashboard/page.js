@@ -20965,15 +20965,16 @@ export default function UnifiedAdminDashboard() {
           const gain = ctx.createGain();
           osc.type = 'sine';
           osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
-          gain.gain.setValueAtTime(0.22, ctx.currentTime + start);
+          gain.gain.setValueAtTime(0.42, ctx.currentTime + start);
           gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + dur);
           osc.connect(gain);
           gain.connect(ctx.destination);
           osc.start(ctx.currentTime + start);
           osc.stop(ctx.currentTime + start + dur);
         };
-        playTone(587.33, 0, 0.16);
-        playTone(880, 0.14, 0.32);
+        playTone(587.33, 0, 0.14);
+        playTone(880, 0.12, 0.16);
+        playTone(1174.66, 0.25, 0.35);
       }
     } catch (_) {}
 
@@ -20981,30 +20982,43 @@ export default function UnifiedAdminDashboard() {
     const khr = Number(alertObj?.amountKhr || 0);
     const amtPhrase =
       usd > 0
-        ? `ទទួលបានទឹកប្រាក់ ${Number.isInteger(usd) ? usd : usd.toFixed(2)} ដុល្លារ`
+        ? `ចាសបង! ទទួលបានទឹកប្រាក់ ${Number.isInteger(usd) ? usd : usd.toFixed(2)} ដុល្លាររួចរាល់ហើយចាស!`
         : khr > 0
-        ? `ទទួលបានទឹកប្រាក់ ${khr.toLocaleString()} រៀល`
-        : 'ទទួលបានទឹកប្រាក់ថ្មី';
+        ? `ចាសបង! ទទួលបានទឹកប្រាក់ ${khr.toLocaleString()} រៀលរួចរាល់ហើយចាស!`
+        : 'ចាសបង! ទទួលបានទឹកប្រាក់ថ្មីរួចរាល់ហើយចាស!';
 
     const disp = usd > 0 ? `$${usd.toFixed(2)}` : `${khr.toLocaleString()}៛`;
-    setToastNotification?.(isTest ? `🔊 តេស្តសំឡេង៖ ${amtPhrase}` : `💰 លុយចូលគ្រុបធនាគារ៖ ${disp}!`);
+    setToastNotification?.(isTest ? `🔊 តេស្តសំឡេង Jeny៖ ${amtPhrase}` : `💰 លុយចូលគ្រុបធនាគារ៖ ${disp}!`);
     setTimeout(() => setToastNotification?.(null), 5000);
 
-    setTimeout(() => {
+    setTimeout(async () => {
+      const ttsSrc = `/api/bank-tts?text=${encodeURIComponent(amtPhrase)}`;
       try {
-        const audio = new Audio(`/api/bank-tts?text=${encodeURIComponent(amtPhrase)}`);
-        audio.volume = 1.0;
-        audio.play().catch(() => {
-          if ('speechSynthesis' in window) {
-            window.speechSynthesis.cancel();
-            const utter = new SpeechSynthesisUtterance(amtPhrase);
-            utter.lang = 'km-KH';
-            utter.rate = 0.95;
-            window.speechSynthesis.speak(utter);
+        const ctx = bankAudioCtxRef.current;
+        if (ctx) {
+          if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+          const res = await fetch(ttsSrc);
+          if (res.ok) {
+            const arrBuf = await res.arrayBuffer();
+            const audioBuf = await ctx.decodeAudioData(arrBuf);
+            const src = ctx.createBufferSource();
+            src.buffer = audioBuf;
+            const boostGain = ctx.createGain();
+            boostGain.gain.value = 2.2;
+            src.connect(boostGain);
+            boostGain.connect(ctx.destination);
+            src.start(0);
+            return;
           }
-        });
+        }
       } catch (_) {}
-    }, 350);
+
+      try {
+        const audio = new Audio(ttsSrc);
+        audio.volume = 1.0;
+        audio.play().catch(() => {});
+      } catch (_) {}
+    }, 320);
   };
 
   useEffect(() => {
