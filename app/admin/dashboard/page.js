@@ -20930,57 +20930,81 @@ export default function UnifiedAdminDashboard() {
     return localStorage.getItem('sabay_bank_voice_alert') !== 'off';
   });
   const lastSpokenBankAlertIdRef = useRef(null);
+  const bankAudioCtxRef = useRef(null);
+
+  const unlockBankAudio = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        if (!bankAudioCtxRef.current) bankAudioCtxRef.current = new AudioCtx();
+        if (bankAudioCtxRef.current.state === 'suspended') {
+          bankAudioCtxRef.current.resume().catch(() => {});
+        }
+      }
+    } catch (_) {}
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onFirstTap = () => unlockBankAudio();
+    window.addEventListener('pointerdown', onFirstTap, { once: true });
+    return () => window.removeEventListener('pointerdown', onFirstTap);
+  }, []);
 
   const speakBankPaymentAlert = (alertObj, isTest = false) => {
     if (typeof window === 'undefined') return;
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
-        const ctx = new AudioCtx();
+        if (!bankAudioCtxRef.current) bankAudioCtxRef.current = new AudioCtx();
+        const ctx = bankAudioCtxRef.current;
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
         const playTone = (freq, start, dur) => {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
           osc.type = 'sine';
           osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
-          gain.gain.setValueAtTime(0.18, ctx.currentTime + start);
+          gain.gain.setValueAtTime(0.22, ctx.currentTime + start);
           gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + dur);
           osc.connect(gain);
           gain.connect(ctx.destination);
           osc.start(ctx.currentTime + start);
           osc.stop(ctx.currentTime + start + dur);
         };
-        playTone(587.33, 0, 0.18);
-        playTone(880, 0.14, 0.35);
+        playTone(587.33, 0, 0.16);
+        playTone(880, 0.14, 0.32);
       }
     } catch (_) {}
 
     const usd = Number(alertObj?.amountUsd || 0);
     const khr = Number(alertObj?.amountKhr || 0);
-    const amtPhrase = isTest
-      ? 'បើកសំឡេងប្រកាសលុយចូលរួចរាល់'
-      : usd > 0
-      ? `ទទួលបានទឹកប្រាក់ ${Number.isInteger(usd) ? usd : usd.toFixed(2)} ដុល្លារ`
-      : khr > 0
-      ? `ទទួលបានទឹកប្រាក់ ${khr.toLocaleString()} រៀល`
-      : 'ទទួលបានទឹកប្រាក់ថ្មី';
+    const amtPhrase =
+      usd > 0
+        ? `ទទួលបានទឹកប្រាក់ ${Number.isInteger(usd) ? usd : usd.toFixed(2)} ដុល្លារ`
+        : khr > 0
+        ? `ទទួលបានទឹកប្រាក់ ${khr.toLocaleString()} រៀល`
+        : 'ទទួលបានទឹកប្រាក់ថ្មី';
 
-    if (!isTest) {
-      const disp = usd > 0 ? `$${usd.toFixed(2)}` : `${khr.toLocaleString()}៛`;
-      setToastNotification?.(`💰 លុយចូលគ្រុបធនាគារ៖ ${disp}!`);
-    }
+    const disp = usd > 0 ? `$${usd.toFixed(2)}` : `${khr.toLocaleString()}៛`;
+    setToastNotification?.(isTest ? `🔊 តេស្តសំឡេង៖ ${amtPhrase}` : `💰 លុយចូលគ្រុបធនាគារ៖ ${disp}!`);
+    setTimeout(() => setToastNotification?.(null), 5000);
 
-    try {
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(amtPhrase);
-        utter.lang = 'km-KH';
-        utter.rate = 0.95;
-        const voices = window.speechSynthesis.getVoices() || [];
-        const kmVoice = voices.find((v) => /km/i.test(v.lang));
-        if (kmVoice) utter.voice = kmVoice;
-        window.speechSynthesis.speak(utter);
-      }
-    } catch (_) {}
+    setTimeout(() => {
+      try {
+        const audio = new Audio(`/api/bank-tts?text=${encodeURIComponent(amtPhrase)}`);
+        audio.volume = 1.0;
+        audio.play().catch(() => {
+          if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(amtPhrase);
+            utter.lang = 'km-KH';
+            utter.rate = 0.95;
+            window.speechSynthesis.speak(utter);
+          }
+        });
+      } catch (_) {}
+    }, 350);
   };
 
   useEffect(() => {
@@ -20998,6 +21022,16 @@ export default function UnifiedAdminDashboard() {
       speakBankPaymentAlert(alertObj, false);
     };
 
+    const checkLatestAlert = async () => {
+      try {
+        const { data } = await supabase.from('stores').select('settings').eq('id', sid).maybeSingle();
+        const alertObj = data?.settings?.latest_bank_voice_alert;
+        if (alertObj) handleAlertPayload(alertObj);
+      } catch (_) {}
+    };
+
+    checkLatestAlert();
+
     const channel = supabase
       .channel(`bank-voice-alert-${sid}`)
       .on(
@@ -21010,13 +21044,7 @@ export default function UnifiedAdminDashboard() {
       )
       .subscribe();
 
-    const pollTimer = setInterval(async () => {
-      try {
-        const { data } = await supabase.from('stores').select('settings').eq('id', sid).maybeSingle();
-        const alertObj = data?.settings?.latest_bank_voice_alert;
-        if (alertObj) handleAlertPayload(alertObj);
-      } catch (_) {}
-    }, 5000);
+    const pollTimer = setInterval(checkLatestAlert, 3000);
 
     return () => {
       clearInterval(pollTimer);
@@ -22482,6 +22510,18 @@ export default function UnifiedAdminDashboard() {
                 >
                   <span>{bankVoiceAlertEnabled ? '🔊' : '🔇'}</span>
                   <span>សំឡេងលុយចូល: {bankVoiceAlertEnabled ? 'បើក ✅' : 'បិទ'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockBankAudio();
+                    speakBankPaymentAlert({ amountUsd: 10 }, true);
+                  }}
+                  className="px-2.5 py-2 rounded-xl sm:rounded-2xl text-xs font-black border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                  title="ចុចតេស្តស្ដាប់សំឡេង និងអនុញ្ញាតឱ្យ Chrome បន្លឺសំឡេង Auto"
+                >
+                  <span>🔔</span>
+                  <span>តេស្ត</span>
                 </button>
                 <div className="relative flex items-center w-full sm:w-72 md:w-80 shrink-0">
                 <input
