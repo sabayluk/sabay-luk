@@ -2424,22 +2424,24 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       }
 
       let reply = isDuplicate
-        ? `🚨 **ប្រយ័ត្ន៖ Slip ស្ទួន / Slip ចាស់!**\n📌 លេខ Ref \`${refRaw}\` ធ្លាប់បានប្រើរួចហើយ${prevUsed?.date ? ` (កាលពីថ្ងៃ ${prevUsed.date})` : ''}!\n👉 សូមបងពិនិត្យ និងផ្ញើ Slip ថ្មីដែលទើបវេរសម្រាប់កុម្ម៉ង់នេះណាបង 🙏\n`
+        ? `🚨 **ប្រយ័ត្ន៖ Slip ស្ទួន / Slip ចាស់!**\n📌 លេខ Ref \`${refRaw}\` ធ្លាប់បានប្រើរួចហើយ${prevUsed?.date ? ` (កាលពីថ្ងៃ ${prevUsed.date})` : ''}!\n👉 @sengsovesna សូមបងពិនិត្យ 🙏`
         : `💳 **ទទួលបានវិក្កយបត្របង់ប្រាក់!**\n`;
 
-      if (result.amount) {
-        reply += isKHR
-          ? `💰 ចំនួន៖ ${rawNum.toLocaleString()}៛ (≈ $${slipAmt.toFixed(2)})\n`
-          : `💰 ចំនួន៖ ${result.amount}\n`;
-      }
-      if (result.recipient_name) reply += `🏦 អ្នកទទួល៖ ${result.recipient_name}\n`;
-      if (result.transaction_date) {
-        const isOld = result.transaction_date !== todayKey;
-        reply += `📅 ថ្ងៃខែ៖ ${result.transaction_date}${result.transaction_time ? ` ${result.transaction_time}` : ''}${isOld ? ` ⚠️ (Slip ថ្ងៃចាស់ ថ្ងៃនេះ ${todayKey})` : ' ✅'}\n`;
-      }
-      if (refRaw) reply += `🔖 Ref៖ \`${refRaw}\`\n`;
-      else if (slipAmt > 0 && !isDuplicate) {
-        reply += `⚠️ **រូបរាងព្រិល/ដាច់បន្តិចបង អត់ឃើញលេខ Ref ទេ!**\n👉 សូមបងថតឱ្យឃើញលេខ Ref ច្បាស់ម្ដងទៀត ដើម្បីអូនផ្ទៀងផ្ទាត់ជូនចា៎ 🙏\n`;
+      if (!isDuplicate) {
+        if (result.amount) {
+          reply += isKHR
+            ? `💰 ចំនួន៖ ${rawNum.toLocaleString()}៛ (≈ $${slipAmt.toFixed(2)})\n`
+            : `💰 ចំនួន៖ ${result.amount}\n`;
+        }
+        if (result.recipient_name) reply += `🏦 អ្នកទទួល៖ ${result.recipient_name}\n`;
+        if (result.transaction_date) {
+          const isOld = result.transaction_date !== todayKey;
+          reply += `📅 ថ្ងៃខែ៖ ${result.transaction_date}${result.transaction_time ? ` ${result.transaction_time}` : ''}${isOld ? ` ⚠️ (Slip ថ្ងៃចាស់ ថ្ងៃនេះ ${todayKey})` : ' ✅'}\n`;
+        }
+        if (refRaw) reply += `🔖 Ref៖ \`${refRaw}\`\n`;
+        else if (slipAmt > 0) {
+          reply += `⚠️ **រូបរាងព្រិល/ដាច់បន្តិចបង អត់ឃើញលេខ Ref ទេ!**\n👉 សូមបងថតឱ្យឃើញលេខ Ref ច្បាស់ម្ដងទៀត ដើម្បីអូនផ្ទៀងផ្ទាត់ជូនចា៎ 🙏\n`;
+        }
       }
 
       let settledOrderIds = [];
@@ -2475,7 +2477,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       }
 
       let pendingSlipToken = '';
-      if (bankMatched) {
+      if (!isDuplicate && bankMatched) {
         reply += `✅ **បានបង់ប្រាក់ជោគជ័យ!** 🎉✨ — ផ្ទៀងផ្ទាត់ឃើញលុយចូលក្នុងគ្រុបធនាគាររួចរាល់!\n🙏 អរគុណច្រើនបង! 💐💖\n`;
       } else if (!isDuplicate && !isBlurrySlip && slipAmt > 0) {
         pendingSlipToken = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
