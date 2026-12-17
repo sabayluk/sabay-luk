@@ -1654,10 +1654,15 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     return;
   }
 
-  // Pause all replies unless someone explicitly calls Jeny's name (or uses a /command)
+  // Only run Orders, Slips, or explicit Jeny mentions (/commands); stay silent on casual chat unless called by name
   const botNameEsc = String(botConfig.botName || 'Jeny').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const calledJeny = new RegExp(`(?:\\bjeny\\b|ជេនី|ជេននី|\\b${botNameEsc}\\b|^[!/])`, 'i').test(String(text || '').trim());
-  if (!calledJeny) return;
+  const looksLikeOrderOrAction =
+    hasPhoto ||
+    incompleteOrderByChat.has(String(chatId)) ||
+    pendingDuplicateByChat.has(String(chatId)) ||
+    /\b0\d{7,9}\b|\bsize\s*\d+|\bcod\b|#\d+|cancel|បោះបង់|ប្ដូរ|កែ|^\s*(?:yes|no|បាទ|ចាស|ចា៎|ទេ|អត់)\s*$/i.test(text || '');
+  if (!calledJeny && !looksLikeOrderOrAction) return;
 
   // In groups, ignore admin messages unless they include an explicit command/signal for Jeny
   if (await isGroupAdmin(bot, chatId, msg)) {
@@ -2107,7 +2112,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       : emotionReactionFallback
       ? emotionReactionFallback
       : null;
-    if (chosenReaction && result.type !== 'profanity') {
+    if (chosenReaction && result.type !== 'profanity' && (calledJeny || result.type === 'order' || result.type === 'payment')) {
       reactToTelegramMessage(bot, chatId, msg.message_id, chosenReaction).catch(() => {});
     }
 
@@ -2637,6 +2642,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         `🙏 សូមអធ្យាស្រ័យបង **${senderName}**! អូន ${botConfig.botName || 'Jeny'} សុំអនុញ្ញាតលុបសារ/រូបភាពមិញនេះចេញសិនណា ដើម្បីរក្សាភាពថ្លៃថ្នូរ និងបរិយាកាសលក់ដូរល្អក្នុងគ្រុបយើង (ហាមផុសពាក្យមិនសមរម្យ រឿងផឹកស៊ី ឬរូបភាពស៊ីចស៊ី)។ អរគុណបងៗចាស! 💐`;
       await bot.sendMessage(chatId, warnText, { parse_mode: 'Markdown' }).catch(() => {});
     } else if (result.type === 'question') {
+      if (!calledJeny) return;
       const replyText =
         (result.reply_khmer || '').trim() ||
         `ចាសបង! អូននៅទីនេះជួយបងជានិច្ច តើបងចង់សួរព័ត៌មានអំពីទំនិញណាមួយដែរទេបង? 😊`;

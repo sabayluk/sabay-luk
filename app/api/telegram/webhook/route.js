@@ -348,10 +348,13 @@ export async function POST(request) {
       return NextResponse.json({ ok: true });
     }
 
-    // Pause all replies unless someone explicitly calls Jeny's name (or uses a /command)
+    // Only run Orders, Slips, or explicit Jeny mentions (/commands); stay silent on casual chat unless called by name
     const botNameEsc = String(botConfig.botName || 'Jeny').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const calledJeny = new RegExp(`(?:\\bjeny\\b|ជេនី|ជេននី|\\b${botNameEsc}\\b|^[!/])`, 'i').test(String(text || '').trim());
-    if (!calledJeny) return NextResponse.json({ ok: true });
+    const looksLikeOrderOrAction =
+      hasPhoto ||
+      /\b0\d{7,9}\b|\bsize\s*\d+|\bcod\b|#\d+|cancel|បោះបង់|ប្ដូរ|កែ/i.test(text || '');
+    if (!calledJeny && !looksLikeOrderOrAction) return NextResponse.json({ ok: true });
 
     if (await isGroupAdmin(BOT_TOKEN, chatId, msg)) {
       if (!hasAdminCommandSignal(text, msg)) return NextResponse.json({ ok: true });
