@@ -20980,7 +20980,12 @@ export default function UnifiedAdminDashboard() {
 
     const usd = Number(alertObj?.amountUsd || 0);
     const khr = Number(alertObj?.amountKhr || 0);
-    const bankLabel = alertObj?.bankName || 'ABA';
+    const rawBank = String(alertObj?.bankName || 'ABA');
+    const bankLabel = /wing/i.test(rawBank)
+      ? 'វីង'
+      : /acleda/i.test(rawBank)
+      ? 'អេស៊ីលីដា'
+      : 'អេ ប៊ី អេ';
     const amtPhrase =
       usd > 0
         ? `${bankLabel} ទទួលបានទឹកប្រាក់ ${Number.isInteger(usd) ? usd : usd.toFixed(2)} ដុល្លារ`
