@@ -1056,6 +1056,7 @@ ${
   "color": "ពណ៌ ឬ null",
   "qty": 1,
   "location": "ទីតាំង/ខេត្ត ឬ null",
+  "order_note": "កំណត់ចំណាំពិសេសរបស់ម៉ូយ (ឧ. 'សូមដាក់ម៉ោង 3', 'តេមុនដឹក', 'ដាក់ពេលល្ងាច') បើមាន ឬ null",
   "amount": "ចំនួនទឹកប្រាក់ព្រមទាំងរូបិយប័ណ្ណ (ឧ. 100៛ ឬ $100) បើជា payment ឬ null — ប្រយ័ត្ន៖ បើជា ៛/KHR ហាមដាក់ $ ដាច់ខាត!",
   "amount_number": 0,
   "currency": "USD" | "KHR" | null,
@@ -1354,6 +1355,7 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
     : hasStatedPrice
     ? `$${Number(codPrice).toFixed(2).replace(/\.00$/, '')}`
     : '';
+  const customerOrderNote = String(pending.customerOrderNote || '').trim();
 
   const supaRes = await saveOrderToSupabase({
     order_id: orderId,
@@ -1383,6 +1385,7 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
         price: unitPrice,
         cod_display: codDisplayVal,
         cod_none: !codDisplayVal && Boolean(botConfig.prioritizeWholesale),
+        order_note: customerOrderNote,
         image: matchedProd?.image_url || '',
         image_url: matchedProd?.image_url || '',
       },
@@ -2223,6 +2226,11 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         ? `${result.product_name || matchedProd?.name || 'ទំនិញ'} (${result.sku})`
         : result.product_name || 'ទំនិញពី Telegram';
 
+      const orderNoteMatch = String(text || '').match(/(?:ចំណាំ|កំណត់ចំណាំ|note)\s*[:៖]?\s*([^\n]+)/i);
+      const customerOrderNote =
+        (result.order_note && String(result.order_note).toLowerCase() !== 'null' ? String(result.order_note).trim() : '') ||
+        (orderNoteMatch ? orderNoteMatch[1].trim() : '');
+
       const pendingPayload = {
         storeId,
         chatId,
@@ -2242,6 +2250,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         productName,
         priceBreakdownMatch,
         hasStatedPrice,
+        customerOrderNote,
       };
 
       const dupOrder = await findDuplicateTelegramOrder({

@@ -20461,7 +20461,13 @@ export default function UnifiedAdminDashboard() {
           .map((s) => `Size: ${s}`)
           .join(', ')
       : '';
-    const noteText = sizeOnlyText || cleanedNote || '';
+    const itemOrderNotes = Array.isArray(order.items)
+      ? order.items
+          .map((i) => String(i?.order_note || '').trim())
+          .filter(Boolean)
+          .join(', ')
+      : '';
+    const noteText = [sizeOnlyText, itemOrderNotes].filter(Boolean).join(' | ') || cleanedNote || '';
     return {
       senderPhone,
       receiverPhone,
