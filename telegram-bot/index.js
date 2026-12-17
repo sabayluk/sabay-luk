@@ -2399,7 +2399,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       if (!recipRaw || !isShopRecipient) {
         const rejectReason = !recipRaw
           ? `⚠️ **អត់ឃើញឈ្មោះ ឬលេខគណនីអ្នកទទួល (SENGSOVEASNA) លើ Slip ទេបង!**\n👉 សូមបង Screenshot ឱ្យឃើញឈ្មោះអ្នកទទួល **SENGSOVEASNA** និងលេខ Ref ច្បាស់ៗ ទើបអូនកត់ចូលប្រព័ន្ធបានណាបង! 🙏`
-          : `🚫 **Slip នេះមិនមែនវេរចូលគណនីហាងទេបង!**\n🏦 អ្នកទទួលលើ Slip៖ **${recipRaw}**\n👉 ហាងទទួលតែគណនីឈ្មោះ **SENGSOVEASNA** (ABA / ACLEDA / Wing) ប៉ុណ្ណោះ ដូច្នេះអូន **មិនកត់ត្រាចូលប្រព័ន្ធទេ** ណាបង! 🙏`;
+          : `🚫 **Slip នេះមិនមែនវេរចូលគណនីហាងទេបង!**\n🏦 អ្នកទទួលលើ Slip៖ **${recipRaw}** ⚠️\n👉 ហាងទទួលតែគណនីឈ្មោះ **SENGSOVEASNA** (ABA / ACLEDA / Wing) ប៉ុណ្ណោះ🙏\n🔔 @sengsoveasna សូមបងពិនិត្យ 👀🙏`;
         await bot.sendMessage(chatId, rejectReason, {
           reply_to_message_id: msg.message_id,
           parse_mode: 'Markdown',
