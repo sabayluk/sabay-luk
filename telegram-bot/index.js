@@ -2423,6 +2423,15 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         return;
       }
 
+      if (!isDuplicate && result.transaction_date && result.transaction_date !== todayKey) {
+        await bot.sendMessage(
+          chatId,
+          `⚠️ Slip ថ្ងៃចាស់ 📅 ថ្ងៃខែ៖ ${result.transaction_date}${result.transaction_time ? ` ${result.transaction_time}` : ''} ហាងមិនទទួល ⚠️\n🔔 @sengsoveasna សូមបងពិនិត្យ 👀🙏`,
+          { reply_to_message_id: msg.message_id }
+        );
+        return;
+      }
+
       let reply = isDuplicate
         ? `🚨 **ប្រយ័ត្ន៖ Slip ស្ទួន / Slip ចាស់!**\n📌 លេខ Ref \`${refRaw}\` ធ្លាប់បានប្រើរួចហើយ${prevUsed?.date ? ` (កាលពីថ្ងៃ ${prevUsed.date})` : ''}!\n👉 @sengsovesna សូមបងពិនិត្យ 🙏`
         : bankMatched
