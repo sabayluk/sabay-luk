@@ -20666,6 +20666,9 @@ export default function UnifiedAdminDashboard() {
     }
   };
 
+  const deliveryCardSettingsRef = useRef(deliveryCardSettings);
+  deliveryCardSettingsRef.current = deliveryCardSettings;
+
   const handlePrintDeliveryCard = (
     order,
     draftOverride = null,
@@ -20673,7 +20676,7 @@ export default function UnifiedAdminDashboard() {
     useSilentIframe = false
   ) => {
     if ((!order && !draftOverride) || typeof window === 'undefined') return;
-    const tpl = { ...DEFAULT_DELIVERY_CARD_SETTINGS, ...(templateOverride || deliveryCardSettings) };
+    const tpl = mergeDeliveryTpl(templateOverride || deliveryCardSettingsRef.current);
     const data = draftOverride || buildDeliveryCardDraftFromOrder(order, tpl);
     const borderColor = /^#[0-9a-fA-F]{3,8}$/.test(String(tpl.borderColor || '').trim())
       ? tpl.borderColor.trim()
