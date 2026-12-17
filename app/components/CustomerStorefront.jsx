@@ -4130,12 +4130,12 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
 
                           if (skuCode) {
                             return (
-                              <span className="flex items-center gap-1 font-mono">
-                                <span className="text-slate-900 font-black">
+                              <span className="flex items-center gap-1 font-mono min-w-0">
+                                <span className="text-slate-900 font-black whitespace-nowrap shrink-0">
                                   <span className="text-[#ff6a00] font-sans">Code:</span> {skuCode}
                                 </span>
                                 {!isGeneric && (
-                                  <span className="text-slate-500 font-bold text-[11px] truncate font-sans">
+                                  <span className="text-slate-500 font-bold text-[11px] truncate font-sans min-w-0">
                                     - {prodName}
                                   </span>
                                 )}
