@@ -20980,12 +20980,13 @@ export default function UnifiedAdminDashboard() {
 
     const usd = Number(alertObj?.amountUsd || 0);
     const khr = Number(alertObj?.amountKhr || 0);
+    const bankLabel = alertObj?.bankName || 'ABA';
     const amtPhrase =
       usd > 0
-        ? `ចាសបង! ទទួលបានទឹកប្រាក់ ${Number.isInteger(usd) ? usd : usd.toFixed(2)} ដុល្លាររួចរាល់ហើយចាស!`
+        ? `${bankLabel} ទទួលបានទឹកប្រាក់ ${Number.isInteger(usd) ? usd : usd.toFixed(2)} ដុល្លារ`
         : khr > 0
-        ? `ចាសបង! ទទួលបានទឹកប្រាក់ ${khr.toLocaleString()} រៀលរួចរាល់ហើយចាស!`
-        : 'ចាសបង! ទទួលបានទឹកប្រាក់ថ្មីរួចរាល់ហើយចាស!';
+        ? `${bankLabel} ទទួលបានទឹកប្រាក់ ${khr.toLocaleString()} រៀល`
+        : `${bankLabel} ទទួលបានទឹកប្រាក់ថ្មី`;
 
     const disp = usd > 0 ? `$${usd.toFixed(2)}` : `${khr.toLocaleString()}៛`;
     setToastNotification?.(isTest ? `🔊 តេស្តសំឡេង Jeny៖ ${amtPhrase}` : `💰 លុយចូលគ្រុបធនាគារ៖ ${disp}!`);
@@ -22529,7 +22530,7 @@ export default function UnifiedAdminDashboard() {
                   type="button"
                   onClick={() => {
                     unlockBankAudio();
-                    speakBankPaymentAlert({ amountUsd: 10 }, true);
+                    speakBankPaymentAlert({ amountUsd: 100, bankName: 'ABA' }, true);
                   }}
                   className="px-2.5 py-2 rounded-xl sm:rounded-2xl text-xs font-black border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer inline-flex items-center justify-center gap-1 whitespace-nowrap"
                   title="ចុចតេស្តស្ដាប់សំឡេង និងអនុញ្ញាតឱ្យ Chrome បន្លឺសំឡេង Auto"

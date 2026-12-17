@@ -1591,6 +1591,7 @@ async function processIncomingBankNotification({ botInst, storeId, text, msgDate
             ...curSettings,
             latest_bank_voice_alert: {
               id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              bankName: /wing/i.test(text) ? 'Wing' : /acleda/i.test(text) ? 'ACLEDA' : 'ABA',
               amountUsd: parsedUsd,
               amountKhr: parsedKhr,
               reference: parsedRef || parsedApv || '',
