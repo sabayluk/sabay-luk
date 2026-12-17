@@ -20319,6 +20319,13 @@ export default function UnifiedAdminDashboard() {
     borderColor: '#f97316',
     orientation: 'portrait',
     highlightSize: 'large',
+    fontSizeLabel: 15,
+    fontSizeSender: 18,
+    fontSizeReceiver: 24,
+    fontSizeLocation: 22,
+    fontSizeTotal: 24,
+    fontSizeNote: 16,
+    fontBold: true,
   };
 
   const getDeliveryCardStorageKey = (storeId) =>
@@ -20685,8 +20692,13 @@ export default function UnifiedAdminDashboard() {
     const isLandscape = orientation === 'landscape';
     const isThermalRotated = orientation === 'thermal-rotated';
     const hlSize = tpl.highlightSize || 'large';
-    const thermalHighlightPx = hlSize === 'normal' ? '18px' : hlSize === 'xlarge' ? '27px' : '24px';
-    const stdHighlightPx = hlSize === 'normal' ? '18px' : hlSize === 'xlarge' ? '29px' : isLandscape ? '25px' : '26px';
+    const fsLabel = Number(tpl.fontSizeLabel) || 15;
+    const fsSender = Number(tpl.fontSizeSender) || 18;
+    const fsReceiver = Number(tpl.fontSizeReceiver) || (hlSize === 'normal' ? 18 : hlSize === 'xlarge' ? 27 : 24);
+    const fsLocation = Number(tpl.fontSizeLocation) || (hlSize === 'normal' ? 17 : hlSize === 'xlarge' ? 25 : 22);
+    const fsTotal = Number(tpl.fontSizeTotal) || (hlSize === 'normal' ? 18 : hlSize === 'xlarge' ? 27 : 24);
+    const fsNote = Number(tpl.fontSizeNote) || 16;
+    const fwMain = tpl.fontBold === false ? 700 : 900;
     const orderLabel = order?.order_id || order?.id || 'Preview';
 
     const socialsHtml = [tpl.social1, tpl.social2, tpl.social3]
@@ -20718,11 +20730,14 @@ export default function UnifiedAdminDashboard() {
     .socials { font-size: 9.5px; font-weight: 800; color: #000; line-height: 1.3; text-align: left; }
     .title { text-align: center; font-size: 18px; font-weight: 900; margin: 1px 0 3px; color: #000; }
     .rows { display: flex; flex-direction: column; gap: 3px; }
-    .row { display: flex; align-items: flex-end; gap: 5px; font-size: 15px; font-weight: 900; color: #000; }
-    .label { min-width: 72px; white-space: nowrap; font-size: 15px; font-weight: 900; color: #000; }
-    .line { flex: 1; border-bottom: 1.5px solid #000; min-height: 20px; padding: 0 3px; font-weight: 900; font-size: 15px; color: #000; }
-    .line-sender { font-size: 18px; font-weight: 900; line-height: 1.15; color: #000; }
-    .line-highlight { font-size: ${thermalHighlightPx}; font-weight: 900; line-height: 1.15; letter-spacing: 0.3px; color: #000; }
+    .row { display: flex; align-items: flex-end; gap: 5px; font-size: ${fsLabel}px; font-weight: ${fwMain}; color: #000; }
+    .label { min-width: 72px; white-space: nowrap; font-size: ${fsLabel}px; font-weight: ${fwMain}; color: #000; }
+    .line { flex: 1; border-bottom: 1.5px solid #000; min-height: 20px; padding: 0 3px; font-weight: ${fwMain}; font-size: ${fsLabel}px; color: #000; }
+    .line-sender { font-size: ${fsSender}px; font-weight: ${fwMain}; line-height: 1.15; color: #000; }
+    .line-receiver { font-size: ${fsReceiver}px; font-weight: ${fwMain}; line-height: 1.15; letter-spacing: 0.3px; color: #000; }
+    .line-location { font-size: ${fsLocation}px; font-weight: ${fwMain}; line-height: 1.15; color: #000; }
+    .line-total { font-size: ${fsTotal}px; font-weight: ${fwMain}; line-height: 1.15; letter-spacing: 0.3px; color: #000; }
+    .line-note { font-size: ${fsNote}px; font-weight: ${fwMain}; line-height: 1.15; color: #000; }
     .paid-box { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 13px; font-weight: 900; color: #000; }
     .box { width: 15px; height: 15px; border: 2px solid #000; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 900; color: #000; }
     .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px; margin: 3px 0 1px; font-size: 13px; font-weight: 900; color: #000; }
@@ -20743,12 +20758,15 @@ export default function UnifiedAdminDashboard() {
     .socials { font-size: 10px; font-weight: 700; color: #111; line-height: 1.45; ${isLandscape ? 'display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end;' : ''} }
     .title { text-align: center; font-size: ${isLandscape ? '20px' : '22px'}; font-weight: 900; margin: ${isLandscape ? '4px 0 10px' : '6px 0 14px'}; color: #111; }
     .rows { ${isLandscape ? 'display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px;' : ''} }
-    .row { display: flex; align-items: flex-end; gap: 6px; margin-bottom: ${isLandscape ? '0' : '12px'}; font-size: ${isLandscape ? '15px' : '16px'}; font-weight: 800; color: #111; }
+    .row { display: flex; align-items: flex-end; gap: 6px; margin-bottom: ${isLandscape ? '0' : '12px'}; font-size: ${fsLabel}px; font-weight: ${fwMain}; color: #111; }
     .row-full { ${isLandscape ? 'grid-column: 1 / -1;' : ''} }
-    .label { min-width: ${isLandscape ? '76px' : '84px'}; white-space: nowrap; font-size: ${isLandscape ? '15px' : '16px'}; font-weight: 800; }
-    .line { flex: 1; border-bottom: 2px dotted #333; min-height: 22px; padding: 0 4px; font-weight: 800; font-size: ${isLandscape ? '15px' : '16px'}; color: #000; }
-    .line-sender { font-size: ${isLandscape ? '18px' : '19px'}; font-weight: 900; line-height: 1.2; color: #000; }
-    .line-highlight { font-size: ${stdHighlightPx}; font-weight: 900; line-height: 1.2; }
+    .label { min-width: ${isLandscape ? '76px' : '84px'}; white-space: nowrap; font-size: ${fsLabel}px; font-weight: ${fwMain}; }
+    .line { flex: 1; border-bottom: 2px dotted #333; min-height: 22px; padding: 0 4px; font-weight: ${fwMain}; font-size: ${fsLabel}px; color: #000; }
+    .line-sender { font-size: ${fsSender}px; font-weight: ${fwMain}; line-height: 1.2; color: #000; }
+    .line-receiver { font-size: ${fsReceiver}px; font-weight: ${fwMain}; line-height: 1.2; color: #000; }
+    .line-location { font-size: ${fsLocation}px; font-weight: ${fwMain}; line-height: 1.2; color: #000; }
+    .line-total { font-size: ${fsTotal}px; font-weight: ${fwMain}; line-height: 1.2; color: #000; }
+    .line-note { font-size: ${fsNote}px; font-weight: ${fwMain}; line-height: 1.2; color: #000; }
     .paid-box { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13.5px; font-weight: 800; }
     .box { width: 16px; height: 16px; border: 2px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
     .carriers { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 14px; margin: ${isLandscape ? '12px 0 8px' : '16px 0 10px'}; font-size: 13.5px; font-weight: 800; }
@@ -20770,14 +20788,14 @@ export default function UnifiedAdminDashboard() {
     <div class="title">${escapeDeliveryHtml(tpl.title)}</div>
     <div class="rows">
       <div class="row"><span class="label">លេខអ្នកផ្ញើ</span><span class="line line-sender">${escapeDeliveryHtml(data.senderPhone)}</span></div>
-      <div class="row"><span class="label">លេខអ្នកទទួល</span><span class="line line-highlight">${escapeDeliveryHtml(data.receiverPhone)}</span></div>
-      <div class="row row-full"><span class="label">ទីតាំង</span><span class="line line-highlight">${escapeDeliveryHtml(data.location)}</span></div>
+      <div class="row"><span class="label">លេខអ្នកទទួល</span><span class="line line-receiver">${escapeDeliveryHtml(data.receiverPhone)}</span></div>
+      <div class="row row-full"><span class="label">ទីតាំង</span><span class="line line-location">${escapeDeliveryHtml(data.location)}</span></div>
       <div class="row">
         <span class="label">តម្លៃសរុប</span>
-        <span class="line line-highlight">${escapeDeliveryHtml(data.totalAmt)}</span>
+        <span class="line line-total">${escapeDeliveryHtml(data.totalAmt)}</span>
         <span class="paid-box"><span class="box">${data.isPaid ? '✓' : ''}</span> បង់លុយរួច</span>
       </div>
-      <div class="row"><span class="label">ផ្សេងៗ</span><span class="line">${escapeDeliveryHtml(data.noteText)}</span></div>
+      <div class="row"><span class="label">ផ្សេងៗ</span><span class="line line-note">${escapeDeliveryHtml(data.noteText)}</span></div>
     </div>
     <div class="carriers">
       ${carriersHtml}
@@ -53613,15 +53631,66 @@ export default function UnifiedAdminDashboard() {
                         className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
                       />
                     </div>
-                    <div>
-                      <label className="text-xs font-bold text-slate-700 block mb-1">
-                        ទំហំអក្សរ (លេខទទួល / ទីតាំង / តម្លៃ)
-                      </label>
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-black text-slate-800">
+                          🔠 សារ៉េទំហំអក្សរ (Full Option)
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeliveryCardTemplateDraft((prev) => ({
+                                ...prev,
+                                fontBold: prev.fontBold === false ? true : false,
+                              }))
+                            }
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-black border cursor-pointer transition ${
+                              deliveryCardTemplateDraft.fontBold !== false
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-white text-slate-700 border-slate-300'
+                            }`}
+                          >
+                            B អក្សរដិត
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeliveryCardTemplateDraft((prev) => ({
+                                ...prev,
+                                highlightSize: 'large',
+                                fontSizeLabel: 15,
+                                fontSizeSender: 18,
+                                fontSizeReceiver: 24,
+                                fontSizeLocation: 22,
+                                fontSizeTotal: 24,
+                                fontSizeNote: 16,
+                                fontBold: true,
+                              }))
+                            }
+                            className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                          >
+                            ↺ ទំហំដើម
+                          </button>
+                        </div>
+                      </div>
                       <div className="grid grid-cols-3 gap-1.5">
                         {[
-                          { key: 'normal', label: 'ធម្មតា' },
-                          { key: 'large', label: 'ធំ (Recommended)' },
-                          { key: 'xlarge', label: 'ធំខ្លាំង' },
+                          {
+                            key: 'normal',
+                            label: 'តូច / ធម្មតា',
+                            vals: { fontSizeLabel: 12, fontSizeSender: 14, fontSizeReceiver: 18, fontSizeLocation: 17, fontSizeTotal: 18, fontSizeNote: 13 },
+                          },
+                          {
+                            key: 'large',
+                            label: 'ធំ (Recommended)',
+                            vals: { fontSizeLabel: 15, fontSizeSender: 18, fontSizeReceiver: 24, fontSizeLocation: 22, fontSizeTotal: 24, fontSizeNote: 16 },
+                          },
+                          {
+                            key: 'xlarge',
+                            label: 'ធំខ្លាំង',
+                            vals: { fontSizeLabel: 17, fontSizeSender: 21, fontSizeReceiver: 28, fontSizeLocation: 26, fontSizeTotal: 28, fontSizeNote: 20 },
+                          },
                         ].map((opt) => (
                           <button
                             key={opt.key}
@@ -53630,6 +53699,7 @@ export default function UnifiedAdminDashboard() {
                               setDeliveryCardTemplateDraft((prev) => ({
                                 ...prev,
                                 highlightSize: opt.key,
+                                ...opt.vals,
                               }))
                             }
                             className={`px-2 py-1.5 rounded-lg text-[11px] font-black border transition cursor-pointer ${
@@ -53641,6 +53711,63 @@ export default function UnifiedAdminDashboard() {
                             {opt.label}
                           </button>
                         ))}
+                      </div>
+                      <div className="space-y-1.5 pt-1">
+                        {[
+                          { field: 'fontSizeReceiver', label: '📞 លេខអ្នកទទួល', min: 14, max: 36, def: 24 },
+                          { field: 'fontSizeLocation', label: '📍 ទីតាំង', min: 13, max: 34, def: 22 },
+                          { field: 'fontSizeTotal', label: '💵 តម្លៃសរុប', min: 14, max: 36, def: 24 },
+                          { field: 'fontSizeSender', label: '📱 លេខអ្នកផ្ញើ', min: 11, max: 28, def: 18 },
+                          { field: 'fontSizeNote', label: '👟 ផ្សេងៗ (Size)', min: 11, max: 28, def: 16 },
+                          { field: 'fontSizeLabel', label: '🏷️ ចំណងជើងជួរ', min: 10, max: 22, def: 15 },
+                        ].map((ctrl) => {
+                          const curVal = Number(deliveryCardTemplateDraft[ctrl.field]) || ctrl.def;
+                          return (
+                            <div key={ctrl.field} className="flex items-center gap-2 text-[11px]">
+                              <span className="w-28 font-bold text-slate-700 shrink-0">{ctrl.label}</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeliveryCardTemplateDraft((prev) => ({
+                                    ...prev,
+                                    [ctrl.field]: Math.max(ctrl.min, curVal - 1),
+                                  }))
+                                }
+                                className="w-6 h-6 rounded-md bg-white border border-slate-300 hover:bg-slate-100 font-black text-slate-800 cursor-pointer shrink-0"
+                              >
+                                -
+                              </button>
+                              <input
+                                type="range"
+                                min={ctrl.min}
+                                max={ctrl.max}
+                                value={curVal}
+                                onChange={(e) =>
+                                  setDeliveryCardTemplateDraft((prev) => ({
+                                    ...prev,
+                                    [ctrl.field]: Number(e.target.value),
+                                  }))
+                                }
+                                className="flex-1 accent-indigo-600 cursor-pointer"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeliveryCardTemplateDraft((prev) => ({
+                                    ...prev,
+                                    [ctrl.field]: Math.min(ctrl.max, curVal + 1),
+                                  }))
+                                }
+                                className="w-6 h-6 rounded-md bg-white border border-slate-300 hover:bg-slate-100 font-black text-slate-800 cursor-pointer shrink-0"
+                              >
+                                +
+                              </button>
+                              <span className="w-10 text-right font-mono font-black text-indigo-700 shrink-0">
+                                {curVal}px
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                     <div>
@@ -53849,22 +53976,26 @@ export default function UnifiedAdminDashboard() {
                   </div>
 
                   <div
-                    className={`font-extrabold text-slate-900 ${
+                    className={`text-slate-900 ${
                       deliveryCardTemplateDraft.orientation === 'thermal-rotated'
-                        ? 'space-y-1 text-[13px] mt-0.5'
+                        ? 'space-y-1 mt-0.5'
                         : deliveryCardTemplateDraft.orientation === 'landscape'
-                        ? 'grid grid-cols-2 gap-x-4 gap-y-2 text-[14px] mt-2'
-                        : 'space-y-2.5 text-[14px] mt-2'
+                        ? 'grid grid-cols-2 gap-x-4 gap-y-2 mt-2'
+                        : 'space-y-2.5 mt-2'
                     }`}
+                    style={{
+                      fontSize: `${Number(deliveryCardTemplateDraft.fontSizeLabel) || 15}px`,
+                      fontWeight: deliveryCardTemplateDraft.fontBold === false ? 700 : 900,
+                    }}
                   >
                     <div className="flex items-end gap-1.5">
                       <span className="min-w-[74px] whitespace-nowrap">លេខអ្នកផ្ញើ</span>
                       <span
-                        className={`flex-1 border-b-2 border-dotted border-slate-700 min-h-[20px] px-1 font-black text-black ${
-                          deliveryCardTemplateDraft.orientation === 'thermal-rotated'
-                            ? 'text-[18px] leading-tight'
-                            : 'text-[19px] leading-tight'
-                        }`}
+                        className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[20px] px-1 text-black leading-tight"
+                        style={{
+                          fontSize: `${Number(deliveryCardTemplateDraft.fontSizeSender) || 18}px`,
+                          fontWeight: deliveryCardTemplateDraft.fontBold === false ? 700 : 900,
+                        }}
                       >
                         {deliveryCardDraft.senderPhone || deliveryCardTemplateDraft.senderPhone}
                       </span>
@@ -53872,11 +54003,11 @@ export default function UnifiedAdminDashboard() {
                     <div className="flex items-end gap-1.5">
                       <span className="min-w-[74px] whitespace-nowrap">លេខអ្នកទទួល</span>
                       <span
-                        className={`flex-1 border-b-2 border-dotted border-slate-700 min-h-[20px] px-1 font-black text-black ${
-                          deliveryCardTemplateDraft.orientation === 'thermal-rotated'
-                            ? 'text-[22px] leading-tight'
-                            : 'text-[24px] leading-tight'
-                        }`}
+                        className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[20px] px-1 text-black leading-tight"
+                        style={{
+                          fontSize: `${Number(deliveryCardTemplateDraft.fontSizeReceiver) || 24}px`,
+                          fontWeight: deliveryCardTemplateDraft.fontBold === false ? 700 : 900,
+                        }}
                       >
                         {deliveryCardDraft.receiverPhone}
                       </span>
@@ -53888,11 +54019,11 @@ export default function UnifiedAdminDashboard() {
                     >
                       <span className="min-w-[74px] whitespace-nowrap">ទីតាំង</span>
                       <span
-                        className={`flex-1 border-b-2 border-dotted border-slate-700 min-h-[20px] px-1 font-black text-black ${
-                          deliveryCardTemplateDraft.orientation === 'thermal-rotated'
-                            ? 'text-[21px] leading-tight'
-                            : 'text-[23px] leading-tight'
-                        }`}
+                        className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[20px] px-1 text-black leading-tight"
+                        style={{
+                          fontSize: `${Number(deliveryCardTemplateDraft.fontSizeLocation) || 22}px`,
+                          fontWeight: deliveryCardTemplateDraft.fontBold === false ? 700 : 900,
+                        }}
                       >
                         {deliveryCardDraft.location}
                       </span>
@@ -53900,11 +54031,11 @@ export default function UnifiedAdminDashboard() {
                     <div className="flex items-end gap-1.5">
                       <span className="min-w-[74px] whitespace-nowrap">តម្លៃសរុប</span>
                       <span
-                        className={`flex-1 border-b-2 border-dotted border-slate-700 min-h-[20px] px-1 font-black text-black ${
-                          deliveryCardTemplateDraft.orientation === 'thermal-rotated'
-                            ? 'text-[22px] leading-tight'
-                            : 'text-[24px] leading-tight'
-                        }`}
+                        className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[20px] px-1 text-black leading-tight"
+                        style={{
+                          fontSize: `${Number(deliveryCardTemplateDraft.fontSizeTotal) || 24}px`,
+                          fontWeight: deliveryCardTemplateDraft.fontBold === false ? 700 : 900,
+                        }}
                       >
                         {deliveryCardDraft.totalAmt}
                       </span>
@@ -53917,7 +54048,13 @@ export default function UnifiedAdminDashboard() {
                     </div>
                     <div className="flex items-end gap-1.5">
                       <span className="min-w-[74px] whitespace-nowrap">ផ្សេងៗ</span>
-                      <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[20px] px-1 text-[16px] font-black text-black">
+                      <span
+                        className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[20px] px-1 text-black leading-tight"
+                        style={{
+                          fontSize: `${Number(deliveryCardTemplateDraft.fontSizeNote) || 16}px`,
+                          fontWeight: deliveryCardTemplateDraft.fontBold === false ? 700 : 900,
+                        }}
+                      >
                         {deliveryCardDraft.noteText}
                       </span>
                     </div>
