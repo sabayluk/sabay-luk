@@ -5,6 +5,9 @@ import TelegramBot from 'node-telegram-bot-api';
 import { GoogleGenAI } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
+import { TelegramClient } from 'telegram';
+import { StringSession } from 'telegram/sessions/index.js';
+import { NewMessage } from 'telegram/events/index.js';
 
 const defaultToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
 const defaultGeminiKey = (process.env.GEMINI_API_KEY || '').trim();
@@ -1520,6 +1523,121 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
   });
 }
 
+// Shared bank notification processor used by both Bot API (human-forwarded) & Userbot Listener (PayWay/Wing bots)
+async function processIncomingBankNotification({ botInst, storeId, text }) {
+  if (!text) return;
+  const usdMatch = text.match(/(?:\$|USD\s*)([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*(?:USD|\$)/i);
+  const khrMatch = text.match(/(?:៛|KHR\s*)([\d,]+)|([\d,]+)\s*(?:KHR|៛|រៀល)/i);
+  const refMatch = text.match(/(?:trx\.?\s*id|ref|reference|id)[:\s#]*([A-Z0-9-]{5,})/i);
+  const apvMatch = text.match(/(?:apv|approval)[:\s#]*([A-Z0-9-]{4,})/i);
+  const parsedUsd = usdMatch ? parseFloat((usdMatch[1] || usdMatch[2] || '0').replace(/,/g, '')) : 0;
+  const parsedKhr = khrMatch ? parseFloat((khrMatch[1] || khrMatch[2] || '0').replace(/,/g, '')) : 0;
+  const parsedAmt = parsedUsd > 0 ? parsedUsd : parsedKhr > 0 ? parsedKhr / 4100 : 0;
+  const parsedRef = refMatch ? refMatch[1].trim() : null;
+  const parsedApv = apvMatch ? apvMatch[1].trim() : null;
+  if (!(parsedAmt > 0 || parsedRef || parsedApv)) return;
+
+  const db = loadOrders();
+  const todayPP = toPhnomPenhDateKey(new Date());
+  db.bankNotifications = Array.isArray(db.bankNotifications) ? db.bankNotifications : [];
+  // Avoid recording exact duplicate alert within 60 seconds
+  const isDupAlert = db.bankNotifications.some(
+    (b) =>
+      b.storeId === storeId &&
+      ((parsedRef && b.reference === parsedRef) ||
+        (Math.abs(Number(b.amount) - parsedAmt) < 0.01 &&
+          Date.now() - new Date(b.createdAt || 0).getTime() < 60 * 1000 &&
+          b.rawText === text.slice(0, 300)))
+  );
+  if (isDupAlert) return;
+
+  db.bankNotifications.push({
+    storeId,
+    amount: parsedAmt,
+    reference: parsedRef,
+    apv: parsedApv,
+    dateKey: todayPP,
+    rawText: text.slice(0, 300),
+    createdAt: new Date().toISOString(),
+  });
+  if (db.bankNotifications.length > 500) {
+    db.bankNotifications = db.bankNotifications.slice(-500);
+  }
+
+  // Reverse Auto-Verify: check if any member sent a Slip within the last 10 hours waiting for this bank alert
+  db.pendingBankSlips = Array.isArray(db.pendingBankSlips) ? db.pendingBankSlips : [];
+  const cutoffMs = Date.now() - 10 * 3600 * 1000;
+  const matchIdx = db.pendingBankSlips.findIndex((ps) => {
+    if (ps.storeId !== storeId) return false;
+    if (new Date(ps.createdAt || 0).getTime() < cutoffMs) return false;
+    const psRef = String(ps.refRaw || '').toLowerCase();
+    const refOk =
+      psRef &&
+      ((parsedRef && parsedRef.toLowerCase() === psRef) || (parsedApv && parsedApv.toLowerCase() === psRef));
+    const amtOk = parsedAmt > 0 && ps.dateKey === todayPP && Math.abs(Number(ps.slipAmt) - parsedAmt) < 0.05;
+    return refOk || amtOk;
+  });
+
+  if (matchIdx >= 0) {
+    const ps = db.pendingBankSlips.splice(matchIdx, 1)[0];
+    const unpaidOrds = (Array.isArray(db.orders) ? db.orders : []).filter(
+      (o) =>
+        (o.storeId || DEFAULT_STORE_ID) === storeId &&
+        String(o.chatId) === String(ps.chatId) &&
+        !['cancelled', 'paid', 'completed', 'delivered'].includes(String(o.status || '').toLowerCase())
+    );
+    const totalUnpaid = unpaidOrds.reduce((s, o) => s + (Number(o.price) || 0), 0);
+    const latestOrd = unpaidOrds[unpaidOrds.length - 1];
+    let toSettle = [];
+    if (unpaidOrds.length > 1 && totalUnpaid > 0 && Math.abs(ps.slipAmt - totalUnpaid) < 0.05) {
+      toSettle = unpaidOrds;
+    } else if (latestOrd && Number(latestOrd.price) > 0 && Math.abs(ps.slipAmt - Number(latestOrd.price)) < 0.05) {
+      toSettle = [latestOrd];
+    }
+    for (const ord of toSettle) {
+      ord.status = 'Completed';
+      ord.paidAt = new Date().toISOString();
+    }
+    const settledIds = toSettle.map((o) => o.orderId).filter(Boolean);
+    if (supabase && settledIds.length > 0) {
+      await supabase.from('orders').update({ status: 'Completed' }).in('order_id', settledIds).catch(() => {});
+    }
+    if (supabase && ps.refRaw) {
+      try {
+        const { data: sRow } = await supabase.from('stores').select('settings').eq('id', storeId).maybeSingle();
+        const curSettings = sRow?.settings && typeof sRow.settings === 'object' ? sRow.settings : {};
+        const slipsArr = Array.isArray(curSettings.telegram_slips) ? curSettings.telegram_slips : [];
+        const updatedSlips = slipsArr.map((sl) =>
+          String(sl.reference || '').toLowerCase() === ps.refRaw.toLowerCase()
+            ? { ...sl, status: 'verified', bank_matched: true, matched_order_ids: settledIds }
+            : sl
+        );
+        await supabase
+          .from('stores')
+          .update({ settings: { ...curSettings, telegram_slips: updatedSlips }, updated_at: new Date().toISOString() })
+          .eq('id', storeId);
+      } catch (_) {}
+    }
+    const numList = toSettle.map((o) => `#${o.orderNumber}`).join(', ');
+    if (botInst) {
+      await botInst
+        .sendMessage(
+          ps.chatId,
+          `✅ **បានបង់ប្រាក់ជោគជ័យ!** 🎉✨\n` +
+            `━━━━━━━━━━━━━━━━━━\n` +
+            `💰 ចំនួនទឹកប្រាក់៖ **$${Number(ps.slipAmt).toFixed(2)}**\n` +
+            (ps.refRaw ? `🔖 លេខ Ref៖ \`${ps.refRaw}\`\n` : '') +
+            (numList ? `🟢 កាត់បញ្ជីកុម្ម៉ង់ **${numList}** ជា **ជោគជ័យ (Delivered)** រួចរាល់!\n` : '') +
+            `🙏 អរគុណច្រើនបង! 💐💖`,
+          { reply_to_message_id: ps.replyToMessageId || undefined, parse_mode: 'Markdown' }
+        )
+        .catch(() => {});
+    }
+  }
+
+  saveOrders(db);
+}
+
 // Core message handler scoped strictly to resolved storeId
 async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
   const chatId = msg.chat.id;
@@ -1565,95 +1683,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
   // Record bank notification messages from configured bankNotifyGroupId(s) silently
   if (isBankNotifyGroup) {
-    if (text) {
-      const usdMatch = text.match(/(?:\$|USD\s*)([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*(?:USD|\$)/i);
-      const khrMatch = text.match(/(?:៛|KHR\s*)([\d,]+)|([\d,]+)\s*(?:KHR|៛|រៀល)/i);
-      const refMatch = text.match(/(?:trx\.?\s*id|ref|reference|id)[:\s#]*([A-Z0-9-]{5,})/i);
-      const parsedUsd = usdMatch ? parseFloat((usdMatch[1] || usdMatch[2] || '0').replace(/,/g, '')) : 0;
-      const parsedKhr = khrMatch ? parseFloat((khrMatch[1] || khrMatch[2] || '0').replace(/,/g, '')) : 0;
-      const parsedAmt = parsedUsd > 0 ? parsedUsd : parsedKhr > 0 ? parsedKhr / 4100 : 0;
-      const parsedRef = refMatch ? refMatch[1].trim() : null;
-      if (parsedAmt > 0 || parsedRef) {
-        const db = loadOrders();
-        const todayPP = toPhnomPenhDateKey(new Date());
-        db.bankNotifications = Array.isArray(db.bankNotifications) ? db.bankNotifications : [];
-        db.bankNotifications.push({
-          storeId,
-          amount: parsedAmt,
-          reference: parsedRef,
-          dateKey: todayPP,
-          rawText: text.slice(0, 300),
-          createdAt: new Date().toISOString(),
-        });
-        if (db.bankNotifications.length > 500) {
-          db.bankNotifications = db.bankNotifications.slice(-500);
-        }
-
-        // Reverse Auto-Verify: check if any member sent a Slip within the last 10 hours waiting for this bank alert
-        db.pendingBankSlips = Array.isArray(db.pendingBankSlips) ? db.pendingBankSlips : [];
-        const cutoffMs = Date.now() - 10 * 3600 * 1000;
-        const matchIdx = db.pendingBankSlips.findIndex((ps) => {
-          if (ps.storeId !== storeId) return false;
-          if (new Date(ps.createdAt || 0).getTime() < cutoffMs) return false;
-          const refOk = parsedRef && ps.refRaw && parsedRef.toLowerCase() === ps.refRaw.toLowerCase();
-          const amtOk = parsedAmt > 0 && ps.dateKey === todayPP && Math.abs(Number(ps.slipAmt) - parsedAmt) < 0.05;
-          return refOk || amtOk;
-        });
-
-        if (matchIdx >= 0) {
-          const ps = db.pendingBankSlips.splice(matchIdx, 1)[0];
-          const unpaidOrds = (Array.isArray(db.orders) ? db.orders : []).filter(
-            (o) =>
-              (o.storeId || DEFAULT_STORE_ID) === storeId &&
-              String(o.chatId) === String(ps.chatId) &&
-              !['cancelled', 'paid', 'completed', 'delivered'].includes(String(o.status || '').toLowerCase())
-          );
-          const totalUnpaid = unpaidOrds.reduce((s, o) => s + (Number(o.price) || 0), 0);
-          const latestOrd = unpaidOrds[unpaidOrds.length - 1];
-          let toSettle = [];
-          if (unpaidOrds.length > 1 && totalUnpaid > 0 && Math.abs(ps.slipAmt - totalUnpaid) < 0.05) {
-            toSettle = unpaidOrds;
-          } else if (latestOrd && Number(latestOrd.price) > 0 && Math.abs(ps.slipAmt - Number(latestOrd.price)) < 0.05) {
-            toSettle = [latestOrd];
-          }
-          for (const ord of toSettle) {
-            ord.status = 'Completed';
-            ord.paidAt = new Date().toISOString();
-          }
-          const settledIds = toSettle.map((o) => o.orderId).filter(Boolean);
-          if (supabase && settledIds.length > 0) {
-            await supabase.from('orders').update({ status: 'Completed' }).in('order_id', settledIds).catch(() => {});
-          }
-          if (supabase && ps.refRaw) {
-            try {
-              const { data: sRow } = await supabase.from('stores').select('settings').eq('id', storeId).maybeSingle();
-              const curSettings = sRow?.settings && typeof sRow.settings === 'object' ? sRow.settings : {};
-              const slipsArr = Array.isArray(curSettings.telegram_slips) ? curSettings.telegram_slips : [];
-              const updatedSlips = slipsArr.map((sl) =>
-                String(sl.reference || '').toLowerCase() === ps.refRaw.toLowerCase()
-                  ? { ...sl, status: 'verified', bank_matched: true, matched_order_ids: settledIds }
-                  : sl
-              );
-              await supabase
-                .from('stores')
-                .update({ settings: { ...curSettings, telegram_slips: updatedSlips }, updated_at: new Date().toISOString() })
-                .eq('id', storeId);
-            } catch (_) {}
-          }
-          const numList = toSettle.map((o) => `#${o.orderNumber}`).join(', ');
-          await bot
-            .sendMessage(
-              ps.chatId,
-              `✅ **ផ្ទៀងផ្ទាត់លុយចូលធនាគារជោគជ័យ!**\n💰 ទទួលបានទឹកប្រាក់ **$${Number(ps.slipAmt).toFixed(2)}** ក្នុងគ្រុបធនាគាររួចហើយ!\n` +
-                (numList ? `🟢 កាត់បញ្ជីកុម្ម៉ង់ **${numList}** ជា **ជោគជ័យ (Delivered)** រួចរាល់ចា៎! 🎉` : `✅ Slip ត្រូវបានផ្ទៀងផ្ទាត់ត្រឹមត្រូវ ១០០% ចា៎!`),
-              { reply_to_message_id: ps.replyToMessageId || undefined, parse_mode: 'Markdown' }
-            )
-            .catch(() => {});
-        }
-
-        saveOrders(db);
-      }
-    }
+    await processIncomingBankNotification({ botInst: bot, storeId, text });
     return;
   }
 
@@ -3561,7 +3591,58 @@ async function syncAllStoresFromSupabase() {
   }
 }
 
-// Boot central bot + multi-store sync loop
+// Boot central bot + multi-store sync loop + optional Bank Userbot Listener
 attachBotInstance(defaultToken, null, true);
 await syncAllStoresFromSupabase();
 setInterval(syncAllStoresFromSupabase, 60 * 1000);
+
+async function startBankUserbotListener() {
+  const apiId = Number(process.env.TG_API_ID || 0);
+  const apiHash = String(process.env.TG_API_HASH || '').trim();
+  const userSession = String(process.env.TG_USER_SESSION || '').trim();
+  if (!apiId || !apiHash || !userSession) {
+    console.log('ℹ️ Bank Userbot Listener មិនទាន់បានកំណត់ទេ (រត់ node userbot-login.js ដើម្បីស្ដាប់ PayWay by ABA & Wing ១០០%)');
+    return;
+  }
+
+  try {
+    const client = new TelegramClient(new StringSession(userSession), apiId, apiHash, {
+      connectionRetries: 5,
+    });
+    await client.connect();
+    console.log('👁️ Bank Userbot Listener កំពុងស្ដាប់សារ PayWay by ABA / Wing / ACLEDA ដោយស្វ័យប្រវត្តិ!');
+
+    client.addEventHandler(async (event) => {
+      try {
+        const msg = event?.message;
+        const rawText = String(msg?.message || '').trim();
+        if (!rawText) return;
+
+        // Check if message comes from a bank alert bot or contains SOVEASNA SENG / SENG SOVEASNA payment alert
+        const isBankAlertText =
+          /(?:paid by|received at|trx\.?\s*id|apv:|wingpay|aba pay|khqr)/i.test(rawText) &&
+          /(?:soveasna\s*seng|seng\s*soveasna|\$\s*[\d,]+|៛\s*[\d,]+)/i.test(rawText);
+        if (!isBankAlertText) return;
+
+        // Resolve bot instance & storeId
+        for (const [storeId, cfg] of storeConfigsById.entries()) {
+          if (cfg.enabled === false) continue;
+          let botInst = null;
+          for (const inst of activeBotInstances.values()) {
+            if (inst.storeId === storeId || inst.isCentral) {
+              botInst = inst.bot;
+              if (inst.storeId === storeId) break;
+            }
+          }
+          if (botInst) {
+            await processIncomingBankNotification({ botInst, storeId, text: rawText });
+          }
+        }
+      } catch {}
+    }, new NewMessage({}));
+  } catch (err) {
+    console.warn('⚠️ Bank Userbot Listener failed to start:', err?.message || err);
+  }
+}
+
+startBankUserbotListener().catch(() => {});
