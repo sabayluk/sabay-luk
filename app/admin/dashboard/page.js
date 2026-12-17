@@ -20923,6 +20923,24 @@ export default function UnifiedAdminDashboard() {
   // State សម្រាប់ Modal មើលលម្អិតការបញ្ជាទិញ (View Order Detail Modal)
   const [selectedOrderDetails, setSelectedOrderDetails] = useState(null);
   const [searchOrder, setSearchOrder] = useState('');
+  const [selectedOrderIds, setSelectedOrderIds] = useState([]);
+  const [isBulkUpdatingOrders, setIsBulkUpdatingOrders] = useState(false);
+
+  const handleBulkUpdateOrders = async (targetIds, newStatus) => {
+    const ids = Array.from(new Set((targetIds || []).filter(Boolean)));
+    if (ids.length === 0 || isBulkUpdatingOrders) return;
+    setIsBulkUpdatingOrders(true);
+    try {
+      for (const oid of ids) {
+        await handleUpdateOrderStatus(oid, newStatus);
+      }
+      setSelectedOrderIds([]);
+      const label = newStatus === 'Completed' ? 'អនុម័ត (ជោគជ័យ)' : newStatus === 'Preparing' ? 'វេចខ្ចប់' : newStatus;
+      setToastNotification?.(`✅ បាន${label}កុម្ម៉ង់ចំនួន ${ids.length} រួចរាល់!`);
+    } finally {
+      setIsBulkUpdatingOrders(false);
+    }
+  };
   const [viewingSlipUrl, setViewingSlipUrl] = useState(null);
 
   // ⭐️ States សម្រាប់ Modal កែប្រែការកុម្ម៉ង់ និងផលិតផល (FULL-OPTION EDIT ORDER MODAL) ⭐️
@@ -22277,7 +22295,54 @@ export default function UnifiedAdminDashboard() {
               </div>
 
               {/* Search bar & Auto-Print toggle */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                {selectedOrderIds.length > 0 ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isBulkUpdatingOrders}
+                      onClick={() => handleBulkUpdateOrders(selectedOrderIds, 'Completed')}
+                      className="px-3 py-2 rounded-xl sm:rounded-2xl text-xs font-black bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+                      title="អនុម័តកុម្ម៉ង់ដែលបានរើសទាំងអស់ជា ជោគជ័យ (Delivered)"
+                    >
+                      <span>✅</span>
+                      <span>{isBulkUpdatingOrders ? 'កំពុងអនុម័ត...' : `អនុម័តដែលបានរើស (${selectedOrderIds.length})`}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBulkUpdatingOrders}
+                      onClick={() => handleBulkUpdateOrders(selectedOrderIds, 'Preparing')}
+                      className="px-3 py-2 rounded-xl sm:rounded-2xl text-xs font-black bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+                      title="ប្តូរកុម្ម៉ង់ដែលបានរើសទាំងអស់ទៅ កំពុងវេចខ្ចប់"
+                    >
+                      <span>🔵</span>
+                      <span>វេចខ្ចប់ ({selectedOrderIds.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedOrderIds([])}
+                      className="px-2.5 py-2 rounded-xl sm:rounded-2xl text-xs font-black bg-gray-100 hover:bg-gray-200 text-gray-600 transition cursor-pointer"
+                      title="លុបការជ្រើសរើស"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ) : (() => {
+                  const pendingIds = filteredOrders.filter((o) => !o.status || o.status === 'Pending').map((o) => o.id);
+                  if (pendingIds.length === 0) return null;
+                  return (
+                    <button
+                      type="button"
+                      disabled={isBulkUpdatingOrders}
+                      onClick={() => handleBulkUpdateOrders(pendingIds, 'Completed')}
+                      className="px-3 py-2 rounded-xl sm:rounded-2xl text-xs font-black bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+                      title="អនុម័តកុម្ម៉ង់ Pending ទាំងអស់ក្នុងតារាងនេះម្ដងតែម្ដង"
+                    >
+                      <span>✅</span>
+                      <span>{isBulkUpdatingOrders ? 'កំពុងអនុម័ត...' : `អនុម័ត Pending ទាំងអស់ (${pendingIds.length})`}</span>
+                    </button>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={() => openDeliveryCardEditor(null, 'template')}
@@ -22336,6 +22401,21 @@ export default function UnifiedAdminDashboard() {
                 <table className="w-full text-left text-sm">
                   <thead className="bg-gray-50 border-b border-gray-100">
                     <tr>
+                      <th className="pl-4 pr-2 py-4 w-10">
+                        <input
+                          type="checkbox"
+                          checked={filteredOrders.length > 0 && filteredOrders.every((o) => selectedOrderIds.includes(o.id))}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedOrderIds(filteredOrders.map((o) => o.id));
+                            } else {
+                              setSelectedOrderIds([]);
+                            }
+                          }}
+                          className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                          title="រើសទាំងអស់"
+                        />
+                      </th>
                       <th className="px-6 py-4 font-black text-xs text-gray-500 uppercase">Order ID</th>
                       <th className="px-6 py-4 font-black text-xs text-gray-500 uppercase">ទំនិញ (Items)</th>
                       <th className="px-6 py-4 font-black text-xs text-gray-500 uppercase">កាលបរិច្ឆេទ</th>
@@ -22359,7 +22439,21 @@ export default function UnifiedAdminDashboard() {
                       const duplicateMatches = getDuplicateOrderMatches(order);
 
                       return (
-                        <tr key={order.id} id={`order-row-${order.id}`} className={`hover:bg-gray-50/80 transition ${duplicateMatches.length > 0 ? 'bg-amber-50/60 border-l-4 border-l-amber-500' : isCreditOrder(order) ? 'bg-rose-50/25 border-l-4 border-l-rose-500' : ''} ${highlightedOrderId === order.id ? 'bg-emerald-50 ring-2 ring-emerald-400 ring-inset animate-pulse' : ''}`}>
+                        <tr key={order.id} id={`order-row-${order.id}`} className={`hover:bg-gray-50/80 transition ${selectedOrderIds.includes(order.id) ? 'bg-emerald-50/50' : ''} ${duplicateMatches.length > 0 ? 'bg-amber-50/60 border-l-4 border-l-amber-500' : isCreditOrder(order) ? 'bg-rose-50/25 border-l-4 border-l-rose-500' : ''} ${highlightedOrderId === order.id ? 'bg-emerald-50 ring-2 ring-emerald-400 ring-inset animate-pulse' : ''}`}>
+                          <td className="pl-4 pr-2 py-4 w-10">
+                            <input
+                              type="checkbox"
+                              checked={selectedOrderIds.includes(order.id)}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSelectedOrderIds((prev) => (prev.includes(order.id) ? prev : [...prev, order.id]));
+                                } else {
+                                  setSelectedOrderIds((prev) => prev.filter((id) => id !== order.id));
+                                }
+                              }}
+                              className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                            />
+                          </td>
                           <td className="px-6 py-4 font-black text-blue-600 text-xs">
                             <div>{displayId}</div>
                             {duplicateMatches.length > 0 && (
