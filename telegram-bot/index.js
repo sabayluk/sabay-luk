@@ -1657,6 +1657,11 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     return;
   }
 
+  // Pause all replies unless someone explicitly calls Jeny's name (or uses a /command)
+  const botNameEsc = String(botConfig.botName || 'Jeny').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const calledJeny = new RegExp(`(?:\\bjeny\\b|ជេនី|ជេននី|\\b${botNameEsc}\\b|^[!/])`, 'i').test(String(text || '').trim());
+  if (!calledJeny) return;
+
   // In groups, ignore admin messages unless they include an explicit command/signal for Jeny
   if (await isGroupAdmin(bot, chatId, msg)) {
     if (/^(?:\/remind|jeny\s*រំលឹក|រំលឹកលុយ)/i.test(text || '')) {
@@ -3263,6 +3268,7 @@ setInterval(() => {
 
 // Proactive Ice-Breaker when a group has been quiet for > 4 hours during daytime (08:30–20:30 PP)
 async function runProactiveIceBreakerCheck() {
+  return; // Paused: only reply when Jeny is called by name
   const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
   const hhmm = nowPP.toISOString().slice(11, 16);
   if (hhmm < '08:30' || hhmm > '20:30') return;
