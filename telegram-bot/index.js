@@ -1039,6 +1039,7 @@ ${
 
 ប្រភេទ (type)៖
 1. "order" : ពេលម៉ូយទម្លាក់ការកុម្ម៉ង់ (មានលេខទូរស័ព្ទ, Size, ឬទីតាំង)
+   - **🏪 កុម្ម៉ង់មកយកដល់ហាង (Self-Pickup Order)៖** បើសមាជិកសរសេរថា *"ទៅយកខ្លួនឯង"*, *"មកយកដល់ហាង"*, *"យកទុកឱ្យខ្ញុំផង"*, *"ទុកឱ្យផង"*, *"កក់ទុក"* (ឧ. \`យកលេខ 43= 1 យកទុកឱ្យខ្ញុំផងខ្ញុំទៅយកខ្លួនឯង\`) ទោះបី **គ្មានលេខទូរស័ព្ទ និងគ្មានទីតាំងដឹកជញ្ជូន** ក៏ដោយ ត្រូវកំណត់ "type": "order", "order_clarity": "clear", "is_self_pickup": true, "location": "🏪 មកយកដល់ហាង", និងទាញ size/qty ឱ្យត្រូវ (ឧ. \`43= 1\` -> size: "43", qty: 1)!
 2. "payment" : លុះត្រាតែម៉ូយទម្លាក់រូប **វិក្កយបត្រធនាគារពេញអេក្រង់ផ្ទាល់នៃធនាគារទាំង ៣ គឺ ABA / ACLEDA / Wing** ប៉ុណ្ណោះ (គណនីហាងឈ្មោះតែមួយគត់គឺ SENGSOVEASNA — ABA: 001410668 / 010723080 / 004500394 | ACLEDA: 010723080 | Wing: 103632777 / 103632776)។
    - **🚫 សំខាន់បំផុត (ហាមចាប់យក Slip Screenshot ក្នុង Chat ដាច់ខាត)៖** បើរូបភាពជា **Screenshot នៃការជជែក Chat** (Facebook Messenger, Telegram, WhatsApp... ដូចជាមានពាក្យ "Transfer requested", "Forwarded an image", "Marked as follow up", ប្រអប់សារពណ៌ខៀវ/ប្រផេះ, Voice message, រូប Profile មនុស្សនៅលើ/ចំហៀង ឬរូប Slip តូចៗបង្កប់ក្នុង Chat មិនពេញអេក្រង់) នោះ **មិនមែន Slip ពេញអេក្រង់ទេ — កុំខ្វល់ពីវា ទុកវាចោលតែម្ដង!** ត្រូវដាក់ "is_chat_screenshot_slip": true ហើយបើគ្មានព័ត៌មានកុម្ម៉ង់ទេ ត្រូវដាក់ type ជា "ignore"! បើមានព័ត៌មានកុម្ម៉ង់ភ្ជាប់មកជាមួយ ត្រូវដាក់ type ជា "order" វិញ។
 3. "question" : ពេលម៉ូយសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ការដឹកជញ្ជូន ផ្ញើរូបសួររកម៉ូត ឬសួរសុខទុក្ខ/និយាយលេង/កំប្លែង/ហៅឈ្មោះ ${botName}
@@ -1053,7 +1054,8 @@ ${
   "emotion": "happy" | "excited" | "surprised" | "sad" | "shy",
   "photo_quality": "clear" | "blurry" | "too_dark" | "cropped" | null, // វាយតម្លៃភាពច្បាស់នៃរូបភាពទំនិញ ឬ Slip (null បើគ្មានរូប)
   "is_chat_screenshot_slip": false, // true បើជា Screenshot Chat (Messenger/Telegram) ដែលមាន Slip តូចៗបង្កប់ក្នុង Chat មិនពេញអេក្រង់
-  "order_clarity": "clear" | "unclear", // ដាក់ "unclear" បើសារកុម្ម៉ង់មិនច្បាស់លាស់ (ឧ. មានលេខទំហំជាន់គ្នា "40 ឬ 41", គ្មានម៉ូតនិងគ្មានរូប, ឬខ្វះទាំងលេខទូរស័ព្ទនិងទីតាំង)
+  "is_self_pickup": false, // true បើម៉ូយ/សមាជិកថាមកយកដល់ហាងខ្លួនឯង ("ទៅយកខ្លួនឯង", "មកយកដល់ហាង", "យកទុកឱ្យខ្ញុំផង")
+  "order_clarity": "clear" | "unclear", // ដាក់ "unclear" បើសារកុម្ម៉ង់មិនច្បាស់លាស់ (ឧ. មានលេខទំហំជាន់គ្នា "40 ឬ 41", គ្មានម៉ូតនិងគ្មានរូប, ឬខ្វះទាំងលេខទូរស័ព្ទនិងទីតាំងលើកលែងតែ is_self_pickup)
   "unclear_reason": "មូលហេតុខ្លីៗជាភាសាខ្មែរ បើ order_clarity ជា unclear ឬ null",
   "reaction": "❤️" | "🥰" | "😂" | "🙏" | "🔥" | "🎉" | "😍" | "😢" | "💔" | "😮" | "😱" | null, // រើស emoji ចុច Reaction លើសារភ្ញៀវ/មេ (sad -> 😢/💔, surprised -> 😮/😱, excited -> 🎉/🔥, happy -> ❤️/🥰, កំប្លែង -> 😂, Order -> ❤️/🙏, Slip -> 🙏) — ហាមប្រើ 👍 ដាច់ខាត! ឬ null
   "target_order_number": null, // លេខរៀង Order បើមាន (ឧ. បើគេសរសេរ #17 ដាក់ 17 ឬ null)
@@ -1483,19 +1485,25 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
         .reduce((s, o) => s + (Number(o.price) || 0), 0);
     }
 
+    const isSelfPickupOrder =
+      Boolean(result.is_self_pickup) ||
+      /មកយកដល់ហាង|ទៅយកខ្លួនឯង|មកយកខ្លួនឯង|យកទុកឱ្យ|យកទុកអោយ|self.?pickup/i.test(String(result.location || ''));
     reply =
-      `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់\n` +
+      `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់${isSelfPickupOrder ? ' (🏪 មកយកដល់ហាង)' : ''}\n` +
       `📦 ចំនួនសរុប៖ **${groupTotalItems} ទំនិញ**\n` +
       `━━━━━━━━━━━━━━━━━━`;
   }
 
   // Missing-Info & Invalid Phone Error Resolver
+  const isSelfPickup =
+    Boolean(result.is_self_pickup) ||
+    /មកយកដល់ហាង|ទៅយកខ្លួនឯង|មកយកខ្លួនឯង|self.?pickup/i.test(String(result.location || ''));
   const phoneDigits = String(result.phone || '').replace(/\D/g, '');
   const isValidKhPhone = /^0\d{8,9}$/.test(phoneDigits);
-  const missingPhone = !phoneDigits;
+  const missingPhone = !isSelfPickup && !phoneDigits;
   const invalidPhone = Boolean(phoneDigits) && !isValidKhPhone;
   const missingSize = !String(result.size || '').trim();
-  const missingLocation = !String(result.location || '').trim();
+  const missingLocation = !isSelfPickup && !String(result.location || '').trim();
 
   if (missingPhone || invalidPhone || missingSize || missingLocation) {
     const issues = [];
@@ -2178,9 +2186,16 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     if (result.type === 'order') {
       const todayKey = toPhnomPenhDateKey(new Date());
       const hasUnclearPhoto = Boolean(photoBase64) && ['blurry', 'too_dark', 'cropped'].includes(result.photo_quality);
+      const isSelfPickup =
+        Boolean(result.is_self_pickup) ||
+        /ទៅយកខ្លួនឯង|មកយកខ្លួនឯង|មកយកដល់ហាង|យកដល់ហាង|ទុកឱ្យខ្ញុំផង|ទុកអោយខ្ញុំផង|យកទុកឱ្យ|យកទុកអោយ|self.?pickup/i.test(text || '');
+      if (isSelfPickup) {
+        result.is_self_pickup = true;
+        if (!result.location) result.location = '🏪 មកយកដល់ហាង';
+      }
       const isTooUnclearOrder =
-        result.order_clarity === 'unclear' ||
-        (!result.phone && !result.location) ||
+        (!isSelfPickup && result.order_clarity === 'unclear') ||
+        (!isSelfPickup && !result.phone && !result.location) ||
         (!result.sku && !result.product_name && !photoBase64);
 
       if (isTooUnclearOrder) {
