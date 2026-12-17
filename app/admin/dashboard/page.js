@@ -20718,6 +20718,7 @@ export default function UnifiedAdminDashboard() {
     .row { display: flex; align-items: flex-end; gap: 5px; font-size: 15px; font-weight: 900; color: #000; }
     .label { min-width: 72px; white-space: nowrap; font-size: 15px; font-weight: 900; color: #000; }
     .line { flex: 1; border-bottom: 1.5px solid #000; min-height: 20px; padding: 0 3px; font-weight: 900; font-size: 15px; color: #000; }
+    .line-sender { font-size: 18px; font-weight: 900; line-height: 1.15; color: #000; }
     .line-highlight { font-size: ${thermalHighlightPx}; font-weight: 900; line-height: 1.15; letter-spacing: 0.3px; color: #000; }
     .paid-box { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 13px; font-weight: 900; color: #000; }
     .box { width: 15px; height: 15px; border: 2px solid #000; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 900; color: #000; }
@@ -20743,6 +20744,7 @@ export default function UnifiedAdminDashboard() {
     .row-full { ${isLandscape ? 'grid-column: 1 / -1;' : ''} }
     .label { min-width: ${isLandscape ? '76px' : '84px'}; white-space: nowrap; font-size: ${isLandscape ? '15px' : '16px'}; font-weight: 800; }
     .line { flex: 1; border-bottom: 2px dotted #333; min-height: 22px; padding: 0 4px; font-weight: 800; font-size: ${isLandscape ? '15px' : '16px'}; color: #000; }
+    .line-sender { font-size: ${isLandscape ? '18px' : '19px'}; font-weight: 900; line-height: 1.2; color: #000; }
     .line-highlight { font-size: ${stdHighlightPx}; font-weight: 900; line-height: 1.2; }
     .paid-box { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13.5px; font-weight: 800; }
     .box { width: 16px; height: 16px; border: 2px solid #111; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
@@ -20764,7 +20766,7 @@ export default function UnifiedAdminDashboard() {
     </div>
     <div class="title">${escapeDeliveryHtml(tpl.title)}</div>
     <div class="rows">
-      <div class="row"><span class="label">លេខអ្នកផ្ញើ</span><span class="line">${escapeDeliveryHtml(data.senderPhone)}</span></div>
+      <div class="row"><span class="label">លេខអ្នកផ្ញើ</span><span class="line line-sender">${escapeDeliveryHtml(data.senderPhone)}</span></div>
       <div class="row"><span class="label">លេខអ្នកទទួល</span><span class="line line-highlight">${escapeDeliveryHtml(data.receiverPhone)}</span></div>
       <div class="row row-full"><span class="label">ទីតាំង</span><span class="line line-highlight">${escapeDeliveryHtml(data.location)}</span></div>
       <div class="row">
@@ -53854,7 +53856,13 @@ export default function UnifiedAdminDashboard() {
                   >
                     <div className="flex items-end gap-1.5">
                       <span className="min-w-[74px] whitespace-nowrap">លេខអ្នកផ្ញើ</span>
-                      <span className="flex-1 border-b-2 border-dotted border-slate-700 min-h-[20px] px-1 text-[15px] font-black text-black">
+                      <span
+                        className={`flex-1 border-b-2 border-dotted border-slate-700 min-h-[20px] px-1 font-black text-black ${
+                          deliveryCardTemplateDraft.orientation === 'thermal-rotated'
+                            ? 'text-[18px] leading-tight'
+                            : 'text-[19px] leading-tight'
+                        }`}
+                      >
                         {deliveryCardDraft.senderPhone || deliveryCardTemplateDraft.senderPhone}
                       </span>
                     </div>
