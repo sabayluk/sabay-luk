@@ -2113,6 +2113,71 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         saveOrders(bDb);
       }
     }
+
+    // 📢 Broadcast New Arrivals to all VIP Groups (Boss SNA only)
+    if (isBoss && /^(?:\/broadcast|ផុសម៉ូតថ្មី|ប្រកាសម៉ូតថ្មី|ផ្ញើគ្រប់គ្រុប)/i.test((text || '').trim())) {
+      const rawNote = String(text || '')
+        .replace(/^(?:\/broadcast|ផុសម៉ូតថ្មី|ប្រកាសម៉ូតថ្មី|ផ្ញើគ្រប់គ្រុប)\s*[:៖]?\s*/i, '')
+        .trim();
+      let broadcastCaption = rawNote
+        ? `🔥 **ម៉ូតថ្មីទើបមកដល់ហាងហើយបងៗ VIP!** ✨\n━━━━━━━━━━━━━━━━━━\n${rawNote}\n\n👉 បងៗចាប់អារម្មណ៍ទម្លាក់ Order ចូលគ្រុបបានណា ចាស! 👟💖`
+        : `🔥 **ម៉ូតថ្មីទើបមកដល់ហាងហើយបងៗ VIP!** ✨\n👉 បងៗមើលរូបខាងលើ បើចាប់អារម្មណ៍ទម្លាក់ Order បានភ្លាមណាចាស! 👟💖`;
+      try {
+        const aiClient =
+          botConfig.geminiApiKey && botConfig.geminiApiKey.trim()
+            ? new GoogleGenAI({ apiKey: botConfig.geminiApiKey.trim() })
+            : defaultAi;
+        const bContents = [
+          {
+            text:
+              `អ្នកគឺ Jeny ជំនួយការហាង "${botConfig.storeName || 'Sabay Luk'}"។ មេ SNA ទើបផ្ញើម៉ូតស្បែកជើងថ្មីមកឱ្យផុសចូលគ្រុបសមាជិក VIP ទាំងអស់។\n` +
+              `ព័ត៌មានពីមេ៖ "${rawNote || '(មើលតាមរូប)'}"\n` +
+              `សូមសរសេរ Caption ប្រកាសម៉ូតថ្មីជាភាសាខ្មែរនិយាយធម្មជាតិ ទាក់ទាញ ខ្លីល្មមអាន (៣–៦ បន្ទាត់) ដាក់ Emoji ស្អាតៗ (🔥✨👟💰) និងបញ្ជាក់កូដ/តម្លៃ/Size បើមេបានប្រាប់។ ហាមប្រើពាក្យ "ខ្ញុំ" ប្រើ "អូន"/"បងៗ"។`,
+          },
+        ];
+        if (photoBase64) bContents.push({ inlineData: { mimeType: 'image/jpeg', data: photoBase64 } });
+        const bResp = await aiClient.models.generateContent({ model: 'gemini-2.5-flash', contents: bContents });
+        const genCap = String(bResp?.text || '').trim();
+        if (genCap) broadcastCaption = genCap.slice(0, 950);
+      } catch (_) {}
+
+      const vipGroups = new Set(
+        String(botConfig.allowedGroupIds || '')
+          .split(/[\s,]+/)
+          .map((x) => x.trim())
+          .filter((x) => x.startsWith('-') && !bankGroupIds.has(x))
+      );
+      for (const gid of chatHistoryByGroup.keys()) {
+        if (String(gid).startsWith('-') && !bankGroupIds.has(String(gid))) vipGroups.add(String(gid));
+      }
+      const bOrders = loadOrders().orders || [];
+      for (const o of bOrders) {
+        if ((o.storeId || DEFAULT_STORE_ID) === storeId && String(o.chatId || '').startsWith('-') && !bankGroupIds.has(String(o.chatId))) {
+          vipGroups.add(String(o.chatId));
+        }
+      }
+
+      const photoFileId = Array.isArray(msg.photo) && msg.photo.length > 0 ? msg.photo[msg.photo.length - 1].file_id : null;
+      let sentCount = 0;
+      for (const gid of vipGroups) {
+        if (String(gid) === String(chatId)) continue;
+        try {
+          if (photoFileId) {
+            await bot.sendPhoto(gid, photoFileId, { caption: broadcastCaption });
+          } else {
+            await bot.sendMessage(gid, broadcastCaption);
+          }
+          sentCount++;
+        } catch (_) {}
+      }
+
+      await bot.sendMessage(
+        chatId,
+        `📢 **ផុសម៉ូតថ្មីជោគជ័យ!** 🎉\n✅ បានផ្ញើចូលគ្រុប VIP ចំនួន **${sentCount}** គ្រុបរួចរាល់!\n\n📝 **Caption ដែលបានផ្ញើ៖**\n${broadcastCaption}`,
+        { reply_to_message_id: msg.message_id }
+      );
+      return;
+    }
     const result = await analyzeWithGemini(text, photoBase64, products, voiceData, salesSummary, botConfig, {
       recentHistory,
       replyToText,
