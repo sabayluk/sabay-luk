@@ -20299,6 +20299,7 @@ export default function UnifiedAdminDashboard() {
     brandSub: 'POS',
     title: 'Delivery Card',
     senderPhone: '',
+    groupSenderPhones: [],
     social1: '📘 Sabayluk POS',
     social2: '🎵 Sabayluk POS',
     social3: '▶️ Sabayluk POS',
@@ -20374,8 +20375,27 @@ export default function UnifiedAdminDashboard() {
         selectedCarrier: '',
       };
     }
+    const tgGrpMatch = String(order.order_id || '').match(/^TG-(\d+)-/);
+    const tgGrpId = tgGrpMatch ? tgGrpMatch[1] : '';
+    const orderGrpName = String(order.customer_name || '')
+      .replace(/\s*\(#\d+\)\s*$/, '')
+      .trim()
+      .toLowerCase();
+    const grpSenderList = Array.isArray(tpl?.groupSenderPhones) ? tpl.groupSenderPhones : [];
+    const matchedGrpSender = grpSenderList.find((row) => {
+      const gk = String(row?.groupKey || '').trim().toLowerCase();
+      const gp = String(row?.phone || '').trim();
+      if (!gk || !gp) return false;
+      const gkDigits = gk.replace(/\D/g, '');
+      if (tgGrpId && gkDigits && gkDigits === tgGrpId) return true;
+      return orderGrpName && (orderGrpName.includes(gk) || gk.includes(orderGrpName));
+    });
     const senderPhone =
-      tpl?.senderPhone || storeSettings?.phone || invoiceSettings?.phone || '';
+      (matchedGrpSender?.phone || '').trim() ||
+      tpl?.senderPhone ||
+      storeSettings?.phone ||
+      invoiceSettings?.phone ||
+      '';
     const receiverPhone = order.customer_phone || order.phone || '';
     const location = order.shipping_address || order.address || order.location || '';
     const firstItem = Array.isArray(order.items) && order.items[0] ? order.items[0] : {};
@@ -53361,6 +53381,113 @@ export default function UnifiedAdminDashboard() {
                           className="w-full mt-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
                         />
                       </div>
+                    </div>
+
+                    {/* Per-Group Sender Phone Mapping */}
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-black text-slate-800">
+                          👥 លេខអ្នកផ្ញើប្រចាំគ្រុប / អ្នកលក់ (ស្វ័យប្រវត្តិ)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeliveryCardTemplateDraft((prev) => ({
+                              ...prev,
+                              groupSenderPhones: [
+                                ...(Array.isArray(prev.groupSenderPhones) ? prev.groupSenderPhones : []),
+                                { groupKey: '', phone: '' },
+                              ],
+                            }))
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black cursor-pointer"
+                        >
+                          + បន្ថែមគ្រុប
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        ដាក់ឈ្មោះគ្រុប (ឧ. New 05VIP Sopheak) ឬ Group ID ➡️ លេខអ្នកផ្ញើ។ ពេល Auto-Print ឬបើក Card ប្រព័ន្ធនឹងទាញលេខតាមគ្រុបនោះស្វ័យប្រវត្តិ!
+                      </p>
+                      {(Array.isArray(deliveryCardTemplateDraft.groupSenderPhones) ? deliveryCardTemplateDraft.groupSenderPhones : []).map((row, rIdx) => (
+                        <div key={rIdx} className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={row.groupKey || ''}
+                            onChange={(e) =>
+                              setDeliveryCardTemplateDraft((prev) => {
+                                const list = [...(prev.groupSenderPhones || [])];
+                                list[rIdx] = { ...list[rIdx], groupKey: e.target.value };
+                                return { ...prev, groupSenderPhones: list };
+                              })
+                            }
+                            placeholder="ឈ្មោះគ្រុប ឬ ID"
+                            className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                          />
+                          <input
+                            type="text"
+                            value={row.phone || ''}
+                            onChange={(e) =>
+                              setDeliveryCardTemplateDraft((prev) => {
+                                const list = [...(prev.groupSenderPhones || [])];
+                                list[rIdx] = { ...list[rIdx], phone: e.target.value };
+                                return { ...prev, groupSenderPhones: list };
+                              })
+                            }
+                            placeholder="លេខអ្នកផ្ញើ (ឧ. 086 625 427)"
+                            className="w-36 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeliveryCardTemplateDraft((prev) => ({
+                                ...prev,
+                                groupSenderPhones: (prev.groupSenderPhones || []).filter((_, i) => i !== rIdx),
+                              }))
+                            }
+                            className="px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-black cursor-pointer"
+                            title="លុប"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                      {(() => {
+                        const existingKeys = new Set(
+                          (deliveryCardTemplateDraft.groupSenderPhones || []).map((r) => String(r?.groupKey || '').trim().toLowerCase())
+                        );
+                        const discovered = Array.from(
+                          new Set(
+                            (realOrders || [])
+                              .filter((o) => o?.order_type === 'telegram' || String(o?.order_id || '').startsWith('TG-'))
+                              .map((o) => String(o?.customer_name || '').replace(/\s*\(#\d+\)\s*$/, '').trim())
+                              .filter((n) => n && !existingKeys.has(n.toLowerCase()))
+                          )
+                        ).slice(0, 6);
+                        if (discovered.length === 0) return null;
+                        return (
+                          <div className="flex flex-wrap items-center gap-1 pt-1">
+                            <span className="text-[10px] font-bold text-slate-500">ចុចបន្ថែមរហ័ស៖</span>
+                            {discovered.map((gName) => (
+                              <button
+                                key={gName}
+                                type="button"
+                                onClick={() =>
+                                  setDeliveryCardTemplateDraft((prev) => ({
+                                    ...prev,
+                                    groupSenderPhones: [
+                                      ...(Array.isArray(prev.groupSenderPhones) ? prev.groupSenderPhones : []),
+                                      { groupKey: gName, phone: '' },
+                                    ],
+                                  }))
+                                }
+                                className="px-2 py-0.5 rounded-md bg-white border border-slate-300 hover:bg-indigo-50 text-[10px] font-bold text-slate-700 cursor-pointer"
+                              >
+                                + {gName}
+                              </button>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
                     <div className="space-y-2">
                       <label className="text-xs font-bold text-slate-700 block">
