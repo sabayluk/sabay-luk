@@ -1039,7 +1039,7 @@ ${
 
 ប្រភេទ (type)៖
 1. "order" : ពេលម៉ូយទម្លាក់ការកុម្ម៉ង់ (មានលេខទូរស័ព្ទ, Size, ឬទីតាំង)
-   - **🏪 កុម្ម៉ង់មកយកដល់ហាង (Self-Pickup Order)៖** បើសមាជិកសរសេរថា *"ទៅយកខ្លួនឯង"*, *"មកយកដល់ហាង"*, *"យកទុកឱ្យខ្ញុំផង"*, *"ទុកឱ្យផង"*, *"កក់ទុក"* (ឧ. \`យកលេខ 43= 1 យកទុកឱ្យខ្ញុំផងខ្ញុំទៅយកខ្លួនឯង\`) ទោះបី **គ្មានលេខទូរស័ព្ទ និងគ្មានទីតាំងដឹកជញ្ជូន** ក៏ដោយ ត្រូវកំណត់ "type": "order", "order_clarity": "clear", "is_self_pickup": true, "location": "🏪 មកយកដល់ហាង", និងទាញ size/qty ឱ្យត្រូវ (ឧ. \`43= 1\` -> size: "43", qty: 1)!
+   - **🏪 កុម្ម៉ង់មកយកដល់ហាង (Self-Pickup Order)៖** បើសមាជិកសរសេរថា *"ទៅយកខ្លួនឯង"*, *"មកយកដល់ហាង"*, *"រៀបខ្លួនឯង"*, *"រៀបចំខ្លួនឯង"*, *"យកទុកឱ្យខ្ញុំផង"*, *"ទុកឱ្យផង"*, *"កក់ទុក"* ឬសរសេរ *"យក"*, *"យក1"*, *"យក២"*, *"យក ៣"* (ដោយ **គ្មានលេខទូរស័ព្ទ និងគ្មានទីតាំងដឹកជញ្ជូន**) ត្រូវកំណត់ "type": "order", "order_clarity": "clear", "is_self_pickup": true, "location": "🏪 មកយកដល់ហាង", និងទាញ size/qty ឱ្យត្រូវ (ឧ. \`43= 1\` -> size: "43", qty: 1 ឬ \`យក២\` -> qty: 2)! (តែបើមានលេខទូរស័ព្ទ និងទីតាំងដឹកច្បាស់ ត្រូវទុកជាដឹកជញ្ជូនធម្មតា)
 2. "payment" : លុះត្រាតែម៉ូយទម្លាក់រូប **វិក្កយបត្រធនាគារពេញអេក្រង់ផ្ទាល់នៃធនាគារទាំង ៣ គឺ ABA / ACLEDA / Wing** ប៉ុណ្ណោះ (គណនីហាងឈ្មោះតែមួយគត់គឺ SENGSOVEASNA — ABA: 001410668 / 010723080 / 004500394 | ACLEDA: 010723080 | Wing: 103632777 / 103632776)។
    - **🚫 សំខាន់បំផុត (ហាមចាប់យក Slip Screenshot ក្នុង Chat ដាច់ខាត)៖** បើរូបភាពជា **Screenshot នៃការជជែក Chat** (Facebook Messenger, Telegram, WhatsApp... ដូចជាមានពាក្យ "Transfer requested", "Forwarded an image", "Marked as follow up", ប្រអប់សារពណ៌ខៀវ/ប្រផេះ, Voice message, រូប Profile មនុស្សនៅលើ/ចំហៀង ឬរូប Slip តូចៗបង្កប់ក្នុង Chat មិនពេញអេក្រង់) នោះ **មិនមែន Slip ពេញអេក្រង់ទេ — កុំខ្វល់ពីវា ទុកវាចោលតែម្ដង!** ត្រូវដាក់ "is_chat_screenshot_slip": true ហើយបើគ្មានព័ត៌មានកុម្ម៉ង់ទេ ត្រូវដាក់ type ជា "ignore"! បើមានព័ត៌មានកុម្ម៉ង់ភ្ជាប់មកជាមួយ ត្រូវដាក់ type ជា "order" វិញ។
 3. "question" : ពេលម៉ូយសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ការដឹកជញ្ជូន ផ្ញើរូបសួររកម៉ូត ឬសួរសុខទុក្ខ/និយាយលេង/កំប្លែង/ហៅឈ្មោះ ${botName}
@@ -2186,9 +2186,14 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     if (result.type === 'order') {
       const todayKey = toPhnomPenhDateKey(new Date());
       const hasUnclearPhoto = Boolean(photoBase64) && ['blurry', 'too_dark', 'cropped'].includes(result.photo_quality);
-      const isSelfPickup =
+      const explicitSelfPickup =
         Boolean(result.is_self_pickup) ||
-        /ទៅយកខ្លួនឯង|មកយកខ្លួនឯង|មកយកដល់ហាង|យកដល់ហាង|ទុកឱ្យខ្ញុំផង|ទុកអោយខ្ញុំផង|យកទុកឱ្យ|យកទុកអោយ|self.?pickup/i.test(text || '');
+        /ទៅយកខ្លួនឯង|មកយកខ្លួនឯង|មកយកដល់ហាង|យកដល់ហាង|រៀបខ្លួនឯង|រៀបចំខ្លួនឯង|ទុកឱ្យខ្ញុំផង|ទុកអោយខ្ញុំផង|យកទុកឱ្យ|យកទុកអោយ|self.?pickup/i.test(text || '');
+      const implicitSelfPickup =
+        !result.phone &&
+        !result.location &&
+        /(?:^|\s)យក(?:\s*[0-9០-៩]+|\s|$)/i.test(text || '');
+      const isSelfPickup = explicitSelfPickup || implicitSelfPickup;
       if (isSelfPickup) {
         result.is_self_pickup = true;
         if (!result.location) result.location = '🏪 មកយកដល់ហាង';
