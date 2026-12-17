@@ -4112,12 +4112,15 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                   {/* Product Details */}
                   <div className="flex flex-col flex-1 justify-between">
                     <div>
-                      {/* Category Tag */}
-                      <span className="text-[10px] font-extrabold text-[#ff6a00] uppercase tracking-wider block mb-0.5">
-                        {product.category || 'ម៉ូតស្បែកជើង'}
+                      {/* Product Title (replaces Category Tag) */}
+                      <span
+                        className="text-[11px] font-extrabold text-[#ff6a00] tracking-tight block mb-0.5 truncate"
+                        title={product.name || 'ម៉ូតស្បែកជើង'}
+                      >
+                        {product.name || 'ម៉ូតស្បែកជើង'}
                       </span>
 
-                      {/* Code / Title (Code: របស់ស្បែកជើង) */}
+                      {/* Code (SKU) */}
                       <h3 
                         onClick={() => handleAddToCartClick(product)}
                         className="font-black text-xs sm:text-sm text-gray-900 line-clamp-1 mb-1.5 group-hover:text-[#ff6a00] transition cursor-pointer"
@@ -4126,19 +4129,11 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                         {(() => {
                           const skuCode = (product.sku || product.barcode || '').trim();
                           const prodName = (product.name || '').trim();
-                          const isGeneric = !prodName || ['ស្បែកជើង', 'ស្បែកជើងបុរស', 'ស្បែកជើងនារី', (product.category || '').trim()].includes(prodName);
 
                           if (skuCode) {
                             return (
-                              <span className="flex items-center gap-1 font-mono min-w-0">
-                                <span className="text-slate-900 font-black whitespace-nowrap shrink-0">
-                                  <span className="text-[#ff6a00] font-sans">Code:</span> {skuCode}
-                                </span>
-                                {!isGeneric && (
-                                  <span className="text-slate-500 font-bold text-[11px] truncate font-sans min-w-0">
-                                    - {prodName}
-                                  </span>
-                                )}
+                              <span className="text-slate-900 font-mono font-black whitespace-nowrap">
+                                <span className="text-[#ff6a00] font-sans">Code:</span> {skuCode}
                               </span>
                             );
                           }
