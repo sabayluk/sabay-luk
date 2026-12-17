@@ -3400,6 +3400,7 @@ async function sendGroupPaymentReminder(storeId, chatId, botInst, botConfig, for
 }
 
 async function runAutoPaymentReminderCheck() {
+  return; // Paused per user request
   if (!supabase) return;
   const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
   const hourPP = nowPP.getUTCHours();
