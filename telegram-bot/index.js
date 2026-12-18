@@ -1525,8 +1525,6 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
       missingLocation,
       expiresAt: Date.now() + 30 * 60 * 1000,
     });
-
-    reply += `\n\n⚠️ **ខ្វះ / ខុសព័ត៌មាន៖** ${issues.join(' • ')}\n👉 សូមបង Reply បំពេញមកអូនវិញ អូននឹងកែចូលកុម្ម៉ង់ **#${nextNum}** ជូនស្វ័យប្រវត្តិចា៎!`;
   } else {
     incompleteOrderByChat.delete(String(chatId));
   }
