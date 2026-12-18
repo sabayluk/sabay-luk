@@ -1930,15 +1930,42 @@ export default function JenyBotManagerView({
             />
           </div>
 
-          <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3.5 space-y-1">
+          <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3.5 space-y-2">
             <div className="text-xs font-black text-indigo-900">
-              💡 Commands ពិសេសក្នុង Telegram Group៖
+              📋 បញ្ជីពាក្យបញ្ជាខ្លីៗ (Quick Commands Cheat-Sheet)៖
             </div>
-            <div className="text-[11px] text-indigo-800">
-              • <code className="bg-white px-1.5 py-0.5 rounded font-mono font-bold">/groupid</code> ➡️ មើលលេខ Group ID សម្រាប់យកមកភ្ជាប់ហាង
-            </div>
-            <div className="text-[11px] text-indigo-800">
-              • <code className="bg-white px-1.5 py-0.5 rounded font-mono font-bold">/setnum 15</code> ➡️ កំណត់លេខរៀងឱ្យរាប់ចាប់ពី <b>#16</b> ទៅ
+            <div className="space-y-1.5">
+              {[
+                { cmd: '/groupid', desc: 'មើលលេខ Group ID សម្រាប់យកមកភ្ជាប់ហាង' },
+                { cmd: 'ផុសម៉ូតថ្មី B-220 តម្លៃ $12 Size 39-44', desc: 'ផ្ញើរូប+ពាក្យនេះឱ្យ Jeny បាញ់ចូលគ្រុប VIP ទាំងអស់' },
+                { cmd: '/remind', desc: 'រំលឹកម៉ូយក្នុងគ្រុបដែលនៅរង់ចាំវេរលុយ' },
+                { cmd: '/summary', desc: 'សរុបបញ្ជីលក់ & Slip ប្រចាំថ្ងៃក្នុងគ្រុបភ្លាមៗ' },
+                { cmd: '/setnum 15', desc: 'កំណត់លេខរៀង Order ឱ្យរាប់ចាប់ពី #16 ទៅ' },
+                { cmd: 'Jeny មានម៉ូតអីខ្លះនៅសល់ Size 42?', desc: 'សួររកម៉ូតតាម Size + ផ្ញើរូបភាព & ស្តុកពិត' },
+              ].map((item) => (
+                <div
+                  key={item.cmd}
+                  className="flex flex-wrap items-center justify-between gap-2 bg-white/90 border border-indigo-100 rounded-lg px-2.5 py-1.5 text-[11px]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <code className="bg-indigo-100/70 text-indigo-950 px-1.5 py-0.5 rounded font-mono font-bold">
+                      {item.cmd}
+                    </code>
+                    <span className="text-indigo-800 ml-1.5">— {item.desc}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(item.cmd).then(() => {
+                        onNotify?.(`📋 បាន Copy: "${item.cmd}"`);
+                      });
+                    }}
+                    className="px-2 py-0.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black cursor-pointer shrink-0 transition"
+                  >
+                    📋 Copy
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
         </div>
