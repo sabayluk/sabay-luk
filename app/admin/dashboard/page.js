@@ -20981,7 +20981,7 @@ export default function UnifiedAdminDashboard() {
 
     const triggerAutoPrintForOrder = (ord, isInsertEvent = false, fromPoll = false) => {
       if (!ord) return;
-      if (ord.store_id && ord.store_id !== currentStoreId) return;
+      if ((ord.store_id || 'store_default_sabayluk') !== currentStoreId) return;
       const statusLower = String(ord.status || '').toLowerCase();
       if (statusLower === 'cancelled' || statusLower === 'refunded') return;
       if (/មកយកដល់ហាង|ទៅយកខ្លួនឯង|មកយកខ្លួនឯង|self.?pickup/i.test(`${ord.address || ''} ${ord.note || ''}`)) return;
@@ -21005,7 +21005,7 @@ export default function UnifiedAdminDashboard() {
         .channel(`auto-print-delivery-orders-${currentStoreId}`)
         .on(
           'postgres_changes',
-          { event: '*', schema: 'public', table: 'orders' },
+          { event: '*', schema: 'public', table: 'orders', filter: `store_id=eq.${currentStoreId}` },
           (payload) => {
             triggerAutoPrintForOrder(payload?.new, payload?.eventType === 'INSERT', false);
           }
