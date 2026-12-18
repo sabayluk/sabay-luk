@@ -20434,35 +20434,51 @@ export default function UnifiedAdminDashboard() {
   const getDeliveryCardStorageKey = (storeId) =>
     `sabay_delivery_card_settings_${storeId || 'store_default_sabayluk'}`;
 
-  const mergeDeliveryTpl = (rawObj) => {
-    const m = { ...DEFAULT_DELIVERY_CARD_SETTINGS, ...(rawObj || {}) };
-    if (!Array.isArray(m.groupSenderPhones) || m.groupSenderPhones.length === 0) {
+  const mergeDeliveryTpl = (rawObj, storeId = activeStore?.id) => {
+    const isDefaultSabay = !storeId || storeId === 'store_default_sabayluk';
+    const base = isDefaultSabay
+      ? DEFAULT_DELIVERY_CARD_SETTINGS
+      : {
+          ...DEFAULT_DELIVERY_CARD_SETTINGS,
+          brandName: activeStore?.name || '',
+          brandSub: '',
+          social1: '',
+          social2: '',
+          social3: '',
+          groupSenderPhones: [],
+        };
+    const m = { ...base, ...(rawObj || {}) };
+    if (Array.isArray(rawObj?.groupSenderPhones)) {
+      m.groupSenderPhones = rawObj.groupSenderPhones;
+    } else if (isDefaultSabay) {
       m.groupSenderPhones = [...DEFAULT_DELIVERY_CARD_SETTINGS.groupSenderPhones];
+    } else {
+      m.groupSenderPhones = [];
     }
     return m;
   };
 
   const loadDeliveryCardSettings = (storeId) => {
-    if (typeof window === 'undefined') return mergeDeliveryTpl();
+    if (typeof window === 'undefined') return mergeDeliveryTpl(null, storeId);
     try {
       const raw = localStorage.getItem(getDeliveryCardStorageKey(storeId));
-      if (!raw) return mergeDeliveryTpl();
-      return mergeDeliveryTpl(JSON.parse(raw));
+      if (!raw) return mergeDeliveryTpl(null, storeId);
+      return mergeDeliveryTpl(JSON.parse(raw), storeId);
     } catch {
-      return mergeDeliveryTpl();
+      return mergeDeliveryTpl(null, storeId);
     }
   };
 
   const [deliveryCardSettings, setDeliveryCardSettings] = useState(() =>
     activeStore?.settings?.delivery_card_settings
-      ? mergeDeliveryTpl(activeStore.settings.delivery_card_settings)
+      ? mergeDeliveryTpl(activeStore.settings.delivery_card_settings, activeStore?.id)
       : loadDeliveryCardSettings(activeStore?.id)
   );
 
   useEffect(() => {
     const cloudTpl = activeStore?.settings?.delivery_card_settings;
     if (cloudTpl && typeof cloudTpl === 'object') {
-      const merged = mergeDeliveryTpl(cloudTpl);
+      const merged = mergeDeliveryTpl(cloudTpl, activeStore?.id);
       setDeliveryCardSettings(merged);
       if (typeof window !== 'undefined') {
         try {
@@ -20487,7 +20503,7 @@ export default function UnifiedAdminDashboard() {
     selectedCarrier: '',
   });
   const [deliveryCardTemplateDraft, setDeliveryCardTemplateDraft] = useState(
-    () => ({ ...DEFAULT_DELIVERY_CARD_SETTINGS })
+    () => mergeDeliveryTpl(null, activeStore?.id)
   );
 
   const buildDeliveryCardDraftFromOrder = (order, tpl = deliveryCardSettings) => {
@@ -20655,7 +20671,7 @@ export default function UnifiedAdminDashboard() {
   };
 
   const saveDeliveryCardTemplate = async () => {
-    const next = { ...DEFAULT_DELIVERY_CARD_SETTINGS, ...deliveryCardTemplateDraft };
+    const next = mergeDeliveryTpl(deliveryCardTemplateDraft, activeStore?.id);
     setDeliveryCardSettings(next);
     if (typeof window !== 'undefined') {
       try {
@@ -20686,7 +20702,7 @@ export default function UnifiedAdminDashboard() {
   };
 
   const resetDeliveryCardTemplate = async () => {
-    const reset = { ...DEFAULT_DELIVERY_CARD_SETTINGS };
+    const reset = mergeDeliveryTpl(null, activeStore?.id);
     setDeliveryCardTemplateDraft(reset);
     setDeliveryCardSettings(reset);
     if (typeof window !== 'undefined') {
