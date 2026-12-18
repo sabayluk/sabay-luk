@@ -1493,6 +1493,7 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
       Boolean(result.is_self_pickup) ||
       /មកយកដល់ហាង|ទៅយកខ្លួនឯង|មកយកខ្លួនឯង|យកទុកឱ្យ|យកទុកអោយ|self.?pickup/i.test(String(result.location || ''));
     reply =
+      `🛍️ ទទួលការកុម្ម៉ង់ **${qty} ទំនិញ**\n` +
       `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់${isSelfPickupOrder ? ' (🏪 មកយកដល់ហាង)' : ''}\n` +
       `📦 ចំនួនសរុប៖ **${groupTotalItems} ទំនិញ**\n` +
       `━━━━━━━━━━━━━━━━━━`;
