@@ -3931,6 +3931,8 @@ setInterval(() => {
   runAutoPaymentReminderCheck().catch(() => {});
 }, 5 * 60 * 1000);
 
+const sentAdminSlipNoticeKeys = new Set();
+
 async function syncAllStoresFromSupabase() {
   if (!supabase) return;
   try {
@@ -3990,15 +3992,20 @@ async function syncAllStoresFromSupabase() {
         }
         if (botInst) {
           for (const notice of s.settings.pending_admin_slip_notices) {
-            if (notice?.chat_id && notice?.text) {
-              await botInst.sendMessage(notice.chat_id, notice.text, { parse_mode: 'Markdown' }).catch(() => {});
-            }
+            if (!notice?.chat_id || !notice?.text) continue;
+            const nKey = `${s.id}:${notice.created_at || ''}:${notice.chat_id}:${String(notice.text).slice(0, 80)}`;
+            if (sentAdminSlipNoticeKeys.has(nKey)) continue;
+            sentAdminSlipNoticeKeys.add(nKey);
+            await botInst.sendMessage(notice.chat_id, notice.text, { parse_mode: 'Markdown' }).catch(() => {});
           }
-          await supabase
-            .from('stores')
-            .update({ settings: { ...s.settings, pending_admin_slip_notices: [] }, updated_at: new Date().toISOString() })
-            .eq('id', s.id)
-            .catch(() => {});
+          try {
+            const { data: freshRow } = await supabase.from('stores').select('settings').eq('id', s.id).maybeSingle();
+            const freshSettings = freshRow?.settings && typeof freshRow.settings === 'object' ? freshRow.settings : s.settings;
+            await supabase
+              .from('stores')
+              .update({ settings: { ...freshSettings, pending_admin_slip_notices: [] }, updated_at: new Date().toISOString() })
+              .eq('id', s.id);
+          } catch (_) {}
         }
       }
 
