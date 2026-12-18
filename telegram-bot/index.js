@@ -1608,6 +1608,7 @@ async function processIncomingBankNotification({ botInst, storeId, text, msgDate
   const cutoffMs = Date.now() - 10 * 3600 * 1000;
   const matchIdx = db.pendingBankSlips.findIndex((ps) => {
     if (ps.storeId !== storeId) return false;
+    if (ps.isDuplicate) return false;
     if (new Date(ps.createdAt || 0).getTime() < cutoffMs) return false;
     const psRef = String(ps.refRaw || '').toLowerCase();
     const refOk =
@@ -2668,7 +2669,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           ? `📅 ថ្ងៃខែ៖ ${result.transaction_date}${result.transaction_time ? ` ${result.transaction_time}` : ''}${result.transaction_date !== todayKey ? ` ⚠️ (Slip ថ្ងៃចាស់ ថ្ងៃនេះ ${todayKey})` : ' ✅'}\n`
           : '';
         reply = `💰ទទួលបាន  ${amtDisplay}✅\n${datePart}✅ **បានបង់ប្រាក់ជោគជ័យ!** 🎉`;
-      } else if (!isDuplicate && !isBlurrySlip && slipAmt > 0) {
+      } else if (!isBlurrySlip && slipAmt > 0) {
         pendingSlipToken = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         db.pendingBankSlips = Array.isArray(db.pendingBankSlips) ? db.pendingBankSlips : [];
         db.pendingBankSlips.push({
@@ -2678,6 +2679,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           replyToMessageId: msg.message_id,
           slipAmt,
           refRaw,
+          isDuplicate: Boolean(isDuplicate),
           dateKey: result.transaction_date || todayKey,
           createdAt: new Date().toISOString(),
         });
@@ -2685,7 +2687,9 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           db.pendingBankSlips = db.pendingBankSlips.slice(-100);
         }
         saveOrders(db);
-        reply += `⏳ អត់ទាន់ឃើញលុយលោតចូលកុងមេអូនទេ សូមចាំមេអូនមកពិនិត្យផ្ទាល់ចា៎!\n`;
+        if (!isDuplicate) {
+          reply += `⏳ អត់ទាន់ឃើញលុយលោតចូលកុងមេអូនទេ សូមចាំមេអូនមកពិនិត្យផ្ទាល់ចា៎!\n`;
+        }
       }
 
       await saveTelegramSlipToSupabase({
