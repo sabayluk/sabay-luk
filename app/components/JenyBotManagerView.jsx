@@ -92,6 +92,57 @@ export default function JenyBotManagerView({
   const [telegramOrders, setTelegramOrders] = useState([]);
   const [learnedNotes, setLearnedNotes] = useState([]);
   const [loadingTgData, setLoadingTgData] = useState(false);
+  const [botStatus, setBotStatus] = useState({
+    checking: false,
+    online: null,
+    botUsername: '',
+    groups: [],
+    error: '',
+    testedAt: '',
+  });
+
+  const checkBotConnection = async (sendTestMessage = false, overrideCfg = null) => {
+    const targetCfg = overrideCfg || config;
+    setBotStatus((prev) => ({ ...prev, checking: true, error: '' }));
+    try {
+      const res = await fetch('/api/telegram-bot/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          botToken: targetCfg?.telegramBotToken || '',
+          allowedGroupIds: targetCfg?.allowedGroupIds || '',
+          storeName,
+          sendTestMessage,
+        }),
+      });
+      const data = await res.json();
+      setBotStatus({
+        checking: false,
+        online: Boolean(data?.online),
+        botUsername: data?.botUsername || '',
+        groups: Array.isArray(data?.groups) ? data.groups : [],
+        error: data?.error || '',
+        testedAt: sendTestMessage ? new Date().toLocaleTimeString('km-KH') : '',
+      });
+      if (sendTestMessage && onNotify) {
+        const sentCount = (data?.groups || []).filter((g) => g.sentTest).length;
+        if (data?.online && sentCount > 0) {
+          onNotify(`✅ ភ្ជាប់ Bot (${data.botUsername}) ជោគជ័យ! បានផ្ញើសារតេស្តចូល ${sentCount} Group!`);
+        } else if (data?.online && (data?.groups || []).length === 0) {
+          onNotify(`🟢 Bot (${data.botUsername}) Online! តែមិនទាន់មាន Group ID ទេ — សូមវាយ /groupid ក្នុង Group រួចដាក់ចូលប្រអប់។`);
+        } else {
+          onNotify(`⚠️ ${data?.error || 'តេស្តភ្ជាប់មិនបានជោគជ័យទេ សូមពិនិត្យ Bot Token និង Group ID'}`);
+        }
+      }
+    } catch (err) {
+      setBotStatus((prev) => ({
+        ...prev,
+        checking: false,
+        online: false,
+        error: err?.message || 'មិនអាចតភ្ជាប់បាន',
+      }));
+    }
+  };
   const [slipSearch, setSlipSearch] = useState('');
   const [slipStatusFilter, setSlipStatusFilter] = useState('all');
   const [slipDateFilter, setSlipDateFilter] = useState('all');
@@ -179,15 +230,18 @@ export default function JenyBotManagerView({
           setTelegramSlips(slips);
           setLearnedNotes(notes);
           if (saved) {
-            setConfig({
+            const mergedCfg = {
               ...baseDefaults,
               ...saved,
               trainingExamples: Array.isArray(saved.trainingExamples)
                 ? saved.trainingExamples
                 : baseDefaults.trainingExamples,
-            });
+            };
+            setConfig(mergedCfg);
+            checkBotConnection(false, mergedCfg);
           } else {
             setConfig(baseDefaults);
+            checkBotConnection(false, baseDefaults);
           }
         }
       } finally {
@@ -452,6 +506,25 @@ export default function JenyBotManagerView({
                 </h2>
                 <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black">
                   🏬 ហាង៖ {storeName}
+                </span>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-black inline-flex items-center gap-1 ${
+                    botStatus.checking
+                      ? 'bg-slate-700 text-slate-200'
+                      : botStatus.online
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                      : botStatus.online === false
+                      ? 'bg-rose-500/20 text-rose-300 border border-rose-400/40'
+                      : 'bg-slate-700 text-slate-300'
+                  }`}
+                >
+                  {botStatus.checking
+                    ? '⏳ កំពុងពិនិត្យ Bot...'
+                    : botStatus.online
+                    ? `🟢 Online${botStatus.botUsername ? ` (${botStatus.botUsername})` : ''}`
+                    : botStatus.online === false
+                    ? '🔴 Offline'
+                    : '⚪ Bot Status'}
                 </span>
               </div>
               <p className="text-xs text-slate-300 mt-0.5">
@@ -1497,10 +1570,60 @@ export default function JenyBotManagerView({
               បំពេញ <b>Bot Token ផ្ទាល់ខ្លួន</b> ឬបំពេញ <b>Telegram Group IDs</b> របស់ហាងនេះ ដើម្បីកុំឱ្យច្រឡំទិន្នន័យជាមួយហាងផ្សេង
             </p>
           </div>
-          <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 text-[11px] font-black border border-indigo-200">
-            Store Isolation: 100% ដាច់ដោយឡែក
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={botStatus.checking}
+              onClick={() => checkBotConnection(true)}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-black shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5"
+              title="តេស្ត Bot Token និងផ្ញើសារចូល Group ភ្លាមៗ"
+            >
+              <span>🧪</span>
+              <span>{botStatus.checking ? 'កំពុងតេស្ត...' : 'តេស្តផ្ញើសារចូល Group'}</span>
+            </button>
+            <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 text-[11px] font-black border border-indigo-200">
+              Store Isolation: 100% ដាច់ដោយឡែក
+            </span>
+          </div>
         </div>
+
+        {(botStatus.online !== null || botStatus.error) && (
+          <div
+            className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs ${
+              botStatus.online
+                ? 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
+                : 'bg-rose-50/80 border-rose-200 text-rose-950'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 font-black">
+              <span>
+                {botStatus.online
+                  ? `🟢 Bot កំពុងដំណើរការធម្មតា ${botStatus.botUsername ? `(${botStatus.botUsername})` : ''}`
+                  : `🔴 Bot មិនដំណើរការ៖ ${botStatus.error || 'សូមពិនិត្យ Bot Token'}`}
+              </span>
+              {botStatus.testedAt && (
+                <span className="text-[10px] font-bold opacity-75">បានតេស្តម៉ោង {botStatus.testedAt}</span>
+              )}
+            </div>
+            {Array.isArray(botStatus.groups) && botStatus.groups.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {botStatus.groups.map((g) => (
+                  <span
+                    key={g.id}
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border ${
+                      g.ok
+                        ? 'bg-white border-emerald-300 text-emerald-800'
+                        : 'bg-white border-rose-300 text-rose-700'
+                    }`}
+                  >
+                    {g.ok ? '✅' : '❌'} {g.title} ({g.id})
+                    {g.sentTest ? ' • ផ្ញើសារតេស្តរួច' : g.error ? ` — ${g.error}` : ''}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
