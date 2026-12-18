@@ -1497,7 +1497,18 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
       `📦 ចំនួនសរុប៖ **${groupTotalItems} ទំនិញ**\n` +
       `━━━━━━━━━━━━━━━━━━`;
   }
-  if (replyToMessageId) processedOrderMsgKeys.add(`${chatId}:${replyToMessageId}`);
+  if (replyToMessageId) {
+    const mKey = `${chatId}:${replyToMessageId}`;
+    processedOrderMsgKeys.add(mKey);
+    const pDb = loadOrders();
+    pDb.processedMsgKeys = pDb.processedMsgKeys && typeof pDb.processedMsgKeys === 'object' ? pDb.processedMsgKeys : {};
+    pDb.processedMsgKeys[mKey] = Date.now();
+    const pKeys = Object.keys(pDb.processedMsgKeys);
+    if (pKeys.length > 500) {
+      for (const oldK of pKeys.slice(0, pKeys.length - 500)) delete pDb.processedMsgKeys[oldK];
+    }
+    saveOrders(pDb);
+  }
 
   // Missing-Info & Invalid Phone Error Resolver
   const isSelfPickup =
@@ -3126,8 +3137,12 @@ function enqueueChatTask(chatId, fn) {
     const chatId = msg.chat?.id;
     const msgId = msg.message_id;
     if (!chatId || !msgId || !rawTxt) return;
-    if (processedOrderMsgKeys.has(`${chatId}:${msgId}`)) return;
+    const mKey = `${chatId}:${msgId}`;
+    if (processedOrderMsgKeys.has(mKey)) return;
+    if (loadOrders().processedMsgKeys?.[mKey]) return;
+    if (!msg.edit_date || Date.now() - msg.edit_date * 1000 > 5 * 60 * 1000) return;
     if (msg.date && Date.now() - msg.date * 1000 > 2 * 3600 * 1000) return;
+    processedOrderMsgKeys.add(mKey);
     enqueueChatTask(chatId, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg }));
   });
   bot.on('callback_query', async (query) => {
