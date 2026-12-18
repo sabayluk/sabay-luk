@@ -41,7 +41,7 @@ const DEFAULT_EXAMPLES = [
 
 function createDefaultConfig(store) {
   const storeName = store?.name || 'ហាងរបស់យើង';
-  const owner = store?.owner_name || 'បង SNA';
+  const owner = store?.owner_name || (!store?.id || store.id === 'store_default_sabayluk' ? 'បង SNA' : 'ម្ចាស់ហាង');
   return {
     enabled: true,
     botName: 'Jeny',
@@ -77,7 +77,7 @@ export default function JenyBotManagerView({
   onPrintDeliveryCard = null,
 }) {
   const storeId = activeStore?.id || 'store_default_sabayluk';
-  const storeName = activeStore?.name || 'បង SNA';
+  const storeName = activeStore?.name || (storeId === 'store_default_sabayluk' ? 'បង SNA' : 'ហាងរបស់យើង');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
