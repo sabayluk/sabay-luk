@@ -2625,8 +2625,6 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           const diff = slipAmt - targetAmt;
           if (diff < 0) {
             reply += `⚠️ **វេរខ្វះលុយ!** Slip នេះវេរ **$${slipAmt.toFixed(2)}** តែថ្លៃបោះដុំសរុប **$${targetAmt.toFixed(2)}**\n👉 សូមបងវេរបន្ថែម **$${Math.abs(diff).toFixed(2)}** ទៀត រួចទម្លាក់ Slip មកអូនណាបង! 💰\n`;
-          } else {
-            reply += `ℹ️ **វេរលើសលុយ!** Slip នេះវេរ **$${slipAmt.toFixed(2)}** លើសពីថ្លៃបោះដុំ (**$${targetAmt.toFixed(2)}**) ចំនួន **$${diff.toFixed(2)}**\n👉 ប្រាក់លើស **$${diff.toFixed(2)}** នឹងទុកកាត់កងសម្រាប់កុម្ម៉ង់ក្រោយ ឬទាក់ទង **${botConfig.ownerName || 'បង SNA'}** ដើម្បីបង្វិលសងវិញចា៎! 🙏\n`;
           }
         }
       }
@@ -2641,7 +2639,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         const datePart = result.transaction_date
           ? `📅 ថ្ងៃខែ៖ ${result.transaction_date}${result.transaction_time ? ` ${result.transaction_time}` : ''}${result.transaction_date !== todayKey ? ` ⚠️ (Slip ថ្ងៃចាស់ ថ្ងៃនេះ ${todayKey})` : ' ✅'}\n`
           : '';
-        reply = `💰ទទួលបាន  ${amtDisplay}✅\n${datePart}✅ **បានបង់ប្រាក់ជោគជ័យ!** 🎉` + (reply ? `\n${reply}` : '');
+        reply = `💰ទទួលបាន  ${amtDisplay}✅\n${datePart}✅ **បានបង់ប្រាក់ជោគជ័យ!** 🎉`;
       } else if (!isDuplicate && !isBlurrySlip && slipAmt > 0) {
         pendingSlipToken = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         db.pendingBankSlips = Array.isArray(db.pendingBankSlips) ? db.pendingBankSlips : [];
