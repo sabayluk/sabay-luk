@@ -148,6 +148,41 @@ export default function JenyBotManagerView({
       }));
     }
   };
+
+  const [simInput, setSimInput] = useState('');
+  const [simLoading, setSimLoading] = useState(false);
+  const [simHistory, setSimHistory] = useState([]);
+
+  const runBotSimulation = async (overrideMsg = null) => {
+    const textToTest = String(overrideMsg !== null ? overrideMsg : simInput).trim();
+    if (!textToTest || simLoading) return;
+    if (overrideMsg === null) setSimInput('');
+    setSimHistory((prev) => [...prev.slice(-8), { role: 'user', text: textToTest }]);
+    setSimLoading(true);
+    try {
+      const res = await fetch('/api/telegram-bot/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storeId, message: textToTest, config }),
+      });
+      const data = await res.json();
+      setSimHistory((prev) => [
+        ...prev,
+        {
+          role: 'bot',
+          type: data?.detectedType || 'question',
+          text: data?.ok ? data.reply : `⚠️ ${data?.error || 'មិនអាចតេស្តបានទេ'}`,
+        },
+      ]);
+    } catch (err) {
+      setSimHistory((prev) => [
+        ...prev,
+        { role: 'bot', type: 'error', text: `⚠️ ${err?.message || 'Network error'}` },
+      ]);
+    } finally {
+      setSimLoading(false);
+    }
+  };
   const [slipSearch, setSlipSearch] = useState('');
   const [slipStatusFilter, setSlipStatusFilter] = useState('all');
   const [slipDateFilter, setSlipDateFilter] = useState('all');
@@ -1968,6 +2003,98 @@ export default function JenyBotManagerView({
               ))}
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* 🧪 Live Preview Chat Simulator (Dry-Run) */}
+      <div className="bg-white rounded-2xl border border-emerald-200 p-5 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-black text-slate-900">
+              🧪 ប្រអប់តេស្តឆ្លើយតបរបស់ Bot មុនដាក់ប្រើពិត (Live Preview Chat)
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              សាកវាយសំណួរ ឬ Order តេស្តមើលចម្លើយរបស់ AI លើ Dashboard ផ្ទាល់ (មិនកត់ចូលប្រព័ន្ធពិតទេ)
+            </p>
+          </div>
+          {simHistory.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSimHistory([])}
+              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold cursor-pointer"
+            >
+              🗑️ សម្អាត
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            'B-189 មាន Size 42 អត់?',
+            'ដឹកទៅខេត្តប៉ុន្មានថ្ងៃបាន?',
+            '0716429544 Size 42 បឹងស្នោ $15',
+            'តម្លៃបោះដុំប៉ុន្មាន?',
+          ].map((sample) => (
+            <button
+              key={sample}
+              type="button"
+              disabled={simLoading}
+              onClick={() => runBotSimulation(sample)}
+              className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-[11px] font-bold cursor-pointer transition"
+            >
+              ⚡ {sample}
+            </button>
+          ))}
+        </div>
+
+        {simHistory.length > 0 && (
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 max-h-64 overflow-y-auto">
+            {simHistory.map((m, idx) => (
+              <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                <div
+                  className={`max-w-[85%] rounded-xl px-3 py-2 text-xs whitespace-pre-wrap ${
+                    m.role === 'user'
+                      ? 'bg-indigo-600 text-white font-bold'
+                      : 'bg-white border border-slate-200 text-slate-800 shadow-2xs'
+                  }`}
+                >
+                  {m.role === 'bot' && (
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <span className="font-black text-[10px] text-emerald-700">🤖 {config.botName || 'Jeny'}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[9px] font-black uppercase">
+                        {m.type}
+                      </span>
+                    </div>
+                  )}
+                  {m.text}
+                </div>
+              </div>
+            ))}
+            {simLoading && (
+              <div className="text-[11px] font-bold text-slate-400">⏳ {config.botName || 'Jeny'} កំពុងគិតចម្លើយ...</div>
+            )}
+          </div>
+        )}
+
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={simInput}
+            onChange={(e) => setSimInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') runBotSimulation();
+            }}
+            placeholder="វាយសំណួរ ឬ Order សាកល្បងនៅទីនេះ (ឧ. B-189 មាន Size 42 អត់?)..."
+            className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:border-emerald-500 outline-none"
+          />
+          <button
+            type="button"
+            disabled={simLoading || !simInput.trim()}
+            onClick={() => runBotSimulation()}
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black cursor-pointer transition shrink-0"
+          >
+            {simLoading ? '⏳...' : '🚀 តេស្តឆ្លើយ'}
+          </button>
         </div>
       </div>
 
