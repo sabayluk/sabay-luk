@@ -1166,6 +1166,7 @@ function hasAdminCommandSignal(text, msg) {
 const pendingDuplicateOrders = new Map(); // dupId -> payload
 const pendingDuplicateByChat = new Map(); // chatId -> dupId
 const incompleteOrderByChat = new Map(); // chatId -> { orderId, orderNumber, storeId, phone, size, location, missingPhone, invalidPhone, missingSize, missingLocation, expiresAt }
+const processedOrderMsgKeys = new Set(); // "chatId:messageId" already recorded as an order
 
 function normalizeDupStr(v) {
   return String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -1494,6 +1495,7 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
       `📦 ចំនួនសរុប៖ **${groupTotalItems} ទំនិញ**\n` +
       `━━━━━━━━━━━━━━━━━━`;
   }
+  if (replyToMessageId) processedOrderMsgKeys.add(`${chatId}:${replyToMessageId}`);
 
   // Missing-Info & Invalid Phone Error Resolver
   const isSelfPickup =
@@ -3105,6 +3107,17 @@ function enqueueChatTask(chatId, fn) {
       };
       msgBurstBuffers.set(bKey, entry);
     }
+  });
+
+  // Handle members who send a photo first and edit the caption/details afterwards
+  bot.on('edited_message', (msg) => {
+    const rawTxt = String(msg.caption || msg.text || '').trim();
+    const chatId = msg.chat?.id;
+    const msgId = msg.message_id;
+    if (!chatId || !msgId || !rawTxt) return;
+    if (processedOrderMsgKeys.has(`${chatId}:${msgId}`)) return;
+    if (msg.date && Date.now() - msg.date * 1000 > 2 * 3600 * 1000) return;
+    enqueueChatTask(chatId, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg }));
   });
   bot.on('callback_query', async (query) => {
     const data = String(query.data || '');
