@@ -111,6 +111,11 @@ function getDefaultConfig(storeId, storeName = 'ហាងរបស់យើង',
     telegramBotToken: '',
     allowedGroupIds: '',
     geminiApiKey: '',
+    bankRecipientName: storeId === DEFAULT_STORE_ID ? 'SENGSOVEASNA' : '',
+    bankAccountNumbers:
+      storeId === DEFAULT_STORE_ID
+        ? '001410668, 010723080, 004500394, 103632777, 103632776'
+        : '',
     greetingReply: `ចាសបង! អូនឈ្មោះ Jeny ជាជំនួយការប្រចាំហាង តើបងចង់កុម្ម៉ង់ទំនិញ ឬមានរឿងអីឱ្យអូនជួយទេបង?`,
     unknownPhotoReply: 'រូបនេះអូនអត់ស្គាល់ទេ សូមចាំបន្តិច អូនប្រាប់មេអូនសិន។',
     maxPhotosToSend: 4,
@@ -1043,7 +1048,7 @@ ${
    - **👟 កុម្ម៉ង់ច្រើន Size ក្នុង ១ សារ (Multi-Size Order)៖** បើសមាជិកសរសេរ \`Size 41-42\`, \`41 42\`, \`41/42\`, ឬ \`41,42\` (ដោយគ្មានពាក្យ *"ឬ"*) មានន័យថា **កុម្ម៉ង់ ២ គូ** (ទាំង Size 41 និង 42)! ត្រូវដាក់ "order_clarity": "clear", "size": "41, 42", និង "qty": 2 (បើមាន ៣ Size -> qty: 3)! លុះត្រាតែសរសេរ *"41 ឬ 42"* ទើបជា unclear!
    - **👟👟 កុម្ម៉ង់រូបស្បែកជើង ២–៣ ម៉ូតក្នុងរូបតែមួយ (Multi-Shoe Collage)៖** បើក្នុងរូបភាពមាន **ស្បែកជើង ២ ឬ ៣ ម៉ូតផ្សេងគ្នាដាក់ទន្ទឹមគ្នា** ឬសរសេរ *"ទាំងពី"*, *"ទាំងពីរ"*, *"ទាំង២"*, *"ទាំង2"* មានន័យថា **យក ២ ទំនិញ/គូ** (ឬ ៣ គូ បើមាន ៣ ម៉ូត) — ត្រូវដាក់ "qty": 2 (ឬ 3) ឱ្យត្រូវតាមចំនួនស្បែកជើងក្នុងរូប!
    - **💵 តម្លៃបូកសេវាដឹក (ឧ. \`26$+3$ដឹក\` ឬ \`10+2= 12$\`)៖** បើសរសេរ \`26$+3$ដឹក\` មានន័យថា តម្លៃទំនិញ $26 + សេវាដឹក $3 (សរុប $29)!
-2. "payment" : លុះត្រាតែម៉ូយទម្លាក់រូប **វិក្កយបត្រធនាគារពេញអេក្រង់ផ្ទាល់នៃធនាគារទាំង ៣ គឺ ABA / ACLEDA / Wing** ប៉ុណ្ណោះ (គណនីហាងឈ្មោះតែមួយគត់គឺ SENGSOVEASNA — ABA: 001410668 / 010723080 / 004500394 | ACLEDA: 010723080 | Wing: 103632777 / 103632776)។
+2. "payment" : លុះត្រាតែម៉ូយទម្លាក់រូប **វិក្កយបត្រធនាគារពេញអេក្រង់ផ្ទាល់នៃធនាគារទាំង ៣ គឺ ABA / ACLEDA / Wing** ប៉ុណ្ណោះ${botConfig.bankRecipientName || botConfig.storeId === DEFAULT_STORE_ID ? ` (គណនីហាងឈ្មោះ ${botConfig.bankRecipientName || 'SENGSOVEASNA'}${botConfig.bankAccountNumbers ? ` — កុង៖ ${botConfig.bankAccountNumbers}` : ''})` : ''}។
    - **🚫 សំខាន់បំផុត (ហាមចាប់យក Slip Screenshot ក្នុង Chat ដាច់ខាត)៖** បើរូបភាពជា **Screenshot នៃការជជែក Chat** (Facebook Messenger, Telegram, WhatsApp... ដូចជាមានពាក្យ "Transfer requested", "Forwarded an image", "Marked as follow up", ប្រអប់សារពណ៌ខៀវ/ប្រផេះ, Voice message, រូប Profile មនុស្សនៅលើ/ចំហៀង ឬរូប Slip តូចៗបង្កប់ក្នុង Chat មិនពេញអេក្រង់) នោះ **មិនមែន Slip ពេញអេក្រង់ទេ — កុំខ្វល់ពីវា ទុកវាចោលតែម្ដង!** ត្រូវដាក់ "is_chat_screenshot_slip": true ហើយបើគ្មានព័ត៌មានកុម្ម៉ង់ទេ ត្រូវដាក់ type ជា "ignore"! បើមានព័ត៌មានកុម្ម៉ង់ភ្ជាប់មកជាមួយ ត្រូវដាក់ type ជា "order" វិញ។
 3. "question" : ពេលម៉ូយសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ការដឹកជញ្ជូន ផ្ញើរូបសួររកម៉ូត ឬសួរសុខទុក្ខ/និយាយលេង/កំប្លែង/ហៅឈ្មោះ ${botName}
 4. "edit_order" : ពេលម៉ូយសុំកែប្រែ Order ដែលកុម្ម៉ង់រួច (ឧ. ប្ដូរ Size 40 ទៅ 41, កែលេខទូរស័ព្ទ, ប្ដូរទីតាំង, ប្ដូរពណ៌, ឬកែតម្លៃ)
@@ -2568,19 +2573,33 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
               Math.abs(Number(b.amount) - slipAmt) < 0.01))
       );
 
-      const SHOP_ACCOUNTS = ['001410668', '010723080', '004500394', '103632777', '103632776'];
+      const cfgAccRaw = String(
+        botConfig.bankAccountNumbers ||
+          (storeId === DEFAULT_STORE_ID ? '001410668, 010723080, 004500394, 103632777, 103632776' : '')
+      );
+      const SHOP_ACCOUNTS = cfgAccRaw
+        .split(/[\s,;]+/)
+        .map((s) => s.replace(/\D/g, ''))
+        .filter((s) => s.length >= 6);
+      const expectedRecipRaw = String(
+        botConfig.bankRecipientName || (storeId === DEFAULT_STORE_ID ? 'SENGSOVEASNA' : '')
+      ).trim();
+      const expectedRecipNorm = expectedRecipRaw.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const hasBankVerificationConfig = Boolean(expectedRecipNorm || SHOP_ACCOUNTS.length > 0);
       const recipRaw = String(result.recipient_name || '').trim();
       const recipNorm = recipRaw.toLowerCase().replace(/[^a-z0-9]/g, '');
       const recipDigits = recipRaw.replace(/\D/g, '');
       const isShopRecipient =
-        recipNorm.includes('sengsoveasna') ||
-        recipNorm.includes('soveasna') ||
+        !hasBankVerificationConfig ||
+        (expectedRecipNorm && recipNorm.includes(expectedRecipNorm)) ||
+        (storeId === DEFAULT_STORE_ID && recipNorm.includes('soveasna')) ||
         (recipDigits.length >= 6 && SHOP_ACCOUNTS.some((acc) => recipDigits.includes(acc) || acc.includes(recipDigits)));
 
-      if (!recipRaw || !isShopRecipient) {
+      if (hasBankVerificationConfig && (!recipRaw || !isShopRecipient)) {
+        const displayBankOwner = expectedRecipRaw || 'SENGSOVEASNA';
         const rejectReason = !recipRaw
-          ? `⚠️ **អត់ឃើញឈ្មោះ ឬលេខគណនីអ្នកទទួល (SENGSOVEASNA) លើ Slip ទេបង!**\n👉 សូមបង Screenshot ឱ្យឃើញឈ្មោះអ្នកទទួល **SENGSOVEASNA** និងលេខ Ref ច្បាស់ៗ ទើបអូនកត់ចូលប្រព័ន្ធបានណាបង! 🙏`
-          : `🚫 **Slip នេះមិនមែនវេរចូលគណនីហាងទេបង!**\n🏦 អ្នកទទួលលើ Slip៖ **${recipRaw}** ⚠️\n👉 ហាងទទួលតែគណនីឈ្មោះ **SENGSOVEASNA** (ABA / ACLEDA / Wing) ប៉ុណ្ណោះ🙏\n🔔 @sengsoveasna សូមបងពិនិត្យ 👀🙏`;
+          ? `⚠️ **អត់ឃើញឈ្មោះ ឬលេខគណនីអ្នកទទួល (${displayBankOwner}) លើ Slip ទេបង!**\n👉 សូមបង Screenshot ឱ្យឃើញឈ្មោះអ្នកទទួល **${displayBankOwner}** និងលេខ Ref ច្បាស់ៗ ទើបអូនកត់ចូលប្រព័ន្ធបានណាបង! 🙏`
+          : `🚫 **Slip នេះមិនមែនវេរចូលគណនីហាងទេបង!**\n🏦 អ្នកទទួលលើ Slip៖ **${recipRaw}** ⚠️\n👉 ហាងទទួលតែគណនីឈ្មោះ **${displayBankOwner}** (ABA / ACLEDA / Wing) ប៉ុណ្ណោះ🙏${storeId === DEFAULT_STORE_ID ? '\n🔔 @sengsoveasna សូមបងពិនិត្យ 👀🙏' : ''}`;
         await bot.sendMessage(chatId, rejectReason, {
           reply_to_message_id: msg.message_id,
           parse_mode: 'Markdown',

@@ -50,6 +50,11 @@ function createDefaultConfig(store) {
     telegramBotUsername: '',
     allowedGroupIds: '',
     geminiApiKey: '',
+    bankRecipientName: !store?.id || store.id === 'store_default_sabayluk' ? 'SENGSOVEASNA' : '',
+    bankAccountNumbers:
+      !store?.id || store.id === 'store_default_sabayluk'
+        ? '001410668, 010723080, 004500394, 103632777, 103632776'
+        : '',
     greetingReply: `ចាសបង! អូនឈ្មោះ Jeny ជាជំនួយការប្រចាំហាង ${storeName} តើបងចង់កុម្ម៉ង់ទំនិញ ឬមានរឿងអីឱ្យអូនជួយទេបង?`,
     unknownPhotoReply: 'រូបនេះអូនអត់ស្គាល់ទេ សូមចាំបន្តិច អូនប្រាប់មេអូនសិន។',
     maxPhotosToSend: 4,
@@ -1688,6 +1693,38 @@ export default function JenyBotManagerView({
               placeholder="ទុកទទេដើម្បីប្រើ Gemini Key កណ្ដាលរបស់ប្រព័ន្ធ"
               className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
             />
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-slate-700">
+              🏦 ឈ្មោះគណនីធនាគារទទួលលុយរបស់ហាង (Recipient Name)
+            </label>
+            <input
+              type="text"
+              value={config.bankRecipientName || ''}
+              onChange={(e) => setConfig((p) => ({ ...p, bankRecipientName: e.target.value }))}
+              placeholder="ឧ. SENGSOVEASNA (ឈ្មោះម្ចាស់កុងលើ Slip)"
+              className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold uppercase"
+            />
+            <p className="text-[10px] text-slate-500 mt-1">
+              💡 Bot នឹងចាប់ផ្ទៀងផ្ទាត់ Slip ថាវេរចូលឈ្មោះគណនីនេះឬអត់ (ការពារ Slip ក្លែងក្លាយ ឬវេរខុសឈ្មោះ)។
+            </p>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-slate-700">
+              💳 លេខកុងធនាគារហាង ABA / ACLEDA / Wing (បំបែកដោយក្បៀស , )
+            </label>
+            <input
+              type="text"
+              value={config.bankAccountNumbers || ''}
+              onChange={(e) => setConfig((p) => ({ ...p, bankAccountNumbers: e.target.value }))}
+              placeholder="ឧ. 001410668, 010723080, 103632777"
+              className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
+            />
+            <p className="text-[10px] text-slate-500 mt-1">
+              💡 ប្រើសម្រាប់ផ្ទៀងលេខគណនីអ្នកទទួលលើ Slip ដោយស្វ័យប្រវត្តិ (ដាច់ដោយឡែកតាមហាង)។
+            </p>
           </div>
         </div>
       </div>
