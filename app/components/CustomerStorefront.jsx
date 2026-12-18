@@ -430,7 +430,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
   const [isPaused, setIsPaused] = useState(false);
 
   // States សម្រាប់ Filter & Sort (កម្រិតខ្ពស់)
-  const [sortBy, setSortBy] = useState('newest'); // 'newest' | 'price_low' | 'price_high' | 'popular'
+  const [sortBy, setSortBy] = useState('popular'); // 'popular' | 'newest' | 'price_low' | 'price_high'
   const [inStockOnly, setInStockOnly] = useState(false);
   const [discountOnly, setDiscountOnly] = useState(false);
 
@@ -2188,6 +2188,48 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     } catch (_) {}
   }, []);
 
+  // ⭐️ Auto-select Category from ?category=... (or ?cat=...) in URL
+  const hasInitializedCategoryFromUrlRef = useRef(false);
+  const hasUrlCategoryRef = useRef(false);
+  const hasAppliedDefaultCategoryRef = useRef(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const catParam = params.get('category') || params.get('cat');
+      if (catParam && catParam.trim()) {
+        hasUrlCategoryRef.current = true;
+        setSelectedCategory(catParam.trim());
+      }
+    } catch (_) {}
+    hasInitializedCategoryFromUrlRef.current = true;
+  }, []);
+
+  // ⭐️ Apply Default Category from Store Settings (if no ?category= in URL)
+  useEffect(() => {
+    if (hasUrlCategoryRef.current || hasAppliedDefaultCategoryRef.current) return;
+    const defCat = storeSettings?.defaultCategory;
+    if (defCat && defCat !== 'all') {
+      hasAppliedDefaultCategoryRef.current = true;
+      setSelectedCategory(defCat);
+    }
+  }, [storeSettings?.defaultCategory]);
+
+  // ⭐️ Sync selectedCategory to URL ?category=... so user can copy category link directly from address bar
+  useEffect(() => {
+    if (typeof window === 'undefined' || !hasInitializedCategoryFromUrlRef.current) return;
+    try {
+      const url = new URL(window.location.href);
+      if (selectedCategory && selectedCategory !== 'all') {
+        url.searchParams.set('category', selectedCategory);
+      } else {
+        url.searchParams.delete('category');
+        url.searchParams.delete('cat');
+      }
+      window.history.replaceState({}, '', url.toString());
+    } catch (_) {}
+  }, [selectedCategory]);
+
   // ⭐️ បើកផ្ទាំងលម្អិតទំនិញស្តង់ដារ (Open Standard Product Details & Gallery Modal)
   const handleAddToCartClick = async (product) => {
     if (!product) return;
@@ -3421,84 +3463,118 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
               </div>
               
               <ul className="space-y-1.5 text-xs font-bold">
-                <li>
-                  <button 
-                    onClick={() => {
-                      setSelectedCategory('all');
-                      trackStorefrontEvent({
-                        storeId: currentStore?.id || 'store_default_sabayluk',
-                        storeSlug: currentStore?.slug || '',
-                        eventType: 'category_click',
-                        categoryName: 'All Items',
-                        clickLabel: 'ចុចមើលប្រភេទ: ទំនិញទាំងអស់'
-                      });
-                    }} 
-                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl transition-all duration-200 group cursor-pointer ${
-                      selectedCategory === 'all' 
-                        ? 'bg-gradient-to-r from-[#18181b] to-[#27272a] text-white shadow-md' 
-                        : 'text-gray-700 bg-gray-50/70 hover:bg-gray-100 hover:text-gray-900'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <span className={`p-1.5 rounded-xl transition ${selectedCategory === 'all' ? 'bg-white/20 text-white' : 'bg-gray-200/80 text-gray-700 group-hover:text-orange-600'}`}>
-                        <svg fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" className="w-4 h-4">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path>
-                        </svg>
-                      </span>
-                      <span>ទំនិញទាំងអស់ (All Items)</span>
-                    </span>
-                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-black ${selectedCategory === 'all' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-600'}`}>
-                      {products.length}
-                    </span>
-                  </button>
-                </li>
+                {(() => {
+                  const showAllBtn = storeSettings?.showAllItemsCategory !== false;
+                  const allPos = storeSettings?.allItemsPosition || 'top';
+                  const allLabel = (storeSettings?.allItemsLabel || '').trim() || 'ទំនិញទាំងអស់ (All Items)';
+                  const allIcon = storeSettings?.allItemsIcon || 'grid';
+                  const colorMap = {
+                    dark: 'bg-gradient-to-r from-[#18181b] to-[#27272a] text-white shadow-md',
+                    orange: 'bg-gradient-to-r from-[#ff6a00] to-amber-500 text-white shadow-md shadow-orange-500/20',
+                    blue: 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/20',
+                    emerald: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/20',
+                    rose: 'bg-gradient-to-r from-rose-600 to-pink-600 text-white shadow-md shadow-rose-500/20',
+                    violet: 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-md shadow-violet-500/20',
+                  };
+                  const activeCls = colorMap[storeSettings?.allItemsColor || 'dark'] || colorMap.dark;
 
-                {categories.map((cat) => {
-                  const catName = (cat.name || '').trim().toLowerCase();
-                  const count = products.filter(p => {
-                    const pCats = (p.category || '').split(',').map(c => c.trim().toLowerCase()).filter(Boolean);
-                    return pCats.some(c => c === catName || c.includes(catName) || catName.includes(c));
-                  }).length;
-
-                  const isSelected = selectedCategory === cat.name;
-
-                  return (
-                    <li key={cat.id || cat.name}>
-                      <button 
+                  const allBtnEl = showAllBtn ? (
+                    <li key="__all_items__">
+                      <button
                         onClick={() => {
-                          setSelectedCategory(cat.name);
+                          setSelectedCategory('all');
                           trackStorefrontEvent({
                             storeId: currentStore?.id || 'store_default_sabayluk',
                             storeSlug: currentStore?.slug || '',
                             eventType: 'category_click',
-                            categoryName: cat.name,
-                            clickLabel: `ចុចមើលប្រភេទ: ${cat.name}`
+                            categoryName: 'All Items',
+                            clickLabel: `ចុចមើលប្រភេទ: ${allLabel}`
                           });
-                        }} 
-                        style={isSelected ? { backgroundColor: brandColor } : {}}
+                        }}
                         className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl transition-all duration-200 group cursor-pointer ${
-                          isSelected 
-                            ? 'text-white shadow-md' 
+                          selectedCategory === 'all'
+                            ? activeCls
                             : 'text-gray-700 bg-gray-50/70 hover:bg-gray-100 hover:text-gray-900'
                         }`}
                       >
                         <span className="flex items-center gap-2.5 truncate">
-                          <span className={`p-1.5 rounded-xl transition ${
-                            isSelected 
-                              ? 'bg-white/20 text-white' 
-                              : 'bg-orange-50 text-[#ff6a00] group-hover:bg-orange-100'
-                          }`}>
-                            {getCategorySvgIcon(cat, isSelected)}
+                          <span className={`p-1.5 rounded-xl transition ${selectedCategory === 'all' ? 'bg-white/20 text-white' : 'bg-gray-200/80 text-gray-700 group-hover:text-orange-600'}`}>
+                            {allIcon === 'grid' ? (
+                              <svg fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" className="w-4 h-4">
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path>
+                              </svg>
+                            ) : (
+                              <span className="w-4 h-4 flex items-center justify-center text-sm leading-none">{allIcon}</span>
+                            )}
                           </span>
-                          <span className="truncate">{cat.name}</span>
+                          <span className="truncate">{allLabel}</span>
                         </span>
-                        <span className={`text-[11px] px-2 py-0.5 rounded-full font-black shrink-0 ${isSelected ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-600'}`}>
-                          {count}
+                        <span className={`text-[11px] px-2 py-0.5 rounded-full font-black shrink-0 ${selectedCategory === 'all' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-600'}`}>
+                          {products.length}
                         </span>
                       </button>
                     </li>
+                  ) : null;
+
+                  const catItems = categories.map((cat) => {
+                    const catName = (cat.name || '').trim().toLowerCase();
+                    const count = products.filter(p => {
+                      const pCats = (p.category || '').split(',').map(c => c.trim().toLowerCase()).filter(Boolean);
+                      return pCats.some(c => c === catName || c.includes(catName) || catName.includes(c));
+                    }).length;
+
+                    const isSelected = selectedCategory === cat.name;
+
+                    return (
+                      <li key={cat.id || cat.name}>
+                        <button
+                          onClick={() => {
+                            setSelectedCategory(cat.name);
+                            trackStorefrontEvent({
+                              storeId: currentStore?.id || 'store_default_sabayluk',
+                              storeSlug: currentStore?.slug || '',
+                              eventType: 'category_click',
+                              categoryName: cat.name,
+                              clickLabel: `ចុចមើលប្រភេទ: ${cat.name}`
+                            });
+                          }}
+                          style={isSelected ? { backgroundColor: brandColor } : {}}
+                          className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl transition-all duration-200 group cursor-pointer ${
+                            isSelected
+                              ? 'text-white shadow-md'
+                              : 'text-gray-700 bg-gray-50/70 hover:bg-gray-100 hover:text-gray-900'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5 truncate">
+                            <span className={`p-1.5 rounded-xl transition ${
+                              isSelected
+                                ? 'bg-white/20 text-white'
+                                : 'bg-orange-50 text-[#ff6a00] group-hover:bg-orange-100'
+                            }`}>
+                              {getCategorySvgIcon(cat, isSelected)}
+                            </span>
+                            <span className="truncate">{cat.name}</span>
+                          </span>
+                          <span className={`text-[11px] px-2 py-0.5 rounded-full font-black shrink-0 ${isSelected ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-600'}`}>
+                            {count}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  });
+
+                  return allPos === 'bottom' ? (
+                    <>
+                      {catItems}
+                      {allBtnEl}
+                    </>
+                  ) : (
+                    <>
+                      {allBtnEl}
+                      {catItems}
+                    </>
                   );
-                })}
+                })()}
               </ul>
             </div>
             
@@ -3839,98 +3915,131 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       <section className="lg:hidden max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5">
         <div className="bg-white rounded-3xl p-3.5 sm:p-4 border border-slate-100 shadow-sm">
           <div className="flex items-start gap-4 sm:gap-6 overflow-x-auto no-scrollbar py-1 px-1 scroll-smooth">
-            {/* All Products Channel Button */}
-            <button
-              type="button"
-              onClick={() => setSelectedCategory('all')}
-              className="flex flex-col items-center min-w-[64px] max-w-[76px] shrink-0 group cursor-pointer active:scale-95 transition-transform select-none"
-            >
-              <div className="relative">
-                <div className={`w-[52px] h-[52px] sm:w-[56px] sm:h-[56px] rounded-2xl flex items-center justify-center text-white shadow-md transition-all duration-200 ${
-                  selectedCategory === 'all'
-                    ? 'bg-gradient-to-tr from-violet-600 via-indigo-600 to-purple-600 ring-2 ring-violet-500 ring-offset-2 ring-offset-white scale-105 shadow-violet-500/30'
-                    : 'bg-gradient-to-tr from-violet-500 to-indigo-600 hover:scale-105 opacity-90 hover:opacity-100'
-                }`}>
-                  <svg fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24" className="w-6 h-6 text-white">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
-                  </svg>
-                </div>
-                {/* Floating Count Badge */}
-                <span className={`absolute -top-1 -right-1.5 px-1.5 py-0.2 rounded-full text-[9px] font-black shadow-xs border ${
-                  selectedCategory === 'all'
-                    ? 'bg-orange-500 text-white border-white animate-pulse'
-                    : 'bg-slate-100 text-slate-700 border-slate-200'
-                }`}>
-                  {products.length}
-                </span>
-              </div>
+            {(() => {
+              const showAllMobile = storeSettings?.showAllItemsCategory !== false;
+              const allMobilePos = storeSettings?.allItemsPosition || 'top';
+              const allMobileLabel = (storeSettings?.allItemsLabel || '').trim() || 'ទំនិញទាំងអស់';
+              const allMobileIcon = storeSettings?.allItemsIcon || 'grid';
+              const mobileColorMap = {
+                dark: 'from-slate-800 to-zinc-900 ring-slate-700 shadow-slate-500/30',
+                orange: 'from-[#ff6a00] to-amber-500 ring-orange-500 shadow-orange-500/30',
+                blue: 'from-blue-600 to-indigo-600 ring-blue-500 shadow-blue-500/30',
+                emerald: 'from-emerald-600 to-teal-600 ring-emerald-500 shadow-emerald-500/30',
+                rose: 'from-rose-600 to-pink-600 ring-rose-500 shadow-rose-500/30',
+                violet: 'from-violet-600 via-indigo-600 to-purple-600 ring-violet-500 shadow-violet-500/30',
+              };
+              const mobileGrad = mobileColorMap[storeSettings?.allItemsColor || 'violet'] || mobileColorMap.violet;
 
-              <span className={`mt-2 text-[11px] font-bold leading-tight text-center line-clamp-1 truncate w-full ${
-                selectedCategory === 'all'
-                  ? 'text-[#ff6a00] font-black'
-                  : 'text-slate-800 group-hover:text-black'
-              }`}>
-                ទំនិញទាំងអស់
-              </span>
-
-              {/* Active Indicator Bar */}
-              {selectedCategory === 'all' && (
-                <span className="w-5 h-1 bg-[#ff6a00] rounded-full mt-1 animate-in zoom-in-50 duration-200" />
-              )}
-            </button>
-
-            {/* Category Channels */}
-            {categories.map((cat, idx) => {
-              const catName = (cat.name || '').trim().toLowerCase();
-              const count = products.filter(p => {
-                const pCats = (p.category || '').split(',').map(c => c.trim().toLowerCase()).filter(Boolean);
-                return pCats.some(c => c === catName || c.includes(catName) || catName.includes(c));
-              }).length;
-              const isSelected = selectedCategory === cat.name;
-              const catTheme = getCategoryTheme(cat, idx);
-
-              return (
+              const allMobileBtn = showAllMobile ? (
                 <button
-                  key={cat.id || cat.name}
+                  key="__all_mobile__"
                   type="button"
-                  onClick={() => setSelectedCategory(cat.name)}
+                  onClick={() => setSelectedCategory('all')}
                   className="flex flex-col items-center min-w-[64px] max-w-[76px] shrink-0 group cursor-pointer active:scale-95 transition-transform select-none"
                 >
                   <div className="relative">
-                    <div className={`w-[52px] h-[52px] sm:w-[56px] sm:h-[56px] rounded-2xl flex items-center justify-center text-white shadow-md transition-all duration-200 ${catTheme.gradient} ${
-                      isSelected
-                        ? 'ring-2 ring-orange-500 ring-offset-2 ring-offset-white scale-105 shadow-orange-500/30'
+                    <div className={`w-[52px] h-[52px] sm:w-[56px] sm:h-[56px] rounded-2xl flex items-center justify-center text-white shadow-md transition-all duration-200 bg-gradient-to-tr ${mobileGrad} ${
+                      selectedCategory === 'all'
+                        ? 'ring-2 ring-offset-2 ring-offset-white scale-105'
                         : 'hover:scale-105 opacity-90 hover:opacity-100'
                     }`}>
-                      {renderCategorySvg(cat?.icon || catTheme.fallbackIcon, "w-6 h-6 text-white stroke-2")}
+                      {allMobileIcon === 'grid' ? (
+                        <svg fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24" className="w-6 h-6 text-white">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                        </svg>
+                      ) : (
+                        <span className="text-2xl leading-none">{allMobileIcon}</span>
+                      )}
                     </div>
                     {/* Floating Count Badge */}
-                    {count > 0 && (
-                      <span className={`absolute -top-1 -right-1.5 px-1.5 py-0.2 rounded-full text-[9px] font-black shadow-xs border ${
-                        isSelected
-                          ? 'bg-orange-500 text-white border-white animate-pulse'
-                          : 'bg-slate-100 text-slate-700 border-slate-200'
-                      }`}>
-                        {count}
-                      </span>
-                    )}
+                    <span className={`absolute -top-1 -right-1.5 px-1.5 py-0.2 rounded-full text-[9px] font-black shadow-xs border ${
+                      selectedCategory === 'all'
+                        ? 'bg-orange-500 text-white border-white animate-pulse'
+                        : 'bg-slate-100 text-slate-700 border-slate-200'
+                    }`}>
+                      {products.length}
+                    </span>
                   </div>
 
                   <span className={`mt-2 text-[11px] font-bold leading-tight text-center line-clamp-1 truncate w-full ${
-                    isSelected
+                    selectedCategory === 'all'
                       ? 'text-[#ff6a00] font-black'
                       : 'text-slate-800 group-hover:text-black'
                   }`}>
-                    {cat.name}
+                    {allMobileLabel}
                   </span>
 
                   {/* Active Indicator Bar */}
-                  {isSelected && (
+                  {selectedCategory === 'all' && (
                     <span className="w-5 h-1 bg-[#ff6a00] rounded-full mt-1 animate-in zoom-in-50 duration-200" />
                   )}
                 </button>
+              ) : null;
+
+              const mobileCatBtns = categories.map((cat, idx) => {
+                const catName = (cat.name || '').trim().toLowerCase();
+                const count = products.filter(p => {
+                  const pCats = (p.category || '').split(',').map(c => c.trim().toLowerCase()).filter(Boolean);
+                  return pCats.some(c => c === catName || c.includes(catName) || catName.includes(c));
+                }).length;
+                const isSelected = selectedCategory === cat.name;
+                const catTheme = getCategoryTheme(cat, idx);
+
+                return (
+                  <button
+                    key={cat.id || cat.name}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat.name)}
+                    className="flex flex-col items-center min-w-[64px] max-w-[76px] shrink-0 group cursor-pointer active:scale-95 transition-transform select-none"
+                  >
+                    <div className="relative">
+                      <div className={`w-[52px] h-[52px] sm:w-[56px] sm:h-[56px] rounded-2xl flex items-center justify-center text-white shadow-md transition-all duration-200 ${catTheme.gradient} ${
+                        isSelected
+                          ? 'ring-2 ring-orange-500 ring-offset-2 ring-offset-white scale-105 shadow-orange-500/30'
+                          : 'hover:scale-105 opacity-90 hover:opacity-100'
+                      }`}>
+                        {renderCategorySvg(cat?.icon || catTheme.fallbackIcon, "w-6 h-6 text-white stroke-2")}
+                      </div>
+                      {/* Floating Count Badge */}
+                      {count > 0 && (
+                        <span className={`absolute -top-1 -right-1.5 px-1.5 py-0.2 rounded-full text-[9px] font-black shadow-xs border ${
+                          isSelected
+                            ? 'bg-orange-500 text-white border-white animate-pulse'
+                            : 'bg-slate-100 text-slate-700 border-slate-200'
+                        }`}>
+                          {count}
+                        </span>
+                      )}
+                    </div>
+
+                    <span className={`mt-2 text-[11px] font-bold leading-tight text-center line-clamp-1 truncate w-full ${
+                      isSelected
+                        ? 'text-[#ff6a00] font-black'
+                        : 'text-slate-800 group-hover:text-black'
+                    }`}>
+                      {cat.name}
+                    </span>
+
+                    {/* Active Indicator Bar */}
+                    {isSelected && (
+                      <span className="w-5 h-1 bg-[#ff6a00] rounded-full mt-1 animate-in zoom-in-50 duration-200" />
+                    )}
+                  </button>
+                );
+              });
+
+              return allMobilePos === 'bottom' ? (
+                <>
+                  {mobileCatBtns}
+                  {allMobileBtn}
+                </>
+              ) : (
+                <>
+                  {allMobileBtn}
+                  {mobileCatBtns}
+                </>
               );
-            })}
+            })()}
           </div>
         </div>
       </section>
@@ -3998,8 +4107,8 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                 onChange={(e) => setSortBy(e.target.value)}
                 className="bg-transparent focus:outline-none cursor-pointer appearance-none pr-3 text-[10px] sm:text-xs font-black text-slate-800 dark:text-white"
               >
-                <option value="newest" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-white">✨ ថ្មីៗ</option>
                 <option value="popular" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-white">🔥 លក់ដាច់</option>
+                <option value="newest" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-white">✨ ថ្មីៗ</option>
                 <option value="price_low" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-white">📉 តម្លៃទាប</option>
                 <option value="price_high" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-white">📈 តម្លៃខ្ពស់</option>
               </select>
