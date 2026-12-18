@@ -2384,10 +2384,13 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       const unitPrice = botConfig.prioritizeWholesale
         ? (wholesaleUnit > 0 ? wholesaleUnit : (breakdownItem > 0 ? breakdownItem : statedUnit))
         : (hasStatedPrice ? (breakdownItem > 0 ? breakdownItem : statedUnit) : retailUnit);
-      const totalPrice = unitPrice * qty;
+      const totalPrice =
+        botConfig.prioritizeWholesale && wholesaleUnit > 0
+          ? wholesaleUnit * qty
+          : (hasStatedPrice ? (breakdownTotal > 0 ? breakdownItem * qty : statedUnit) : unitPrice * qty);
       const codPrice = breakdownTotal > 0
         ? breakdownTotal
-        : (hasStatedPrice ? statedUnit * qty : (botConfig.prioritizeWholesale ? 0 : totalPrice));
+        : (hasStatedPrice ? statedUnit : (botConfig.prioritizeWholesale ? 0 : totalPrice));
       const productName = result.sku
         ? `${result.product_name || matchedProd?.name || 'ទំនិញ'} (${result.sku})`
         : result.product_name || 'ទំនិញពី Telegram';
