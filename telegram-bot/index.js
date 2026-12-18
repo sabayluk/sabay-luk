@@ -1479,6 +1479,7 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
     if (!queriedFromSupa) {
       const localGrp = db.orders.filter(
         (o) =>
+          (o.storeId || DEFAULT_STORE_ID) === storeId &&
           String(o.chatId) === String(chatId) &&
           String(o.status || 'Pending').toLowerCase() !== 'cancelled' &&
           toPhnomPenhDateKey(new Date(o.created_at || o.timestamp || Date.now())) === todayKeyPP
@@ -2163,8 +2164,15 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           .map((x) => x.trim())
           .filter((x) => x.startsWith('-') && !bankGroupIds.has(x))
       );
-      for (const gid of chatHistoryByGroup.keys()) {
-        if (String(gid).startsWith('-') && !bankGroupIds.has(String(gid))) vipGroups.add(String(gid));
+      for (const [gid, mappedSid] of groupToStoreIdMap.entries()) {
+        if (mappedSid === storeId && String(gid).startsWith('-') && !bankGroupIds.has(String(gid))) {
+          vipGroups.add(String(gid));
+        }
+      }
+      for (const [gid, act] of lastActivityByGroup.entries()) {
+        if (act?.storeId === storeId && String(gid).startsWith('-') && !bankGroupIds.has(String(gid))) {
+          vipGroups.add(String(gid));
+        }
       }
       const bOrders = loadOrders().orders || [];
       for (const o of bOrders) {
@@ -4037,18 +4045,19 @@ async function startBankUserbotListener() {
         /(?:soveasna\s*seng|seng\s*soveasna|\$\s*[\d,]+|៛\s*[\d,]+)/i.test(rawText);
       if (!isBankAlertText) return;
 
-      for (const [storeId, cfg] of storeConfigsById.entries()) {
-        if (cfg.enabled === false) continue;
-        let botInst = null;
-        for (const inst of activeBotInstances.values()) {
-          if (inst.storeId === storeId || inst.isCentral) {
-            botInst = inst.bot;
-            if (inst.storeId === storeId) break;
-          }
+      // Strictly scope Userbot bank alerts to DEFAULT_STORE_ID (Mr. SNA's store) so they never leak to other stores
+      const targetStoreId = DEFAULT_STORE_ID;
+      const cfg = storeConfigsById.get(targetStoreId);
+      if (!cfg || cfg.enabled === false) return;
+      let botInst = null;
+      for (const inst of activeBotInstances.values()) {
+        if (inst.storeId === targetStoreId || inst.isCentral) {
+          botInst = inst.bot;
+          if (inst.storeId === targetStoreId) break;
         }
-        if (botInst) {
-          await processIncomingBankNotification({ botInst, storeId, text: rawText, msgDate });
-        }
+      }
+      if (botInst) {
+        await processIncomingBankNotification({ botInst, storeId: targetStoreId, text: rawText, msgDate });
       }
     };
 
