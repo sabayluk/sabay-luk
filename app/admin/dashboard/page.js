@@ -13719,6 +13719,109 @@ export default function UnifiedAdminDashboard() {
           </div>
         </div>
 
+        {/* ⚙️ ការកំណត់ប៊ូតុង «ទំនិញទាំងអស់» & ប្រភេទលំនាំដើមមុខហាង */}
+        <div className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200/80 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+            <div>
+              <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
+                <span>🎛️</span> កំណត់ប៊ូតុង «ទំនិញទាំងអស់» និងប្រភេទលំនាំដើមមុខហាង
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                ប្ដូរឈ្មោះ ពណ៌ Icon ទីតាំង លាក់ប៊ូតុង «ទំនិញទាំងអស់» ឬជ្រើសប្រភេទបង្ហាញមុនគេពេលភ្ញៀវបើកវេបសាយ (រក្សាទុកអូតូភ្លាមៗ)
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => updateStoreSettingsImmediate({ showAllItemsCategory: storeSettings.showAllItemsCategory === false })}
+              className={`px-4 py-2 rounded-2xl text-xs font-black border transition cursor-pointer shrink-0 ${
+                storeSettings.showAllItemsCategory !== false
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                  : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+              }`}
+            >
+              {storeSettings.showAllItemsCategory !== false ? '👁️ កំពុងបង្ហាញ (ON)' : '🙈 កំពុងលាក់ (OFF)'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {/* ១. ឈ្មោះអក្សរ */}
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-black text-slate-600 mb-1">ឈ្មោះប៊ូតុង (Label)</label>
+              <input
+                type="text"
+                value={storeSettings.allItemsLabel ?? 'ទំនិញទាំងអស់ (All Items)'}
+                onChange={(e) => updateStoreSettingsImmediate({ allItemsLabel: e.target.value })}
+                placeholder="ឧ. ទំនិញទាំងអស់ (All Items)"
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+              />
+            </div>
+
+            {/* ២. ប្រភេទលំនាំដើមពេលបើកវេបសាយដំបូង */}
+            <div>
+              <label className="block text-[11px] font-black text-slate-600 mb-1">បង្ហាញមុនគេ (Default)</label>
+              <select
+                value={storeSettings.defaultCategory || 'all'}
+                onChange={(e) => updateStoreSettingsImmediate({ defaultCategory: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:border-blue-500 cursor-pointer"
+              >
+                <option value="all">ទំនិញទាំងអស់ (All)</option>
+                {categories.map((c) => (
+                  <option key={c.id || c.name} value={c.name}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* ៣. ទីតាំង */}
+            <div>
+              <label className="block text-[11px] font-black text-slate-600 mb-1">ទីតាំង (Position)</label>
+              <select
+                value={storeSettings.allItemsPosition || 'top'}
+                onChange={(e) => updateStoreSettingsImmediate({ allItemsPosition: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:border-blue-500 cursor-pointer"
+              >
+                <option value="top">⬆️ ខាងលើគេ (Top)</option>
+                <option value="bottom">⬇️ ខាងក្រោមគេ (Bottom)</option>
+              </select>
+            </div>
+
+            {/* ៤. ពណ៌ & Icon */}
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-black text-slate-600 mb-1">ពណ៌ (Color)</label>
+                <select
+                  value={storeSettings.allItemsColor || 'dark'}
+                  onChange={(e) => updateStoreSettingsImmediate({ allItemsColor: e.target.value })}
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                >
+                  <option value="dark">⚫ ខ្មៅ</option>
+                  <option value="orange">🟠 ទឹកក្រូច</option>
+                  <option value="blue">🔵 ខៀវ</option>
+                  <option value="emerald">🟢 បៃតង</option>
+                  <option value="rose">🔴 ក្រហម</option>
+                  <option value="violet">🟣 ស្វាយ</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-black text-slate-600 mb-1">Icon</label>
+                <select
+                  value={storeSettings.allItemsIcon || 'grid'}
+                  onChange={(e) => updateStoreSettingsImmediate({ allItemsIcon: e.target.value })}
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                >
+                  <option value="grid">⊞ លំនាំដើម</option>
+                  <option value="🔥">🔥</option>
+                  <option value="🛍️">🛍️</option>
+                  <option value="⭐">⭐</option>
+                  <option value="💎">💎</option>
+                  <option value="✨">✨</option>
+                  <option value="🏷️">🏷️</option>
+                  <option value="👑">👑</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
         {/* ✨ Industry Template Switcher Drawer (1-Click Preset Packs) ✨ */}
         {showTemplateDrawer && (
           <div className="bg-white p-6 rounded-3xl border-2 border-indigo-200 shadow-lg space-y-5 animate-in fade-in">
@@ -20865,6 +20968,7 @@ export default function UnifiedAdminDashboard() {
       if (ord.store_id && ord.store_id !== currentStoreId) return;
       const statusLower = String(ord.status || '').toLowerCase();
       if (statusLower === 'cancelled' || statusLower === 'refunded') return;
+      if (/មកយកដល់ហាង|ទៅយកខ្លួនឯង|មកយកខ្លួនឯង|self.?pickup/i.test(`${ord.address || ''} ${ord.note || ''}`)) return;
       if (!isInsertEvent && statusLower !== 'paid') return;
       if (fromPoll && ord.created_at) {
         const createdMs = new Date(ord.created_at).getTime();
