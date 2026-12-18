@@ -2480,7 +2480,31 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       const todayKey = toPhnomPenhDateKey(new Date());
       const refRaw = result.reference ? String(result.reference).trim() : '';
       const slipKey = refRaw ? `${storeId}:${refRaw.toLowerCase()}` : '';
-      const isDuplicate = Boolean(slipKey && db.usedSlips[slipKey]);
+      let prevUsed = slipKey ? db.usedSlips[slipKey] : null;
+      let isDuplicate = Boolean(prevUsed);
+
+      // Cross-group & persistent duplicate check against Supabase telegram_slips (survives Railway restarts)
+      if (!isDuplicate && refRaw && supabase) {
+        try {
+          const { data: sRow } = await supabase.from('stores').select('settings').eq('id', storeId).maybeSingle();
+          const pastSlips = Array.isArray(sRow?.settings?.telegram_slips) ? sRow.settings.telegram_slips : [];
+          const foundPast = pastSlips.find(
+            (sl) =>
+              sl &&
+              sl.status !== 'rejected' &&
+              sl.status !== 'duplicate' &&
+              String(sl.reference || '').trim().toLowerCase() === refRaw.toLowerCase()
+          );
+          if (foundPast) {
+            isDuplicate = true;
+            prevUsed = {
+              date: foundPast.transaction_date || toPhnomPenhDateKey(foundPast.created_at || new Date()),
+              chatTitle: foundPast.chat_title || '',
+              chatId: foundPast.chat_id || '',
+            };
+          }
+        } catch (_) {}
+      }
 
       const rawAmtStr = String(result.amount || '');
       const isKHR =
@@ -2530,7 +2554,6 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         return;
       }
 
-      const prevUsed = slipKey ? db.usedSlips[slipKey] : null;
       const isBlurrySlip =
         ['blurry', 'too_dark', 'cropped'].includes(result.photo_quality) &&
         (!refRaw || slipAmt <= 0 || !result.transaction_date);
@@ -2582,7 +2605,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       }
 
       let reply = isDuplicate
-        ? `🚨 **ប្រយ័ត្ន៖ Slip ស្ទួន / Slip ចាស់!**\n📌 លេខ Ref \`${refRaw}\` ធ្លាប់បានប្រើរួចហើយ${prevUsed?.date ? ` (កាលពីថ្ងៃ ${prevUsed.date})` : ''}!\n👉 @sengsovesna សូមបងពិនិត្យ 🙏`
+        ? `🚨 **ប្រយ័ត្ន៖ Slip ស្ទួន / Slip ចាស់!**\n📌 លេខ Ref \`${refRaw}\` ធ្លាប់បានប្រើរួចហើយ${prevUsed?.date ? ` (កាលពីថ្ងៃ ${prevUsed.date}${prevUsed?.chatTitle && String(prevUsed.chatId) !== String(chatId) ? ` នៅគ្រុប ${prevUsed.chatTitle}` : ''})` : ''}!\n👉 @sengsovesna សូមបងពិនិត្យ 🙏`
         : bankMatched
         ? ''
         : `💳 **ទទួលបានវិក្កយបត្របង់ប្រាក់!**\n`;
