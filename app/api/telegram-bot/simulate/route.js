@@ -79,7 +79,7 @@ ${catalogText}
 
     const ai = new GoogleGenAI({ apiKey: geminiKey });
     let resp;
-    for (const modelName of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-3.5-flash']) {
       try {
         resp = await ai.models.generateContent({ model: modelName, contents: [{ text: prompt }] });
         break;

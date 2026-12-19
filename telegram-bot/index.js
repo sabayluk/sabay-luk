@@ -777,7 +777,7 @@ ${existing.length > 0 ? existing.map((n) => `- ${n}`).join('\n') : '(មិន�
 ឆ្លើយជា JSON Array នៃឃ្លាខ្មែរខ្លីៗតែប៉ុណ្ណោះ (ឧ. ["ពាក្យកាត់ បត = ខេត្តបាត់ដំបង", "ម៉ូយច្រើនសួររកស្បែកជើង Size 40-42"]) បើគ្មានអ្វីថ្មីទេ ឆ្លើយ []។`;
 
     const resp = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       contents: [{ text: learnPrompt }],
     });
     const raw = (resp.text || '').replace(/```json/gi, '').replace(/```/g, '').trim();
@@ -1111,7 +1111,7 @@ ${
       ? new GoogleGenAI({ apiKey: botConfig.geminiApiKey.trim() })
       : defaultAi;
 
-  const modelsToTry = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+  const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
   let parsedResult = null;
   let lastErr;
   const tryModel = async (modelName) => {
@@ -1137,7 +1137,7 @@ ${
     // Brief backoff retry once on primary model in case of transient 503/429 spike
     await new Promise((r) => setTimeout(r, 1500));
     try {
-      parsedResult = await tryModel('gemini-2.5-flash');
+      parsedResult = await tryModel('gemini-3.5-flash-lite');
     } catch (err) {
       lastErr = err;
     }
@@ -2203,7 +2203,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           },
         ];
         if (photoBase64) bContents.push({ inlineData: { mimeType: 'image/jpeg', data: photoBase64 } });
-        const bResp = await aiClient.models.generateContent({ model: 'gemini-2.5-flash', contents: bContents });
+        const bResp = await aiClient.models.generateContent({ model: 'gemini-3.5-flash-lite', contents: bContents });
         const genCap = String(bResp?.text || '').trim();
         if (genCap) broadcastCaption = genCap.slice(0, 950);
       } catch (_) {}
@@ -3635,7 +3635,7 @@ async function summarizeGroupDailyEvents(storeId, chatId, chatTitle, dateKey, bo
     const transcript = msgs.slice(-30).map((m) => `- ${m.sender}: ${m.text}`).join('\n');
     const prompt =
       `សង្ខេបរឿងរ៉ាវសំខាន់ៗ ឬរឿងកំប្លែងៗដែលកើតឡើងក្នុងគ្រុប "${chatTitle}" ថ្ងៃ ${dateKey} ជាភាសាខ្មែរខ្លីៗ ៣ ទៅ ៥ ចំណុច (សរសេរជា ១ បន្ទាត់ខណ្ឌដោយ " | ") ដើម្បីឱ្យ Jeny ចងចាំអតីតកាលថ្ងៃក្រោយ៖\n${transcript}`;
-    const resp = await aiClient.models.generateContent({ model: 'gemini-2.5-flash', contents: [{ text: prompt }] });
+    const resp = await aiClient.models.generateContent({ model: 'gemini-3.5-flash-lite', contents: [{ text: prompt }] });
     const summary = String(resp?.text || '').trim().replace(/\n+/g, ' | ').slice(0, 350);
     if (!summary) return;
     existingList.push({ date: dateKey, summary });
@@ -3659,7 +3659,7 @@ async function buildNewDayResetMessage(chatId, chatTitle, newDayKey, cfg) {
         : defaultAi;
     const dayOfWeek = new Date(`${newDayKey}T08:00:00+07:00`).toLocaleDateString('en-US', { weekday: 'long' });
     const resp = await aiClient.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       contents: [
         {
           text: `ថ្ងៃនេះគឺ ${newDayKey} (${dayOfWeek})។ សូមសរសេរពាក្យជូនពរ ១ ប្រយោគខ្លី ភាសាខ្មែរនិយាយធម្មជាតិ លាយ "Good morning បងៗ" បត់បែនតាមថ្ងៃ/កាលៈទេសៈ ដើម្បីជូនពរបងៗសមាជិកលក់ដាច់ច្រើនៗក្នុងថ្ងៃថ្មី (ហាមប្រើពាក្យ "ខ្ញុំ", ប្រើ "អូន"/"បង")៖`,
@@ -3943,7 +3943,7 @@ async function runProactiveIceBreakerCheck() {
           `អ្នកគឺជា "${botName}" មនុស្សស្រីរួសរាយ កំប្លែង ហៅខ្លួនឯងថា "អូន" ហៅគេថា "បង"។ ឥឡូវម៉ោង ${hhmm} នៅភ្នំពេញ ហើយគ្រុប "${act?.title || 'គ្រុបយើង'}" ស្ងាត់យូរហើយ។ ` +
           (jokes.length > 0 ? `ពាក្យញ៉ោះប្រចាំគ្រុប៖ ${jokes.join(' • ')}។ ` : '') +
           `សូមសរសេរសារខ្លីៗ ១–២ ប្រយោគជាភាសាខ្មែរនិយាយធម្មជាតិ ("ចា៎បង~", "ហិហិ") ដើម្បីរាក់ទាក់សួរសុខទុក្ខ ឬនិយាយលេងកំប្លែងស្រាលៗដាស់គ្រុបឱ្យសប្បាយ!`;
-        const resp = await aiClient.models.generateContent({ model: 'gemini-2.5-flash', contents: [{ text: prompt }] });
+        const resp = await aiClient.models.generateContent({ model: 'gemini-3.5-flash-lite', contents: [{ text: prompt }] });
         const iceMsg = String(resp?.text || '').trim();
         if (!iceMsg) continue;
 
