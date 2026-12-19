@@ -1594,7 +1594,7 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
 }
 
 // Shared bank notification processor used by both Bot API (human-forwarded) & Userbot Listener (PayWay/Wing bots)
-async function processIncomingBankNotification({ botInst, storeId, text, msgDate }) {
+async function processIncomingBankNotification({ botInst, storeId, text, msgDate, bankHint = '' }) {
   if (!text) return;
   const usdMatch = text.match(/(?:\$|USD\s*)([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*(?:USD|\$)/i);
   const khrMatch = text.match(/(?:៛|KHR\s*)([\d,]+)|([\d,]+)\s*(?:KHR|៛|រៀល)/i);
@@ -1647,7 +1647,11 @@ async function processIncomingBankNotification({ botInst, storeId, text, msgDate
             ...curSettings,
             latest_bank_voice_alert: {
               id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              bankName: /wing/i.test(text) ? 'Wing' : /acleda/i.test(text) ? 'ACLEDA' : 'ABA',
+              bankName: /wing|received at\s+seng\s+soveasna|with ref\s+000\d+/i.test(`${bankHint || ''} ${text}`)
+                ? 'Wing'
+                : /acleda|aclb/i.test(`${bankHint || ''} ${text}`)
+                ? 'ACLEDA'
+                : 'ABA',
               amountUsd: parsedUsd,
               amountKhr: parsedKhr,
               reference: parsedRef || parsedApv || '',
@@ -4190,7 +4194,7 @@ async function startBankUserbotListener() {
     await client.connect();
     console.log('👁️ Bank Userbot Listener កំពុងស្ដាប់សារ PayWay by ABA / Wing / ACLEDA ដោយស្វ័យប្រវត្តិ!');
 
-    const dispatchBankAlertText = async (rawText, msgDate) => {
+    const dispatchBankAlertText = async (rawText, msgDate, bankHint = '') => {
       if (!rawText) return;
       const isBankAlertText =
         /(?:paid by|received at|trx\.?\s*id|apv:|wingpay|aba pay|khqr)/i.test(rawText) &&
@@ -4209,7 +4213,7 @@ async function startBankUserbotListener() {
         }
       }
       if (botInst) {
-        await processIncomingBankNotification({ botInst, storeId: targetStoreId, text: rawText, msgDate });
+        await processIncomingBankNotification({ botInst, storeId: targetStoreId, text: rawText, msgDate, bankHint });
       }
     };
 
@@ -4226,7 +4230,7 @@ async function startBankUserbotListener() {
           if (!rawText) continue;
           const msgDate = m.date ? new Date(m.date * 1000) : new Date();
           if (Date.now() - msgDate.getTime() > 48 * 3600 * 1000) continue;
-          await dispatchBankAlertText(rawText, msgDate);
+          await dispatchBankAlertText(rawText, msgDate, title);
           backfilled++;
         }
       }
@@ -4238,7 +4242,10 @@ async function startBankUserbotListener() {
         const msg = event?.message;
         const rawText = String(msg?.message || '').trim();
         const msgDate = msg?.date ? new Date(msg.date * 1000) : new Date();
-        await dispatchBankAlertText(rawText, msgDate);
+        const chatObj = event?.chat || (await msg?.getChat?.().catch(() => null));
+        const senderObj = await msg?.getSender?.().catch(() => null);
+        const bankHint = `${chatObj?.title || ''} ${senderObj?.username || ''} ${senderObj?.firstName || ''}`.trim();
+        await dispatchBankAlertText(rawText, msgDate, bankHint);
       } catch {}
     }, new NewMessage({}));
 
