@@ -1552,10 +1552,34 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
     incompleteOrderByChat.delete(String(chatId));
   }
 
-  await bot.sendMessage(chatId, reply, {
+  const sentOrderMsg = await bot.sendMessage(chatId, reply, {
     reply_to_message_id: replyToMessageId,
     parse_mode: 'Markdown',
   });
+
+  if (replyToMessageId) {
+    const mapDb = loadOrders();
+    mapDb.orderByTgMsg = mapDb.orderByTgMsg && typeof mapDb.orderByTgMsg === 'object' ? mapDb.orderByTgMsg : {};
+    mapDb.orderByTgMsg[`${chatId}:${replyToMessageId}`] = {
+      orderId,
+      orderNumber: nextNum,
+      storeId,
+      chatId,
+      msgId: replyToMessageId,
+      botMessageId: sentOrderMsg?.message_id || null,
+      sku: result.sku || '',
+      productName,
+      size: result.size || '',
+      color: result.color || '',
+      qty,
+      createdAt: Date.now(),
+    };
+    const mKeys = Object.keys(mapDb.orderByTgMsg);
+    if (mKeys.length > 500) {
+      for (const oldK of mKeys.slice(0, mKeys.length - 500)) delete mapDb.orderByTgMsg[oldK];
+    }
+    saveOrders(mapDb);
+  }
 }
 
 // Shared bank notification processor used by both Bot API (human-forwarded) & Userbot Listener (PayWay/Wing bots)
@@ -4115,6 +4139,109 @@ async function startBankUserbotListener() {
         await dispatchBankAlertText(rawText, msgDate);
       } catch {}
     }, new NewMessage({}));
+
+    // Auto-Cancel Pending Orders when the member deletes their original order message in a group
+    client.addEventHandler(async (update) => {
+      try {
+        const cls = update?.className;
+        if (cls !== 'UpdateDeleteChannelMessages' && cls !== 'UpdateDeleteMessages') return;
+        const delIds = Array.isArray(update.messages) ? update.messages.map((x) => Number(x)).filter(Boolean) : [];
+        if (delIds.length === 0) return;
+
+        const db = loadOrders();
+        const mapObj = db.orderByTgMsg && typeof db.orderByTgMsg === 'object' ? db.orderByTgMsg : {};
+        const targetChannelChatId = cls === 'UpdateDeleteChannelMessages' && update.channelId
+          ? `-100${String(update.channelId)}`
+          : null;
+
+        let changed = false;
+        for (const delId of delIds) {
+          let foundKey = null;
+          if (targetChannelChatId) {
+            const k = `${targetChannelChatId}:${delId}`;
+            if (mapObj[k]) foundKey = k;
+          } else {
+            foundKey = Object.keys(mapObj).find(
+              (k) => k.endsWith(`:${delId}`) && !String(mapObj[k]?.chatId || '').startsWith('-100')
+            );
+          }
+          if (!foundKey) continue;
+
+          const info = mapObj[foundKey];
+          delete mapObj[foundKey];
+          changed = true;
+          if (!info || (info.storeId || DEFAULT_STORE_ID) !== DEFAULT_STORE_ID) continue;
+
+          // Verify order is still Pending before auto-cancelling
+          let currentStatus = 'pending';
+          if (supabase) {
+            const { data: ordRow } = await supabase
+              .from('orders')
+              .select('status')
+              .eq('order_id', info.orderId)
+              .maybeSingle();
+            if (ordRow?.status) currentStatus = String(ordRow.status).toLowerCase();
+          } else {
+            const loc = (db.orders || []).find((o) => o.orderId === info.orderId);
+            if (loc?.status) currentStatus = String(loc.status).toLowerCase();
+          }
+          if (['completed', 'paid', 'delivered', 'cancelled'].includes(currentStatus)) continue;
+
+          if (supabase) {
+            await supabase.from('orders').update({ status: 'Cancelled' }).eq('order_id', info.orderId).catch(() => {});
+          }
+          const locIdx = (db.orders || []).findIndex((o) => o.orderId === info.orderId);
+          if (locIdx >= 0) db.orders[locIdx].status = 'Cancelled';
+
+          let stockMsg = '';
+          const cfg = storeConfigsById.get(info.storeId || DEFAULT_STORE_ID);
+          if (info.sku && cfg?.autoDeductStock !== false) {
+            try {
+              const prods = await fetchStoreProducts(info.storeId || DEFAULT_STORE_ID);
+              const prod = prods.find((p) => p.sku && p.sku.toLowerCase() === String(info.sku).toLowerCase());
+              if (prod) {
+                const resStock = await restoreStockInSupabase({
+                  storeId: info.storeId || DEFAULT_STORE_ID,
+                  product: prod,
+                  size: info.size,
+                  color: info.color,
+                  qty: info.qty || 1,
+                });
+                if (resStock?.ok) stockMsg = `\n📈 បានទាញស្តុកចូលហាងវិញរួចរាល់ (នៅសល់៖ ${resStock.remainingProductQty})`;
+              }
+            } catch (_) {}
+          }
+
+          let botInst = null;
+          for (const inst of activeBotInstances.values()) {
+            if (inst.storeId === (info.storeId || DEFAULT_STORE_ID) || inst.isCentral) {
+              botInst = inst.bot;
+              if (inst.storeId === (info.storeId || DEFAULT_STORE_ID)) break;
+            }
+          }
+          if (botInst) {
+            const cancelTxt =
+              `❌ **កុម្ម៉ង់ #${info.orderNumber} ត្រូវបាន Cancel** (អ្នកផ្ញើបានលុបសារដើម)\n` +
+              `📦 ម៉ូត៖ ${info.productName || 'ទំនិញ'}${stockMsg}`;
+            let edited = false;
+            if (info.botMessageId) {
+              try {
+                await botInst.editMessageText(cancelTxt, {
+                  chat_id: info.chatId,
+                  message_id: info.botMessageId,
+                  parse_mode: 'Markdown',
+                });
+                edited = true;
+              } catch (_) {}
+            }
+            if (!edited) {
+              await botInst.sendMessage(info.chatId, cancelTxt, { parse_mode: 'Markdown' }).catch(() => {});
+            }
+          }
+        }
+        if (changed) saveOrders(db);
+      } catch {}
+    });
   } catch (err) {
     console.warn('⚠️ Bank Userbot Listener failed to start:', err?.message || err);
   }
