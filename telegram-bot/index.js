@@ -1100,6 +1100,12 @@ ${
     contents.push({ text: 'នេះជារូបភាពដែលម៉ូយទើបផ្ញើមក៖' });
     contents.push({ inlineData: { mimeType: 'image/jpeg', data: photoBase64 } });
   }
+  if (chatContext?.pdfData?.base64) {
+    contents.push({
+      text: `នេះជាឯកសារ PDF វិក្កយបត្រធនាគារ (${chatContext.pdfData.fileName || 'receipt.pdf'}) ដែលម៉ូយផ្ញើមក — សូមអានចំនួនទឹកប្រាក់, លេខ Ref, ឈ្មោះអ្នកទទួល, ថ្ងៃខែ និងកំណត់ type ជា "payment" ដូច Slip ធនាគារពេញអេក្រង់!`,
+    });
+    contents.push({ inlineData: { mimeType: 'application/pdf', data: chatContext.pdfData.base64 } });
+  }
   if (voiceData) {
     contents.push({
       text: 'នេះជាសារសំឡេង (Voice) ដែលម៉ូយទើបផ្ញើមក សូមស្ដាប់ និងយល់អត្ថន័យជាភាសាខ្មែរ៖ បើក្នុងសារសំឡេងម៉ូយនិយាយថាយក/កុម្ម៉ង់/កក់លេខណាមួយ (ឧ. "យកលេខ 42 មួយ", "ទិញមួយហ្នឹង", "យក Size 41 ផ្ញើទៅ...") ត្រូវកំណត់ type ជា "order" ភ្លាមៗ (បើអត់ប្រាប់លេខទូរស័ព្ទ និងទីតាំងដឹកទេ សូមដាក់ is_self_pickup: true, location: "🏪 មកយកដល់ហាង")!',
@@ -1766,8 +1772,13 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
   const text = msg.caption || msg.text || '';
   const hasPhoto = Array.isArray(msg.photo) && msg.photo.length > 0;
   const hasVoice = Boolean(msg.voice || msg.audio);
+  const isPdfSlip = Boolean(
+    msg.document &&
+      (msg.document.mime_type === 'application/pdf' || /\.pdf$/i.test(msg.document.file_name || '')) &&
+      (msg.document.file_size || 0) < 5 * 1024 * 1024
+  );
 
-  if (!text && !hasPhoto && !hasVoice) return;
+  if (!text && !hasPhoto && !hasVoice && !isPdfSlip) return;
 
   // Quick /groupid helper command so any store owner can get their Telegram Group ID
   if (/^\/groupid\b/i.test(text.trim())) {
@@ -1813,6 +1824,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
   const looksLikeOrderOrAction =
     hasPhoto ||
     hasVoice ||
+    isPdfSlip ||
     incompleteOrderByChat.has(String(chatId)) ||
     pendingDuplicateByChat.has(String(chatId)) ||
     /\b0\d{7,9}\b|\bsize\s*\d+|\bcod\b|#\d+|cancel|បោះបង់|ប្ដូរ|កែ|^\s*(?:yes|no|បាទ|ចាស|ចា៎|ទេ|អត់)\s*$/i.test(text || '');
@@ -2120,7 +2132,13 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
   try {
     let photoBase64 = null;
     let voiceData = null;
+    let pdfData = null;
     const photoCacheKey = `${storeId}:${chatId}`;
+
+    if (isPdfSlip) {
+      const pdfB64 = await getFileBase64(bot, msg.document.file_id);
+      if (pdfB64) pdfData = { base64: pdfB64, fileName: msg.document.file_name || 'receipt.pdf' };
+    }
 
     if (hasPhoto) {
       const largestPhoto = msg.photo[msg.photo.length - 1];
@@ -2264,6 +2282,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       dailyEvents,
       insideJokes,
       currentMood,
+      pdfData,
     });
     const validEmotions = new Set(['happy', 'excited', 'surprised', 'sad', 'shy']);
     const detectedEmotion = validEmotions.has(result.emotion) ? result.emotion : 'happy';
