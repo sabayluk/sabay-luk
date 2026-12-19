@@ -1109,30 +1109,39 @@ ${
       ? new GoogleGenAI({ apiKey: botConfig.geminiApiKey.trim() })
       : defaultAi;
 
-  const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.0-flash'];
-  let response;
+  const modelsToTry = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+  let parsedResult = null;
   let lastErr;
+  const tryModel = async (modelName) => {
+    const resp = await aiClient.models.generateContent({
+      model: modelName,
+      contents,
+    });
+    const raw = String(resp?.text || '').trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+    return JSON.parse(raw);
+  };
+
   for (const modelName of modelsToTry) {
     try {
-      response = await aiClient.models.generateContent({
-        model: modelName,
-        contents,
-      });
+      parsedResult = await tryModel(modelName);
       break;
     } catch (err) {
       lastErr = err;
       const msg = err?.message || '';
-      if (msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
-        console.warn(`⚠️ Model ${modelName} busy/quota (${msg.slice(0, 60)}), switching model...`);
-        continue;
-      }
-      throw err;
+      console.warn(`⚠️ Model ${modelName} failed (${msg.slice(0, 70)}), trying next model...`);
     }
   }
-  if (!response) throw lastErr;
-
-  const raw = response.text.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
-  return JSON.parse(raw);
+  if (!parsedResult) {
+    // Brief backoff retry once on primary model in case of transient 503/429 spike
+    await new Promise((r) => setTimeout(r, 1500));
+    try {
+      parsedResult = await tryModel('gemini-2.5-flash');
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (!parsedResult) throw lastErr;
+  return parsedResult;
 }
 
 const adminStatusCache = new Map(); // `${chatId}:${userId}` -> { isAdmin, expiresAt }
@@ -3064,7 +3073,66 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     }
   } catch (err) {
     console.error(`❌ [${storeId}] Error processing message:`, err.message);
-    if (shouldSignalImmediately) {
+    // Emergency Regex Order Fallback so customer orders are NEVER lost even if Gemini API is temporarily down
+    try {
+      const txt = String(text || '').trim();
+      const phoneM = txt.match(/\b(0\d{7,9})\b/);
+      const sizeM = txt.match(/(?:size|ទំហំ|លេខ)\s*[:៖]?\s*(\d{2}(?:\s*[-,/]\s*\d{2})*)/i);
+      const priceM = txt.match(/(?:\$|USD\s*)(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*(?:\$|USD|ដុល្លារ?)/i);
+      const isPickup = /ទៅយកខ្លួនឯង|មកយកខ្លួនឯង|មកយកដល់ហាង|យកដល់ហាង|រៀបខ្លួនឯង|រៀបចំខ្លួនឯង|ទុកឱ្យខ្ញុំផង|ទុកអោយខ្ញុំផង/i.test(txt);
+      if (phoneM || (hasPhoto && sizeM) || (isPickup && sizeM)) {
+        const fbPhone = phoneM ? phoneM[1] : '';
+        const fbSize = sizeM ? sizeM[1].replace(/\s+/g, '') : '';
+        const fbPrice = priceM ? parseFloat(priceM[1] || priceM[2] || '0') : 0;
+        const fbLoc = isPickup
+          ? '🏪 មកយកដល់ហាង'
+          : txt
+              .replace(/\b0\d{7,9}\b/g, '')
+              .replace(/(?:size|ទំហំ|លេខ)\s*[:៖]?\s*\d{2}(?:\s*[-,/]\s*\d{2})*/gi, '')
+              .replace(/(?:\$|USD\s*)\d+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?\s*(?:\$|USD|ដុល្លារ?)/gi, '')
+              .replace(/(?:ទទួល|ផ្ញើ)\s*[:៖]?/gi, '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 120);
+        await finalizePendingTelegramOrder({
+          bot,
+          pending: {
+            storeId,
+            chatId,
+            chatTitle,
+            senderName,
+            senderUsername: msg.from?.username || '',
+            userKey: String(msg.from?.id || senderName),
+            replyToMessageId: msg.message_id,
+            todayKey: toPhnomPenhDateKey(new Date()),
+            botConfig,
+            result: {
+              type: 'order',
+              sku: null,
+              product_name: 'ទំនិញពី Telegram',
+              phone: fbPhone,
+              size: fbSize,
+              color: '',
+              qty: 1,
+              location: fbLoc || '',
+              matched_price: fbPrice,
+              is_self_pickup: isPickup,
+            },
+            matchedProd: null,
+            qty: 1,
+            unitPrice: fbPrice,
+            totalPrice: fbPrice,
+            codPrice: fbPrice,
+            productName: 'ទំនិញពី Telegram',
+            priceBreakdownMatch: null,
+            hasStatedPrice: fbPrice > 0,
+            customerOrderNote: '',
+          },
+        });
+        return;
+      }
+    } catch (_) {}
+    if (shouldSignalImmediately && calledJeny) {
       await bot
         .sendMessage(chatId, 'ចាសបង! ប្រព័ន្ធអូនរាងយឺតបន្តិច សូមបងរង់ចាំបន្តិច ឬផ្ញើសារម្ដងទៀតណា៎បង 🙏', {
           reply_to_message_id: msg.message_id,
