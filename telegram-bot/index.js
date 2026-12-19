@@ -1100,7 +1100,9 @@ ${
     contents.push({ inlineData: { mimeType: 'image/jpeg', data: photoBase64 } });
   }
   if (voiceData) {
-    contents.push({ text: 'នេះជាសារសំឡេង (Voice) ដែលម៉ូយទើបផ្ញើមក សូមស្ដាប់ និងយល់អត្ថន័យជាភាសាខ្មែរ៖' });
+    contents.push({
+      text: 'នេះជាសារសំឡេង (Voice) ដែលម៉ូយទើបផ្ញើមក សូមស្ដាប់ និងយល់អត្ថន័យជាភាសាខ្មែរ៖ បើក្នុងសារសំឡេងម៉ូយនិយាយថាយក/កុម្ម៉ង់/កក់លេខណាមួយ (ឧ. "យកលេខ 42 មួយ", "ទិញមួយហ្នឹង", "យក Size 41 ផ្ញើទៅ...") ត្រូវកំណត់ type ជា "order" ភ្លាមៗ (បើអត់ប្រាប់លេខទូរស័ព្ទ និងទីតាំងដឹកទេ សូមដាក់ is_self_pickup: true, location: "🏪 មកយកដល់ហាង")!',
+    });
     contents.push({ inlineData: { mimeType: voiceData.mimeType, data: voiceData.base64 } });
   }
 
@@ -1802,6 +1804,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
   const calledJeny = new RegExp(`(?:\\bjeny\\b|ជេនី|ជេននី|\\b${botNameEsc}\\b|^[!/])`, 'i').test(String(text || '').trim());
   const looksLikeOrderOrAction =
     hasPhoto ||
+    hasVoice ||
     incompleteOrderByChat.has(String(chatId)) ||
     pendingDuplicateByChat.has(String(chatId)) ||
     /\b0\d{7,9}\b|\bsize\s*\d+|\bcod\b|#\d+|cancel|បោះបង់|ប្ដូរ|កែ|^\s*(?:yes|no|បាទ|ចាស|ចា៎|ទេ|អត់)\s*$/i.test(text || '');
@@ -2139,6 +2142,11 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       if (msg.reply_to_message?.photo?.length && !photoBase64) {
         const repliedPhoto = msg.reply_to_message.photo[msg.reply_to_message.photo.length - 1];
         photoBase64 = await getFileBase64(bot, repliedPhoto.file_id);
+      } else if (!photoBase64) {
+        const recent = lastPhotoByChat.get(photoCacheKey);
+        if (recent && Date.now() - recent.time < 5 * 60 * 1000) {
+          photoBase64 = recent.base64;
+        }
       }
     }
 
