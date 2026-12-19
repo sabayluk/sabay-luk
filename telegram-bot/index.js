@@ -3180,10 +3180,32 @@ function enqueueChatTask(chatId, fn) {
     }
 
     const photoMsgs = list.filter((m) => Array.isArray(m.photo) && m.photo.length > 0);
-    if (photoMsgs.length >= 2) {
-      // Multiple photos (e.g. 2-3 Slips sent back-to-back or as an album) -> check EVERY ONE 1 by 1 without skipping!
+    const phoneMsgs = list.filter((m) => /\b0\d{7,9}\b/.test(String(m.caption || m.text || '')));
+
+    // Multiple complete orders (2+ distinct phone numbers) or 2+ photos -> process every order without merging/dropping!
+    if (phoneMsgs.length >= 2 && photoMsgs.length < 2) {
       for (const m of list) {
         enqueueChatTask(m.chat.id, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg: m }));
+      }
+      return;
+    }
+
+    if (photoMsgs.length >= 2) {
+      // Pair any captionless photo with an immediately following text-only message (e.g. Photo1 -> Text1, Photo2 -> Text2)
+      for (let i = 0; i < list.length; i++) {
+        const cur = list[i];
+        const curHasPhoto = Array.isArray(cur.photo) && cur.photo.length > 0;
+        const curText = String(cur.caption || cur.text || '').trim();
+        const next = list[i + 1];
+        const nextHasPhoto = next && Array.isArray(next.photo) && next.photo.length > 0;
+        const nextText = next ? String(next.caption || next.text || '').trim() : '';
+        if (curHasPhoto && !curText && next && !nextHasPhoto && nextText) {
+          const paired = { ...next, photo: cur.photo, text: nextText, caption: undefined };
+          enqueueChatTask(paired.chat.id, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg: paired }));
+          i++;
+        } else {
+          enqueueChatTask(cur.chat.id, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg: cur }));
+        }
       }
       return;
     }
@@ -3219,9 +3241,13 @@ function enqueueChatTask(chatId, fn) {
     const senderId = msg.from?.id || msg.sender_chat?.id || 'anon';
     const bKey = `${chatId}:${senderId}`;
 
-    // Bypass debounce for slash commands or Yes/No duplicate confirmation replies
+    // Bypass debounce for slash commands, Yes/No replies, or already-complete single orders (instant capture!)
+    const hasCompleteOrderSignal =
+      /\b0\d{7,9}\b/.test(rawTxt) &&
+      ((Array.isArray(msg.photo) && msg.photo.length > 0) || /(?:size|ទំហំ|លេខ|\$|usd)/i.test(rawTxt));
     const isImmediate =
       /^[!/]/.test(rawTxt) ||
+      hasCompleteOrderSignal ||
       (pendingDuplicateByChat.has(String(chatId)) &&
         /^(?:yes|y|no|n|បាទ|ចាស|ចា៎|យល់ព្រម|ទេ|អត់|លុប|cancel)$/i.test(rawTxt));
     if (isImmediate) {
@@ -3241,11 +3267,11 @@ function enqueueChatTask(chatId, fn) {
         flushBurst(bKey);
         return;
       }
-      existing.timer = setTimeout(() => flushBurst(bKey), 3500);
+      existing.timer = setTimeout(() => flushBurst(bKey), 2000);
     } else {
       const entry = {
         msgs: [msg],
-        timer: setTimeout(() => flushBurst(bKey), 3500),
+        timer: setTimeout(() => flushBurst(bKey), 2000),
       };
       msgBurstBuffers.set(bKey, entry);
     }
