@@ -1647,11 +1647,14 @@ async function processIncomingBankNotification({ botInst, storeId, text, msgDate
             ...curSettings,
             latest_bank_voice_alert: {
               id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              bankName: /wing|received at\s+seng\s+soveasna|with ref\s+000\d+/i.test(`${bankHint || ''} ${text}`)
-                ? 'Wing'
-                : /acleda|aclb/i.test(`${bankHint || ''} ${text}`)
-                ? 'ACLEDA'
-                : 'ABA',
+              bankName:
+                /via\s+aba|aba\s+pay|aba\s+khqr|payway|at\s+soveasna\s+seng|apv:/i.test(`${bankHint || ''} ${text}`)
+                  ? 'ABA'
+                  : /wingpay|wing\s+notif|received at\s+seng\s+soveasna|with ref\s+000\d+/i.test(`${bankHint || ''} ${text}`)
+                  ? 'Wing'
+                  : /acleda/i.test(`${bankHint || ''} ${text}`)
+                  ? 'ACLEDA'
+                  : 'ABA',
               amountUsd: parsedUsd,
               amountKhr: parsedKhr,
               reference: parsedRef || parsedApv || '',
