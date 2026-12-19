@@ -2827,7 +2827,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         }
         saveOrders(db);
         if (!isDuplicate) {
-          reply += `⏳ អត់ទាន់ឃើញលុយលោតចូលកុងមេអូនទេ សូមចាំមេអូនមកពិនិត្យផ្ទាល់ចា៎!\n`;
+          reply += `⏳ អត់ទាន់ឃើញលុយលោតចូលកុងមេអូនទេ សូមចាំមេអូន${storeId === DEFAULT_STORE_ID ? ' @sengsoveasna' : ''} មកពិនិត្យផ្ទាល់ចា៎!\n`;
         }
       }
 
