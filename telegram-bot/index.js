@@ -2437,7 +2437,18 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
             .filter((s) => /^(?:3[5-9]|4[0-7])$/.test(s))
         : [];
       const bothPairBoost = /ទាំងពីរ|ទាំងពី(?!\S)|ទាំង\s*[2២]/i.test(text || '') ? 2 : 1;
-      const qty = Math.max(1, Number(result.qty) || 1, sizeParts.length > 1 ? sizeParts.length : 1, bothPairBoost);
+      const eqMatches = Array.from(String(text || '').matchAll(/\b(?:3[5-9]|4[0-7])\s*[=x×]\s*(\d+)\b/gi));
+      const eqTotalQty = eqMatches.reduce((s, m) => s + (Number(m[1]) || 0), 0);
+      const explicitPairMatch = String(text || '').match(/(\d+)\s*(?:គូរ?|មុខ|pairs?)\b|យក\s*(\d+)/i);
+      const explicitPairQty = explicitPairMatch ? Number(explicitPairMatch[1] || explicitPairMatch[2] || 1) : 1;
+      const qty = Math.max(
+        1,
+        Number(result.qty) || 1,
+        sizeParts.length > 1 ? sizeParts.length : 1,
+        bothPairBoost,
+        eqTotalQty,
+        explicitPairQty
+      );
       const wholesaleUnit = Number(matchedProd?.wholesale_price || matchedProd?.price || 0);
       const retailUnit = Number(matchedProd?.price || 0);
       const explicitPriceMatch = String(text || '').match(
