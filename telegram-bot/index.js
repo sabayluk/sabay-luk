@@ -1192,6 +1192,7 @@ const pendingDuplicateOrders = new Map(); // dupId -> payload
 const pendingDuplicateByChat = new Map(); // chatId -> dupId
 const incompleteOrderByChat = new Map(); // chatId -> { orderId, orderNumber, storeId, phone, size, location, missingPhone, invalidPhone, missingSize, missingLocation, expiresAt }
 const processedOrderMsgKeys = new Set(); // "chatId:messageId" already recorded as an order
+const inFlightOrderMsgKeys = new Set(); // "chatId:messageId" currently queued or processing
 
 function normalizeDupStr(v) {
   return String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -1329,6 +1330,13 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
   } = pending;
 
   const db = loadOrders();
+  if (replyToMessageId) {
+    const mKey = `${chatId}:${replyToMessageId}`;
+    if (db.processedMsgKeys?.[mKey] || db.orderByTgMsg?.[mKey] || processedOrderMsgKeys.has(mKey)) {
+      console.log(`⏭️ Skipping duplicate order for already-processed message ${mKey}`);
+      return;
+    }
+  }
   const dailyCounterKey = `${storeId}:${chatId}:${todayKey}`;
   const localDailyCount = Number(db.counters[dailyCounterKey] || 0);
   let supaDailyCount = 0;
@@ -1369,6 +1377,16 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
     status: 'Pending',
     createdAt: new Date().toISOString(),
   });
+  if (replyToMessageId) {
+    const mKey = `${chatId}:${replyToMessageId}`;
+    processedOrderMsgKeys.add(mKey);
+    db.processedMsgKeys = db.processedMsgKeys && typeof db.processedMsgKeys === 'object' ? db.processedMsgKeys : {};
+    db.processedMsgKeys[mKey] = Date.now();
+    const pKeys = Object.keys(db.processedMsgKeys);
+    if (pKeys.length > 500) {
+      for (const oldK of pKeys.slice(0, pKeys.length - 500)) delete db.processedMsgKeys[oldK];
+    }
+  }
   saveOrders(db);
 
   if (userKey) {
@@ -3220,6 +3238,20 @@ function enqueueChatTask(chatId, fn) {
 
   const msgBurstBuffers = new Map(); // `${chatId}:${userId}` -> { msgs: [], timer }
 
+  const enqueueMessage = (targetMsg) => {
+    const tChatId = targetMsg.chat?.id;
+    const tMsgId = targetMsg.message_id;
+    const mKey = tChatId && tMsgId ? `${tChatId}:${tMsgId}` : '';
+    if (mKey) inFlightOrderMsgKeys.add(mKey);
+    enqueueChatTask(tChatId, async () => {
+      try {
+        await handleIncomingMessage({ bot, botToken, fixedStoreId, msg: targetMsg });
+      } finally {
+        if (mKey) inFlightOrderMsgKeys.delete(mKey);
+      }
+    });
+  };
+
   const flushBurst = (bKey) => {
     const entry = msgBurstBuffers.get(bKey);
     if (!entry) return;
@@ -3229,7 +3261,7 @@ function enqueueChatTask(chatId, fn) {
 
     const first = list[0];
     if (list.length === 1) {
-      enqueueChatTask(first.chat.id, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg: first }));
+      enqueueMessage(first);
       return;
     }
 
@@ -3239,7 +3271,7 @@ function enqueueChatTask(chatId, fn) {
     // Multiple complete orders (2+ distinct phone numbers) or 2+ photos -> process every order without merging/dropping!
     if (phoneMsgs.length >= 2 && photoMsgs.length < 2) {
       for (const m of list) {
-        enqueueChatTask(m.chat.id, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg: m }));
+        enqueueMessage(m);
       }
       return;
     }
@@ -3255,10 +3287,10 @@ function enqueueChatTask(chatId, fn) {
         const nextText = next ? String(next.caption || next.text || '').trim() : '';
         if (curHasPhoto && !curText && next && !nextHasPhoto && nextText) {
           const paired = { ...next, photo: cur.photo, text: nextText, caption: undefined };
-          enqueueChatTask(paired.chat.id, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg: paired }));
+          enqueueMessage(paired);
           i++;
         } else {
-          enqueueChatTask(cur.chat.id, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg: cur }));
+          enqueueMessage(cur);
         }
       }
       return;
@@ -3286,7 +3318,7 @@ function enqueueChatTask(chatId, fn) {
       audio: (voiceMsg && last.audio) ? voiceMsg : last.audio,
       reply_to_message: replyToMsg || last.reply_to_message,
     };
-    enqueueChatTask(mergedMsg.chat.id, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg: mergedMsg }));
+    enqueueMessage(mergedMsg);
   };
 
   bot.on('message', (msg) => {
@@ -3309,7 +3341,7 @@ function enqueueChatTask(chatId, fn) {
         clearTimeout(msgBurstBuffers.get(bKey).timer);
         flushBurst(bKey);
       }
-      enqueueChatTask(chatId, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg }));
+      enqueueMessage(msg);
       return;
     }
 
@@ -3338,12 +3370,24 @@ function enqueueChatTask(chatId, fn) {
     const msgId = msg.message_id;
     if (!chatId || !msgId || !rawTxt) return;
     const mKey = `${chatId}:${msgId}`;
+    // If this message is still waiting in the 2s burst buffer, update it in place so we only process the edited version once
+    const senderId = msg.from?.id || msg.sender_chat?.id || 'anon';
+    const bKey = `${chatId}:${senderId}`;
+    const buffered = msgBurstBuffers.get(bKey);
+    if (buffered) {
+      const idx = buffered.msgs.findIndex((m) => m.message_id === msgId);
+      if (idx !== -1) {
+        buffered.msgs[idx] = msg;
+        return;
+      }
+    }
+    if (inFlightOrderMsgKeys.has(mKey)) return;
     if (processedOrderMsgKeys.has(mKey)) return;
-    if (loadOrders().processedMsgKeys?.[mKey]) return;
+    const eDb = loadOrders();
+    if (eDb.processedMsgKeys?.[mKey] || eDb.orderByTgMsg?.[mKey]) return;
     if (!msg.edit_date || Date.now() - msg.edit_date * 1000 > 5 * 60 * 1000) return;
     if (msg.date && Date.now() - msg.date * 1000 > 2 * 3600 * 1000) return;
-    processedOrderMsgKeys.add(mKey);
-    enqueueChatTask(chatId, () => handleIncomingMessage({ bot, botToken, fixedStoreId, msg }));
+    enqueueMessage(msg);
   });
   bot.on('callback_query', async (query) => {
     const data = String(query.data || '');
