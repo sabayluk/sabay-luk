@@ -2188,7 +2188,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         photoBase64 = await getFileBase64(bot, repliedPhoto.file_id);
       } else if (!photoBase64) {
         const recent = lastPhotoByChat.get(photoCacheKey);
-        if (recent && Date.now() - recent.time < 2 * 60 * 1000) {
+        if (recent && Date.now() - recent.time < 1 * 60 * 1000) {
           photoBase64 = recent.base64;
         }
       }
