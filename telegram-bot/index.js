@@ -2424,6 +2424,20 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         console.log(`⏭️ [${storeId}] Ignoring voice-only message without photo/order details in ${chatTitle}`);
         return;
       }
+      if (hasVoice && !text) {
+        const senderIsStaffName = /បុគ្គលិក|staff|admin/i.test(String(senderName || ''));
+        const isSenderAdmin = senderIsStaffName || (await isGroupAdmin(bot, chatId, msg));
+        if (isSenderAdmin) {
+          console.log(`⏭️ [${storeId}] Ignoring staff/admin voice-only message from "${senderName}" in ${chatTitle}`);
+          return;
+        }
+        const repliedFromId = msg.reply_to_message?.from?.id;
+        const senderFromId = msg.from?.id;
+        if (msg.reply_to_message?.photo && repliedFromId && senderFromId && repliedFromId !== senderFromId) {
+          console.log(`⏭️ [${storeId}] Ignoring voice reply from "${senderName}" to another user's photo in ${chatTitle}`);
+          return;
+        }
+      }
       const explicitSelfPickup =
         Boolean(result.is_self_pickup) ||
         /ទៅយកខ្លួនឯង|មកយកខ្លួនឯង|មកយកដល់ហាង|យកដល់ហាង|រៀបខ្លួនឯង|រៀបចំខ្លួនឯង|យករៀប|កក់លេខ|សូមកក់|ជួយកក់|កក់ទុក|ទុកឱ្យខ្ញុំផង|ទុកអោយខ្ញុំផង|យកទុកឱ្យ|យកទុកអោយ|self.?pickup/i.test(text || '');
