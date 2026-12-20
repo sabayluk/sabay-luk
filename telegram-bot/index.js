@@ -1068,7 +1068,7 @@ ${
    - **🚫 សំខាន់បំផុត (ហាមចាប់យក Slip Screenshot ក្នុង Chat ដាច់ខាត)៖** បើរូបភាពជា **Screenshot នៃការជជែក Chat** (Facebook Messenger, Telegram, WhatsApp... ដូចជាមានពាក្យ "Transfer requested", "Forwarded an image", "Marked as follow up", ប្រអប់សារពណ៌ខៀវ/ប្រផេះ, Voice message, រូប Profile មនុស្សនៅលើ/ចំហៀង ឬរូប Slip តូចៗបង្កប់ក្នុង Chat មិនពេញអេក្រង់) នោះ **មិនមែន Slip ពេញអេក្រង់ទេ — កុំខ្វល់ពីវា ទុកវាចោលតែម្ដង!** ត្រូវដាក់ "is_chat_screenshot_slip": true ហើយបើគ្មានព័ត៌មានកុម្ម៉ង់ទេ ត្រូវដាក់ type ជា "ignore"! បើមានព័ត៌មានកុម្ម៉ង់ភ្ជាប់មកជាមួយ ត្រូវដាក់ type ជា "order" វិញ។
 3. "question" : ពេលម៉ូយសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ការដឹកជញ្ជូន ផ្ញើរូបសួររកម៉ូត ឬសួរសុខទុក្ខ/និយាយលេង/កំប្លែង/ហៅឈ្មោះ ${botName}
 4. "edit_order" : ពេលម៉ូយសុំកែប្រែ Order ដែលកុម្ម៉ង់រួច (ឧ. ប្ដូរ Size 40 ទៅ 41, កែលេខទូរស័ព្ទ, ប្ដូរទីតាំង, ប្ដូរពណ៌, ឬកែតម្លៃ)
-5. "cancel_order" : ពេលម៉ូយសុំ Cancel / លុប / បោះបង់ Order (ឧ. "សុំ Cancel #17", "បោះបង់កុម្ម៉ង់", "លុប Order")
+5. "cancel_order" : ពេលម៉ូយសុំ Cancel / លុប / បោះបង់ Order ច្បាស់លាស់ (ឧ. "សុំ Cancel #17", "បោះបង់កុម្ម៉ង់ #5", ឬ Reply លើសារ Order ហើយសុំលុប)។ **សំខាន់៖ បើគេគ្រាន់តែនិយាយពាក្យ "ដក", "return", "retunr", "ដកចេញ" ឬ "បង្វិល" ដោយមិនទាន់បញ្ជាក់ច្បាស់ថាម៉ូតណា ឬលេខ Order ណា ហាមចាត់ទុកជា cancel_order ដាច់ខាត! (ដាក់ "question" ដើម្បីសួរបញ្ជាក់ ឬ "ignore" បើជារឿងជជែកគ្នាឯង)**
 6. "profanity" : ពេលសមាជិកប្រើពាក្យជេរប្រមាថ ពាក្យអសុរោះ ឈ្លោះប្រកែកគ្នា ឬផុសសារ/រូបភាពអំពីការផឹកស៊ី/គ្រឿងស្រវឹង/ស្រាបៀរ ឬរូបភាពស៊ីចស៊ី/អាសអាភាស/មិនសមរម្យក្នុងគ្រុប (លើកលែងតែរូបភាពទំនិញរបស់ហាង)
 7. "ignore" : លុះត្រាតែជាសារជជែកគ្នាឯងច្បាស់លាស់ដែលមិនពាក់ព័ន្ធនឹងហាង/${botName} ឬជា Sticker/លេខរៀងទទេៗ
 
@@ -2943,10 +2943,40 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     } else if (result.type === 'cancel_order' || result.type === 'edit_order') {
       const replyNumMatch = String(replyToText || '').match(/#(\d+)/);
       const textNumMatch = String(text || '').match(/#(\d+)/);
+      const repliedMsgId = msg.reply_to_message?.message_id;
+      const mappedReplyOrder =
+        repliedMsgId && db.orderByTgMsg?.[`${chatId}:${repliedMsgId}`]
+          ? db.orderByTgMsg[`${chatId}:${repliedMsgId}`]
+          : null;
       const targetNum =
         Number(result.target_order_number) ||
         (textNumMatch ? Number(textNumMatch[1]) : 0) ||
-        (replyNumMatch ? Number(replyNumMatch[1]) : 0);
+        (replyNumMatch ? Number(replyNumMatch[1]) : 0) ||
+        Number(mappedReplyOrder?.orderNumber || 0);
+      const targetOrderIdFromMap = mappedReplyOrder?.orderId || '';
+      const targetSku = String(result.sku || '').trim();
+      const targetPhone = String(result.phone || '').replace(/\D/g, '');
+
+      // Never blindly cancel/edit the latest order when the member didn't specify which order/model (e.g. just "ដក" or "return")
+      if (result.type === 'cancel_order' && !targetNum && !targetOrderIdFromMap && !targetSku && !targetPhone) {
+        console.log(`⏭️ [${storeId}] Refusing ambiguous cancel_order without order#/SKU/phone/reply in ${chatTitle}: "${text}"`);
+        await bot.sendMessage(
+          chatId,
+          `⚠️ អូនមិនទាន់ច្បាស់ថាបងចង់ដក / Cancel ម៉ូត ឬ Order មួយណាទេបង! 🙏\n👉 សូមបង Reply លើសារ Order នោះ ឬបញ្ជាក់លេខ Order (ឧ. "#17") ឬកូដម៉ូត (SKU) មកអូនណាបង!`,
+          { reply_to_message_id: msg.message_id }
+        );
+        return;
+      }
+
+      if (result.type === 'edit_order' && !targetNum && !targetOrderIdFromMap && !targetSku && !targetPhone) {
+        console.log(`⏭️ [${storeId}] Refusing ambiguous edit_order without order#/SKU/phone/reply in ${chatTitle}: "${text}"`);
+        await bot.sendMessage(
+          chatId,
+          `⚠️ អូនមិនទាន់ច្បាស់ថាបងចង់កែប្រែ Order មួយណាទេបង! 🙏\n👉 សូមបង Reply លើសារ Order នោះ ឬបញ្ជាក់លេខ Order (ឧ. "#17") មកអូនណាបង!`,
+          { reply_to_message_id: msg.message_id }
+        );
+        return;
+      }
 
       let targetOrder = null;
       if (supabase) {
@@ -2958,11 +2988,26 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           .neq('status', 'Cancelled')
           .order('created_at', { ascending: false });
 
-        if (targetNum > 0) {
+        if (targetOrderIdFromMap) {
+          query = query.eq('order_id', targetOrderIdFromMap);
+        } else if (targetNum > 0) {
           query = query.like('order_id', `TG-${Math.abs(chatId)}-${targetNum}-%`);
         }
-        const { data: foundList } = await query.limit(5);
-        targetOrder = Array.isArray(foundList) && foundList.length > 0 ? foundList[0] : null;
+        const { data: foundList } = await query.limit(10);
+        const list = Array.isArray(foundList) ? foundList : [];
+        if (targetOrderIdFromMap || targetNum > 0) {
+          targetOrder = list[0] || null;
+        } else if (targetSku) {
+          targetOrder = list.find((o) =>
+            (Array.isArray(o.items) ? o.items : []).some(
+              (it) => String(it.sku || '').trim().toLowerCase() === targetSku.toLowerCase()
+            )
+          ) || null;
+        } else if (targetPhone) {
+          targetOrder = list.find((o) =>
+            String(o.phone || '').replace(/\D/g, '') === targetPhone
+          ) || null;
+        }
       }
 
       if (!targetOrder) {
