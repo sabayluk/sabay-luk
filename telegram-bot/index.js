@@ -2188,7 +2188,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         photoBase64 = await getFileBase64(bot, repliedPhoto.file_id);
       } else if (!photoBase64) {
         const recent = lastPhotoByChat.get(photoCacheKey);
-        if (recent && Date.now() - recent.time < 5 * 60 * 1000) {
+        if (recent && Date.now() - recent.time < 2 * 60 * 1000) {
           photoBase64 = recent.base64;
         }
       }
@@ -2404,6 +2404,19 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         !result.phone &&
         !result.location;
       if (isQuestionNotOrder) {
+        return;
+      }
+      const hasRawOrderDetails = Boolean(
+        String(result.size || '').trim() ||
+        String(result.phone || '').trim() ||
+        String(result.location || '').trim()
+      );
+      const isVoiceWithoutInfo =
+        hasVoice &&
+        !text &&
+        (!photoBase64 || !hasRawOrderDetails || result.order_clarity === 'unclear');
+      if (isVoiceWithoutInfo) {
+        console.log(`⏭️ [${storeId}] Ignoring voice-only message without photo/order details in ${chatTitle}`);
         return;
       }
       const explicitSelfPickup =
