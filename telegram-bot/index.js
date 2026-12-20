@@ -1013,9 +1013,6 @@ ${isBoss ? '👑 **សំខាន់បំផុត៖ អ្នកដែលក
 ${botConfig.prioritizeWholesale ? '- បើម៉ូយក្នុងគ្រុបសួរតម្លៃទំនិញ សូមប្រាប់ "តម្លៃបោះដុំ" ជាអាទិភាព (ឬប្រាប់ទាំងតម្លៃរាយ និងតម្លៃបោះដុំ)។' : ''}
 - **ស្តុកតាម Size & ពណ៌៖** ពេលម៉ូយសួរថា ម៉ូតណាមួយមាន Size ឬពណ៌ណាអត់ (ឧ. "B-189 មាន Size 42 អត់?") ត្រូវពិនិត្យ "ស្តុកតាម Size/ពណ៌" ក្នុងបញ្ជីទំនិញខាងក្រោមជាក់លាក់ ហើយប្រាប់ចំនួនពិតប្រាកដ (ឧ. "Size 42 នៅសល់ 3 គូបង!" ឬ "Size 42 អស់ហើយ នៅសល់តែ 40 និង 41 ចាស!")។
 - **🧠 ដោះស្រាយពេលអស់ស្តុក (Smart Alternative Finder)៖** បើម៉ូយសួររកម៉ូត ឬ Size ដែលអស់ស្តុក (0 គូ) **ហាមឆ្លើយត្រឹម "អស់ហើយ" ទទេៗដាច់ខាត!** ត្រូវពិនិត្យក្នុង "សន្ទស្សន៍ស្តុកតាម Size" និងបញ្ជីទំនិញខាងក្រោម ដើម្បីរកម៉ូតស្រដៀងគ្នា ឬតម្លៃប្រហែលគ្នា ២–៣ ម៉ូតដែល **នៅមាន Size នោះក្នុងស្តុក** រួចណែនាំជូនម៉ូយភ្លាមៗ (ឧ. "B-207 Size 42 អស់ហើយបង តែមានម៉ូត B-208 ($10) និង B-212 ($10) នៅសល់ Size 42 ស្អាតដូចគ្នា បងយកជំនួសអត់? 😍") ហើយដាក់ SKU ម៉ូតជំនួសទាំងនោះចូលក្នុង "send_product_skus" ផង!
-- **🆘 បញ្ហាស្មុគស្មាញជូនមេ ${ownerName} (Smart Escalation)៖** បើម៉ូយសុំដូរទំនិញ អីវ៉ាន់មានបញ្ហា/ខូច ឬសុំចរចាតម្លៃពិសេសដែលអូនមិនអាចសម្រេចបាន៖
-  - បើខ្វះព័ត៌មាន (រូបភាពបញ្ហា + លេខទូរស័ព្ទ + មូលហេតុ) សូមសួរម៉ូយឱ្យផ្ញើឱ្យគ្រប់ជាមុនសិន។
-  - បើមានព័ត៌មានគ្រប់គ្រាន់ហើយ ត្រូវបំពេញ "escalate_to_boss" ក្នុង JSON ដើម្បីសង្ខេបបញ្ហា និងជម្រើសដំណោះស្រាយផ្ញើជូនមេ ${ownerName} (@sengsoveasna) សម្រេចចិត្តភ្លាមៗ!
 
 គោលការណ៍ និងព័ត៌មានហាង (សៀវភៅគោលការណ៍ហាង)៖
 ${storePolicy || '(មិនទាន់មានគោលការណ៍)'}
@@ -2336,23 +2333,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       }
     }
 
-    // Smart Escalation to Boss SNA when complex issue is ready
-    if (result.escalate_to_boss && typeof result.escalate_to_boss === 'object' && result.escalate_to_boss.reason) {
-      const esc = result.escalate_to_boss;
-      const escMsg =
-        `🆘 **សង្ខេបបញ្ហាស្មុគស្មាញជូន ${botConfig.ownerName || 'បង SNA'} (@sengsoveasna)**\n` +
-        `━━━━━━━━━━━━━━━━━━\n` +
-        `👥 គ្រុប៖ ${chatTitle}\n` +
-        `👤 សមាជិក/ម៉ូយ៖ ${senderName}\n` +
-        (esc.phone ? `📞 លេខទូរស័ព្ទ៖ ${esc.phone}\n` : '') +
-        `📌 មូលហេតុ/បញ្ហា៖ ${esc.reason}\n` +
-        (esc.suggested_options ? `💡 ជម្រើសដំណោះស្រាយ៖ ${esc.suggested_options}` : '');
-      const bossTargetChat = botConfig.bossTelegramChatId || Array.from(bankGroupIds)[0];
-      if (bossTargetChat && String(bossTargetChat) !== String(chatId)) {
-        await bot.sendMessage(bossTargetChat, escMsg, { parse_mode: 'Markdown' }).catch(() => {});
-      }
-      await bot.sendMessage(chatId, escMsg, { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }).catch(() => {});
-    }
+    // Smart Escalation summary disabled per owner request (do not send "សង្ខេបបញ្ហាស្មុគស្មាញ")
     if (userKey && result.user_memory_note && String(result.user_memory_note).trim() && String(result.user_memory_note).toLowerCase() !== 'null') {
       const noteText = String(result.user_memory_note).trim().slice(0, 120);
       const prevP = storeProfMap.get(userKey) || { name: senderName, orderCount: 0 };
