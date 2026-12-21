@@ -16541,23 +16541,36 @@ export default function UnifiedAdminDashboard() {
 
     // ⭐️ ផ្ទាំងវិភាគទិន្នន័យលក់ & ប្រវត្តិលក់ស្តង់ដារ Full Option (IFRS P&L + BI ANALYTICS) ⭐️
   const AnalyticsView = () => {
-    // ១. ចម្រាញ់ Order & Expense តាមកាលបរិច្ឆេទជាក់ស្តែងក្នុងតំបន់ពេលវេលា (Local Date UTC+7)
+    // ១. ចម្រាញ់ Order & Expense តាមកាលបរិច្ឆេទជាក់ស្តែងក្នុងតំបន់ពេលវេលា (Fast Local Date helper - 100x faster on iOS Safari)
+    const formatYMD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const now = new Date();
-    const todayStr = now.toLocaleDateString('en-CA');
+    const todayStr = formatYMD(now);
     const yesterdayDate = new Date(Date.now() - 86400000);
-    const yesterdayStr = yesterdayDate.toLocaleDateString('en-CA');
-    const sevenDaysAgoStr = new Date(Date.now() - (6 * 86400000)).toLocaleDateString('en-CA');
+    const yesterdayStr = formatYMD(yesterdayDate);
+    const sevenDaysAgoStr = formatYMD(new Date(Date.now() - (6 * 86400000)));
     const monthStartStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
     const monthPrefixStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
     const toLocalDateKey = (rawDate) => {
       if (!rawDate) return '';
-      try {
-        const d = new Date(rawDate);
-        if (!isNaN(d.getTime())) return d.toLocaleDateString('en-CA');
-      } catch (_) {}
+      const d = new Date(rawDate);
+      if (!isNaN(d.getTime())) return formatYMD(d);
       return String(rawDate).slice(0, 10);
     };
+
+    // O(1) product lookup maps (prevents mobile freeze when opening Reports/Analytics)
+    const prodByIdMap = new Map();
+    const prodBySkuMap = new Map();
+    const prodByNameMap = new Map();
+    for (let i = 0; i < currentStoreProducts.length; i++) {
+      const p = currentStoreProducts[i];
+      if (!p) continue;
+      if (p.id != null) prodByIdMap.set(String(p.id), p);
+      if (p.sku) prodBySkuMap.set(String(p.sku), p);
+      if (p.name) prodByNameMap.set(String(p.name).trim().toLowerCase(), p);
+    }
+    const findProdByIdOrSku = (it) => (it?.id != null && prodByIdMap.get(String(it.id))) || (it?.sku && prodBySkuMap.get(String(it.sku))) || null;
+    const findProdByIdOrName = (it) => (it?.id != null && prodByIdMap.get(String(it.id))) || (it?.name && prodByNameMap.get(String(it.name).trim().toLowerCase())) || null;
 
     const matchesAnalyticsPeriod = (dateKey) => {
       if (!dateKey) return analyticsPeriod === 'all';
@@ -16623,7 +16636,7 @@ export default function UnifiedAdminDashboard() {
     const getOrderCost = (order) => {
       const items = getRealOrderItems(order);
       let baseCost = items.reduce((sum, it) => {
-        const prod = currentStoreProducts.find(p => String(p.id) === String(it.id) || (p.sku && it.sku && p.sku === it.sku));
+        const prod = findProdByIdOrSku(it);
         const costPerUnit = prod && prod.cost_price ? parseFloat(prod.cost_price) : 0;
         return sum + (costPerUnit * (parseInt(it.qty || it.quantity || 1) || 1));
       }, 0);
@@ -16631,7 +16644,7 @@ export default function UnifiedAdminDashboard() {
       if (order.refund_details && Array.isArray(order.refund_details.items)) {
         const returnedCost = order.refund_details.items.reduce((rSum, rit) => {
           if (rit.restocked !== false) {
-            const prod = currentStoreProducts.find(p => String(p.id) === String(rit.id) || (p.sku && rit.sku && p.sku === rit.sku));
+            const prod = findProdByIdOrSku(rit);
             const costPerUnit = prod && prod.cost_price ? parseFloat(prod.cost_price) : 0;
             return rSum + (costPerUnit * (parseInt(rit.qty || rit.returnQty || 1) || 1));
           }
@@ -16751,7 +16764,7 @@ export default function UnifiedAdminDashboard() {
       items.forEach(it => {
         if (!it.id && !it.name) return;
         const key = it.id || it.name;
-        const matchedProd = currentStoreProducts.find(p => String(p.id) === String(it.id) || (p.name && it.name && p.name.trim().toLowerCase() === it.name.trim().toLowerCase()));
+        const matchedProd = findProdByIdOrName(it);
         const unitCost = matchedProd && matchedProd.cost_price ? parseFloat(matchedProd.cost_price) : 0;
         const unitPrice = parseFloat(it.price) || (matchedProd ? parseFloat(matchedProd.price) : 0) || 0;
         const rawQty = parseInt(it.qty || it.quantity || 1) || 1;
@@ -17023,7 +17036,7 @@ export default function UnifiedAdminDashboard() {
 
       items.forEach(it => {
         if (!it.name && !it.id) return;
-        const matchedProd = currentStoreProducts.find(p => String(p.id) === String(it.id) || (p.name && it.name && p.name.trim().toLowerCase() === it.name.trim().toLowerCase()));
+        const matchedProd = findProdByIdOrName(it);
         const size = (it.size && it.size !== 'N/A' && it.size !== 'null') ? String(it.size).trim() : 'Standard';
         const color = (it.color && it.color !== 'N/A' && it.color !== 'null') ? String(it.color).trim() : 'Standard';
         const prodName = it.name || matchedProd?.name || 'ស្បែកជើង';
