@@ -255,18 +255,20 @@ function CustomerDisplayContent() {
     };
     window.addEventListener('storage', handleStorage);
 
-    // E. ⭐️ Active 300ms Heartbeat Polling Loop (100% Guaranteed Fail-Safe Sync) ⭐️
+    // E. ⭐️ Backup 1500ms Heartbeat Polling Loop (skips JSON.parse when raw string is unchanged) ⭐️
+    let lastRaw = null;
     const pollTimer = setInterval(() => {
       try {
         const raw = localStorage.getItem(storageKey) || (targetStoreKey === 'default' ? localStorage.getItem('sabay_pos_customer_display_state') : null);
-        if (raw) {
+        if (raw && raw !== lastRaw) {
+          lastRaw = raw;
           const parsed = JSON.parse(raw);
           if (parsed && parsed.lastUpdated && parsed.lastUpdated !== lastUpdatedRef.current) {
             applyState(parsed);
           }
         }
       } catch (err) {}
-    }, 300);
+    }, 1500);
 
     // F. Supabase Realtime broadcast (For wireless iPad on counter)
     const subChannel = supabase

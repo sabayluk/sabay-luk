@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { getVerifiedSessionFromRequest } from '../../../../lib/serverAuth';
+import { checkRateLimit, rateLimitResponse } from '../../../../lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +15,13 @@ async function tgApi(token, method, body) {
 
 export async function POST(request) {
   try {
+    const session = getVerifiedSessionFromRequest(request);
+    if (!session) {
+      return NextResponse.json({ online: false, error: 'Unauthorized', groups: [] }, { status: 401 });
+    }
+    const rl = checkRateLimit(request, { key: 'tg_bot_status', limit: 20, windowMs: 60_000 });
+    if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
     const body = await request.json().catch(() => ({}));
     const customToken = String(body?.botToken || '').trim();
     const centralToken = String(process.env.TELEGRAM_BOT_TOKEN || process.env.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN || '').trim();

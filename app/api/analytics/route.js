@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseServerAdmin } from '../../../lib/supabaseServer';
 import { getVerifiedSessionFromRequest, timingSafeEqualStr } from '../../../lib/serverAuth';
+import { checkRateLimit, rateLimitResponse } from '../../../lib/rateLimit';
 import {
   inferCountryCode,
   resolveCountryDetails,
@@ -40,6 +41,9 @@ function isAuthorizedForStoreAnalytics(request, targetStoreId) {
  */
 export async function POST(request) {
   try {
+    const rl = checkRateLimit(request, { key: 'analytics_post', limit: 120, windowMs: 60_000 });
+    if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
     const body = await request.json().catch(() => ({}));
     const storeId = String(body.storeId || 'store_default_sabayluk').trim().slice(0, 100);
     const visitorId = String(body.visitorId || '').trim().slice(0, 80);

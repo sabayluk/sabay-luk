@@ -372,12 +372,24 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
         }
       };
 
+      const handleSettingsStorage = (e) => {
+        if (!e || !e.key) return;
+        if (
+          e.key === 'sabay_store_settings' ||
+          e.key.startsWith('sabay_store_settings_') ||
+          e.key === 'sabay_stores_db' ||
+          e.key === 'sabay_active_store'
+        ) {
+          loadSettingsFromStorage();
+        }
+      };
+
       window.addEventListener('sabay_store_settings_updated', handleSettingsSync);
-      window.addEventListener('storage', handleSettingsSync);
+      window.addEventListener('storage', handleSettingsStorage);
 
       return () => {
         window.removeEventListener('sabay_store_settings_updated', handleSettingsSync);
-        window.removeEventListener('storage', handleSettingsSync);
+        window.removeEventListener('storage', handleSettingsStorage);
       };
     }
   }, [currentStore?.id]);
@@ -1364,7 +1376,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
   // Storage listener for feedbacks
   useEffect(() => {
     const handleStorageFb = (e) => {
-      if (!e || !e.key || e.key === 'sabay_luk_product_feedbacks') {
+      if (e && e.key === 'sabay_luk_product_feedbacks') {
         try {
           const saved = localStorage.getItem('sabay_luk_product_feedbacks');
           if (saved) {
@@ -1727,8 +1739,6 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
   // ⭐️ ដំណើរការ Store Detection & Cloud Database Synchronization ⭐️
   // (Syncs 100% identically across Desktop Web, Mobile Safari/Chrome, and Telegram Mini App)
   useEffect(() => {
-    let realtimeChannel = null;
-
     const initStoreAndSettings = async () => {
       if (typeof window === 'undefined') return;
       const params = new URLSearchParams(window.location.search);
@@ -1858,37 +1868,60 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       }
     };
 
+    const handleStoreStorage = (e) => {
+      if (!e || !e.key) return;
+      if (
+        e.key === 'sabay_store_settings' ||
+        e.key === 'sabay_stores_db' ||
+        e.key === 'sabay_active_store' ||
+        e.key === 'sabay_active_store_id' ||
+        e.key.startsWith('sabay_store_settings_') ||
+        e.key.startsWith('sabay_luk_cover')
+      ) {
+        initStoreAndSettings();
+      }
+    };
+
     initStoreAndSettings();
-    window.addEventListener('storage', initStoreAndSettings);
+    window.addEventListener('storage', handleStoreStorage);
     window.addEventListener('sabay_store_changed', initStoreAndSettings);
 
-    // ⭐️ Realtime Supabase Channel: Auto-sync products, categories & store updates across all devices ⭐️
+    return () => {
+      window.removeEventListener('storage', handleStoreStorage);
+      window.removeEventListener('sabay_store_changed', initStoreAndSettings);
+    };
+  }, [propStoreSlug]);
+
+  // ⭐️ Realtime Supabase Channel scoped strictly to the active store (no stale closure) ⭐️
+  useEffect(() => {
+    const sid = currentStore?.id;
+    if (!sid || !supabase) return;
+
+    let realtimeChannel = null;
     try {
       realtimeChannel = supabase
-        .channel('public_storefront_live_sync')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
-          fetchProductsForStore(currentStore?.id);
+        .channel(`public_storefront_live_sync_${sid}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'products', filter: `store_id=eq.${sid}` }, () => {
+          fetchProductsForStore(sid);
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, () => {
-          fetchCategoriesForStore(currentStore?.id);
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'categories', filter: `store_id=eq.${sid}` }, () => {
+          fetchCategoriesForStore(sid);
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'sliders' }, () => {
           if (typeof loadStorefrontSlides === 'function') loadStorefrontSlides();
         })
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'stores' }, () => {
-          initStoreAndSettings();
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'stores', filter: `id=eq.${sid}` }, () => {
+          window.dispatchEvent(new CustomEvent('sabay_store_changed'));
         })
         .subscribe();
     } catch (_) {}
 
     return () => {
-      window.removeEventListener('storage', initStoreAndSettings);
-      window.removeEventListener('sabay_store_changed', initStoreAndSettings);
-      if (realtimeChannel) {
+      if (realtimeChannel && supabase?.removeChannel) {
         supabase.removeChannel(realtimeChannel);
       }
     };
-  }, [propStoreSlug]);
+  }, [currentStore?.id]);
 
   useEffect(() => {
     const savedCover = localStorage.getItem('sabay_luk_cover');
@@ -1906,7 +1939,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
         if (cached) localData = JSON.parse(cached);
       } catch (e) {}
 
-      const { data, error } = await supabase.from('sliders').select('*').order('id', { ascending: true });
+      const { data, error } = await supabase.from('sliders').select('*').order('id', { ascending: true }).limit(50);
       if (data && data.length > 0) {
         const loadedSlides = data.map((slide, i) => {
           const localItem = Array.isArray(localData) ? (localData.find(l => l.id === slide.id) || localData[i]) : null;
@@ -1934,7 +1967,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
 
     // Listen for storage events across tabs (e.g. from Admin Dashboard)
     const handleStorageChange = (e) => {
-      if (!e || !e.key || e.key === 'sabay_luk_covers_data' || e.key === 'sabay_luk_cover') {
+      if (e && (e.key === 'sabay_luk_covers_data' || e.key === 'sabay_luk_cover')) {
         try {
           const cached = localStorage.getItem('sabay_luk_covers_data');
           if (cached) {
@@ -2117,14 +2150,21 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
   };
 
   // ⭐️ Realtime Order Status Tracking (Live updates when customer watches modal) ⭐️
+  const trackedOrderIdsKey = trackModalOpen
+    ? trackResults.map(o => o.id).filter(Boolean).sort().join(',')
+    : '';
   useEffect(() => {
-    if (!trackModalOpen || trackResults.length === 0) return;
-    const orderIds = trackResults.map(o => o.id);
+    if (!trackModalOpen || !trackedOrderIdsKey) return;
+    const orderIds = trackedOrderIdsKey.split(',').filter(Boolean);
+    const pgFilter = { event: 'UPDATE', schema: 'public', table: 'orders' };
+    if (orderIds.length === 1) {
+      pgFilter.filter = `id=eq.${orderIds[0]}`;
+    }
     const channel = supabase
-      .channel('live-customer-tracking')
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'orders' }, payload => {
-        if (payload.new && orderIds.includes(payload.new.id)) {
-          setTrackResults(prev => prev.map(o => o.id === payload.new.id ? { ...o, ...payload.new } : o));
+      .channel(`live-customer-tracking-${orderIds.length === 1 ? orderIds[0] : 'multi'}`)
+      .on('postgres_changes', pgFilter, payload => {
+        if (payload.new && orderIds.includes(String(payload.new.id))) {
+          setTrackResults(prev => prev.map(o => String(o.id) === String(payload.new.id) ? { ...o, ...payload.new } : o));
         }
       })
       .subscribe();
@@ -2132,7 +2172,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [trackModalOpen, trackResults]);
+  }, [trackModalOpen, trackedOrderIdsKey]);
 
   // Helper សម្រាប់ទាញយក Size List បង្ហាញលើ Product Card
   const getProductSizeList = (sizeStr) => {
@@ -4671,7 +4711,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                 
                 {/* Main Large Image Container */}
                 <div className="relative aspect-square w-full bg-gray-50 rounded-3xl overflow-hidden border border-gray-200 group flex items-center justify-center shadow-inner">
-                  <img 
+                  <img loading="lazy" 
                     src={modalActiveImage || selectedProductForVariant.image_url || '/placeholder.png'} 
                     alt={selectedProductForVariant.name}
                     decoding="async"
@@ -4759,7 +4799,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                             modalActiveImage === imgUrl ? 'border-[#ff6a00] ring-3 ring-orange-200 scale-105 shadow-md' : 'border-gray-200 hover:border-gray-400 opacity-80 hover:opacity-100'
                           }`}
                         >
-                          <img src={imgUrl} alt={`Thumbnail ${idx + 1}`} className="w-full h-full object-cover" />
+                          <img loading="lazy" decoding="async" src={imgUrl} alt={`Thumbnail ${idx + 1}`} className="w-full h-full object-cover" />
                         </button>
                         <button
                           type="button"
@@ -5273,7 +5313,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
               ) : (
                 cart.map((item) => (
                   <div key={item.cartItemId} className="flex items-center gap-3.5 bg-gray-50/80 p-3.5 rounded-2xl border border-gray-100">
-                    <img 
+                    <img loading="lazy" decoding="async" 
                       src={item.image_url || '/placeholder.png'} 
                       alt={item.name} 
                       className="w-16 h-16 object-cover rounded-xl bg-white border border-gray-200 flex-shrink-0" 
@@ -5797,7 +5837,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
 
                         {locationPhotoPreview ? (
                           <div className="flex items-center gap-3 p-2 bg-emerald-50/60 rounded-xl border border-emerald-200">
-                            <img
+                            <img loading="lazy" decoding="async"
                               src={locationPhotoPreview}
                               alt="House / Workplace"
                               className="w-14 h-14 object-cover rounded-lg border border-emerald-300 shrink-0 bg-white"
@@ -6106,7 +6146,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                       {cart.map((item, idx) => (
                         <div key={`${item.id}_${item.variantId || idx}`} className="flex items-center gap-3 pt-2 first:pt-0">
                           <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 overflow-hidden shrink-0 shadow-2xs">
-                            <img 
+                            <img loading="lazy" decoding="async" 
                               src={item.image_url || item.image || item.photo_url || 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=200&auto=format&fit=crop&q=80'} 
                               alt={item.name} 
                               onError={(e) => {
@@ -6591,7 +6631,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                       <span>🏠</span> រូបថតទីតាំង ឬផ្ទះទទួលឥវ៉ាន់:
                     </span>
                     <div className="flex items-center gap-2.5 bg-white p-2 rounded-xl border border-slate-200">
-                      <img
+                      <img loading="lazy" decoding="async"
                         src={completedOrder.location_photo_url || completedOrder.items[0]?.location_photo_url}
                         alt="Location"
                         className="w-16 h-16 object-cover rounded-lg border shrink-0 bg-slate-100"
@@ -6636,7 +6676,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                       <div key={idx} className="flex items-center gap-3 pt-2.5 first:pt-0">
                         <div className="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 shadow-2xs flex items-center justify-center">
                           {it.image_url || it.image ? (
-                            <img
+                            <img loading="lazy" decoding="async"
                               src={it.image_url || it.image}
                               alt={it.name || ''}
                               onError={(e) => {
@@ -6791,7 +6831,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                         <div className="flex items-center gap-2 overflow-hidden">
                           <div className="w-8 h-8 rounded-lg bg-amber-100 flex items-center justify-center shrink-0 overflow-hidden">
                             {it.image_url || it.image ? (
-                              <img 
+                              <img loading="lazy" decoding="async" 
                                 src={it.image_url || it.image} 
                                 alt={it.name || ''} 
                                 onError={(e) => {
@@ -7223,7 +7263,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                                     <div className="flex items-center justify-between gap-2.5">
                                       <div className="flex items-center gap-2.5 min-w-0">
                                         {it.image_url ? (
-                                          <img src={it.image_url} alt={it.name} className="w-10 h-10 object-cover rounded-xl bg-gray-50 border border-gray-200 shrink-0" />
+                                          <img loading="lazy" decoding="async" src={it.image_url} alt={it.name} className="w-10 h-10 object-cover rounded-xl bg-gray-50 border border-gray-200 shrink-0" />
                                         ) : (
                                           <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center text-sm shrink-0">👟</div>
                                         )}
@@ -7551,7 +7591,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
               <div className="flex items-center gap-3.5 overflow-hidden">
                 <div className="w-14 h-14 rounded-2xl bg-white border border-gray-200 overflow-hidden flex-shrink-0 flex items-center justify-center shadow-xs">
                   {(feedbackProduct.image_url || (Array.isArray(feedbackProduct.images) && feedbackProduct.images[0])) ? (
-                    <img 
+                    <img loading="lazy" decoding="async" 
                       src={feedbackProduct.image_url || feedbackProduct.images[0]} 
                       alt={feedbackProduct.name} 
                       className="w-full h-full object-cover" 
@@ -7723,7 +7763,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                                   onClick={() => setReviewZoomPhoto(fb.photo_url)}
                                   className="inline-block relative group cursor-pointer overflow-hidden rounded-2xl border-2 border-orange-200/80 hover:border-orange-500 shadow-xs transition"
                                 >
-                                  <img 
+                                  <img loading="lazy" decoding="async" 
                                     src={fb.photo_url} 
                                     alt="Customer Review Photo" 
                                     className="w-24 h-24 sm:w-28 sm:h-28 object-cover group-hover:scale-105 transition duration-300"
@@ -7969,7 +8009,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
 
                         {feedbackPhoto ? (
                           <div className="relative inline-block mt-2">
-                            <img 
+                            <img loading="lazy" decoding="async" 
                               src={feedbackPhoto} 
                               alt="Review Preview" 
                               className="w-28 h-28 sm:w-32 sm:h-32 object-cover rounded-2xl border-2 border-orange-400 shadow-md"
@@ -8047,7 +8087,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
           className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200 cursor-zoom-out"
         >
           <div className="relative max-w-4xl max-h-[90vh] flex flex-col items-center" onClick={(e) => e.stopPropagation()}>
-            <img 
+            <img loading="lazy" decoding="async" 
               src={reviewZoomPhoto} 
               alt="Customer Review Full" 
               className="max-h-[80vh] max-w-full rounded-2xl object-contain shadow-2xl border border-white/20"

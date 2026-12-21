@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabase } from '../../../supabase'; // Path ទៅកាន់ supabase client របស់អ្នក
+import { checkRateLimit, rateLimitResponse } from '../../../lib/rateLimit';
 
 // 🛡️ HTML Sanitizer to prevent Telegram HTML injection
 function escapeHtml(str) {
@@ -40,6 +41,9 @@ async function sendTelegramAlert(orderDetails) {
 
 export async function POST(request) {
   try {
+    const rl = checkRateLimit(request, { key: 'checkout_post', limit: 15, windowMs: 60_000 });
+    if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
     // ទទួលទិន្នន័យពីទំព័រ Checkout (Frontend)
     const body = await request.json();
     const { cartItems, customerName, phone, province, paymentMethod } = body;

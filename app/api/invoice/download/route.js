@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server';
 import { supabase } from '../../../../supabase';
 import { generateInvoicePdf } from '../../../../lib/generateInvoicePdf';
+import { checkRateLimit, rateLimitResponse } from '../../../../lib/rateLimit';
 
 export async function GET(request) {
   try {
+    const rl = checkRateLimit(request, { key: 'invoice_dl', limit: 20, windowMs: 60_000 });
+    if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
     const { searchParams } = new URL(request.url);
     const orderId = searchParams.get('orderId') || searchParams.get('id');
 

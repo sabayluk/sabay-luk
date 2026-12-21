@@ -3,11 +3,13 @@ import fs from 'fs';
 
 export async function POST(request) {
   try {
-    // 🛡️ SECURITY GUARD: Block Remote Process Execution 🛡️
-    // Disallow external callers from executing local machine binaries or opening URLs
+    // 🛡️ SECURITY GUARD: Strictly block in Production unless explicitly enabled locally 🛡️
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_LOCAL_OPEN_CHROME !== 'true') {
+      return Response.json({ success: false, error: 'Endpoint disabled in production' }, { status: 403 });
+    }
     const host = (request.headers.get('host') || '').toLowerCase();
-    const isLocalhost = host.startsWith('localhost') || host.startsWith('127.0.0.1');
-    if (process.env.NODE_ENV === 'production' && !isLocalhost) {
+    const isLocalhost = host === 'localhost' || host.startsWith('localhost:') || host === '127.0.0.1' || host.startsWith('127.0.0.1:');
+    if (!isLocalhost) {
       return Response.json({ success: false, error: 'Endpoint restricted to local machine access only' }, { status: 403 });
     }
 

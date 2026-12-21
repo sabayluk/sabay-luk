@@ -1,12 +1,21 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenAI } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
+import { getVerifiedSessionFromRequest } from '../../../../lib/serverAuth';
+import { checkRateLimit, rateLimitResponse } from '../../../../lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
 export async function POST(request) {
   try {
+    const session = getVerifiedSessionFromRequest(request);
+    if (!session) {
+      return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+    }
+    const rl = checkRateLimit(request, { key: 'tg_bot_simulate', limit: 15, windowMs: 60_000 });
+    if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
     const body = await request.json().catch(() => ({}));
     const storeId = String(body?.storeId || 'store_default_sabayluk').trim();
     const message = String(body?.message || '').trim().slice(0, 600);

@@ -60,7 +60,8 @@ export default function OrderTrackingPage() {
         .from('orders')
         .select('*')
         .or(`order_id.ilike.%${q}%,order_id.ilike.%#${q}%`)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(20);
 
       if (orderById && Array.isArray(orderById)) {
         orders.push(...orderById);
@@ -71,7 +72,8 @@ export default function OrderTrackingPage() {
         const { data: byUuid } = await supabase
           .from('orders')
           .select('*')
-          .eq('id', q);
+          .eq('id', q)
+          .limit(5);
         if (byUuid && Array.isArray(byUuid)) {
           orders.push(...byUuid);
         }
@@ -82,7 +84,8 @@ export default function OrderTrackingPage() {
         .from('orders')
         .select('*')
         .or(`phone.ilike.%${q}%,phone_number.ilike.%${q}%,customer_name.ilike.%${q}%`)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(20);
 
       if (orderByPhone && Array.isArray(orderByPhone)) {
         orders.push(...orderByPhone);

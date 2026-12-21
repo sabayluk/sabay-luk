@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { GoogleGenAI } from '@google/genai';
+import { timingSafeEqualStr } from '../../../../lib/serverAuth';
 
 export const maxDuration = 30;
 
@@ -297,6 +298,14 @@ export async function GET() {
 
 export async function POST(request) {
   try {
+    const webhookSecret = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+    if (webhookSecret) {
+      const incomingSecret = (request.headers.get('x-telegram-bot-api-secret-token') || '').trim();
+      if (!incomingSecret || !timingSafeEqualStr(incomingSecret, webhookSecret)) {
+        return NextResponse.json({ ok: false, error: 'Unauthorized webhook request' }, { status: 401 });
+      }
+    }
+
     const update = await request.json();
     const msg = update?.message;
     if (!msg || !BOT_TOKEN) return NextResponse.json({ ok: true });

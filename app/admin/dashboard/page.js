@@ -1,8 +1,14 @@
 'use client';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import ChristmasThemeOverlay, { isChristmasTheme, shouldShowChristmasOverlay } from '../../components/ChristmasThemeOverlay';
-import JenyBotManagerView from '../../components/JenyBotManagerView';
+const DynamicViewFallback = () => (
+  <div className="flex items-center justify-center p-12 text-sm font-medium text-slate-400">
+    កំពុងផ្ទុក...
+  </div>
+);
+const JenyBotManagerView = dynamic(() => import('../../components/JenyBotManagerView'), { ssr: false, loading: DynamicViewFallback });
 import { supabase, normalizeEnableTax } from '../../../supabase';
 import { getActiveStore, setActiveStore, getLocalStores, saveLocalStores, fetchAllStores, fetchSingleStoreStrict, lookupStoresByLoginIdentifier, deleteStoreRecord, getDeletedStoresLog, STORE_PLANS, checkStorePlanLimit, getEffectiveStorePlanLimits, getFrozenResourceIds, getStorePlanExpiryInfo, isStoreOverdueSuspended, renewStoreSubscription, updateStorePlanExpiryDate, getSubscriptionPayments, saveSubscriptionPayments, submitSubscriptionPayment, approveSubscriptionPayment, rejectSubscriptionPayment, deleteSubscriptionPayment, approveStoreDirectly, acknowledgeStoreCelebration, resolvePlatformBankDetails, isStoreNameOrSlugTaken, getStoreInactivityDays, isStoreInactive, updateStoreActivity, suspendStore, reactivateStore } from '../../../lib/stores';
 import { sendStorePlanExpiryTelegramAlert, sendAllExpiringStoresTelegramAlerts, filterExpiringStores, getPhnomPenhDateStr, isExpiryAlertSentToday } from '../../../lib/planExpiryAlertEngine';
@@ -24,9 +30,9 @@ import {
   getDefaultDeptAndIconForStore,
   isLegacyShoePlaceholderList
 } from '../../../lib/categoryIcons';
-import WorldStandardFinanceView from '../../components/WorldStandardFinanceView';
-import StaffAnalyticsTrackerView from '../../components/StaffAnalyticsTrackerView';
-import VisitorAnalyticsDashboard from '../../components/VisitorAnalyticsDashboard';
+const WorldStandardFinanceView = dynamic(() => import('../../components/WorldStandardFinanceView'), { ssr: false, loading: DynamicViewFallback });
+const StaffAnalyticsTrackerView = dynamic(() => import('../../components/StaffAnalyticsTrackerView'), { ssr: false, loading: DynamicViewFallback });
+const VisitorAnalyticsDashboard = dynamic(() => import('../../components/VisitorAnalyticsDashboard'), { ssr: false, loading: DynamicViewFallback });
 import OrdersSalesChart from '../../components/OrdersSalesChart';
 import BarcodeCameraModal from '../../components/BarcodeCameraModal';
 import BarcodeScannerSettingsModal from '../../components/BarcodeScannerSettingsModal';
@@ -1544,6 +1550,9 @@ export default function UnifiedAdminDashboard() {
   // ⭐️ Buffer សម្រាប់ចាប់សញ្ញាពីកាំភ្លើងស្កេនបាកូដ USB / Wireless Scanner Gun គ្រប់ពេល (Global Gun Listener) ⭐️
   const barcodeGunBufferRef = useRef('');
   const displayBcRef = useRef(null);
+  const displayBcDefaultRef = useRef(null);
+  const displaySupaChannelRef = useRef(null);
+  const displaySupaDefaultChannelRef = useRef(null);
   const displayWindowRef = useRef(null);
   const latestDisplayPayloadRef = useRef(null);
   const lastBarcodeKeyTimeRef = useRef(0);
@@ -1907,7 +1916,7 @@ export default function UnifiedAdminDashboard() {
         } else {
           query = query.eq('store_id', stId);
         }
-        const { data, error } = await query.order('date', { ascending: false });
+        const { data, error } = await query.order('date', { ascending: false }).limit(500);
         if (!error && Array.isArray(data)) {
           setExpenses(data);
         }
@@ -4219,7 +4228,7 @@ export default function UnifiedAdminDashboard() {
       } else {
         query = query.eq('store_id', storeId);
       }
-      const res = await query.order('created_at', { ascending: false });
+      const res = await query.order('created_at', { ascending: false }).limit(500);
       data = res.data;
       error = res.error;
     } catch (err) {
@@ -4373,7 +4382,7 @@ export default function UnifiedAdminDashboard() {
       } else {
         query = query.eq('store_id', storeId);
       }
-      const res = await query.order('created_at', { ascending: false });
+      const res = await query.order('created_at', { ascending: false }).limit(500);
       data = res.data;
       error = res.error;
     } catch (err) {
@@ -11451,7 +11460,7 @@ export default function UnifiedAdminDashboard() {
                           title="ចាប់អូសដើម្បីប្ដូរលំដាប់រូបភាព"
                         >
                           <div className="aspect-square bg-slate-100 flex items-center justify-center overflow-hidden">
-                            <img src={img.url} alt={`Upload ${idx + 1}`} draggable={false} className="w-full h-full object-cover transition duration-300 group-hover:scale-105 pointer-events-none" />
+                            <img loading="lazy" decoding="async" src={img.url} alt={`Upload ${idx + 1}`} draggable={false} className="w-full h-full object-cover transition duration-300 group-hover:scale-105 pointer-events-none" />
                           </div>
 
                           {/* Top Controls */}
@@ -12599,7 +12608,7 @@ export default function UnifiedAdminDashboard() {
                         className="group relative bg-slate-50 rounded-2xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition"
                       >
                         <div className="aspect-square w-full bg-slate-100 flex items-center justify-center overflow-hidden">
-                          <img
+                          <img loading="lazy" decoding="async"
                             src={img.url}
                             alt=""
                             className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
@@ -12798,7 +12807,7 @@ export default function UnifiedAdminDashboard() {
                 {/* Product Image Box */}
                 <div className="relative aspect-square rounded-2xl bg-slate-100 overflow-hidden mb-3">
                   {productImages[selectedCoverIndex]?.url || previewUrl ? (
-                    <img 
+                    <img loading="lazy" decoding="async" 
                       src={productImages[selectedCoverIndex]?.url || previewUrl} 
                       alt={name || 'Preview'} 
                       className="w-full h-full object-cover group-hover/liveCard:scale-105 transition-transform duration-300" 
@@ -13149,7 +13158,7 @@ export default function UnifiedAdminDashboard() {
       } else {
         query = query.eq('store_id', storeId);
       }
-      const { data, error } = await query.order('created_at', { ascending: true });
+      const { data, error } = await query.order('created_at', { ascending: true }).limit(200);
       if (!error && data) {
         if (data.length > 0) {
           setCategories(data);
@@ -14557,7 +14566,7 @@ export default function UnifiedAdminDashboard() {
         } else {
           query = query.eq('store_id', storeId);
         }
-        const { data, error } = await query.order('id', { ascending: true });
+        const { data, error } = await query.order('id', { ascending: true }).limit(50);
         if (data && data.length > 0) {
           const loadedSlides = Array(5).fill(0).map((_, i) => {
             const slide = data.find(s => s.id === i + 1);
@@ -15029,7 +15038,7 @@ export default function UnifiedAdminDashboard() {
                   {/* Thumbnail / Image Preview */}
                   <div className="w-full h-20 rounded-xl bg-gray-100 relative overflow-hidden flex items-center justify-center border border-gray-200/60">
                     {s.image ? (
-                      <img src={s.image} alt={`Slide ${idx + 1}`} className="w-full h-full object-cover" />
+                      <img loading="lazy" decoding="async" src={s.image} alt={`Slide ${idx + 1}`} className="w-full h-full object-cover" />
                     ) : (
                       <div className="flex flex-col items-center justify-center text-gray-300 text-xs">
                         <span className="text-xl">🖼️</span>
@@ -15122,7 +15131,7 @@ export default function UnifiedAdminDashboard() {
 
                   {cur.image ? (
                     <>
-                      <img src={cur.image} alt="Preview" className="w-full h-full object-cover" />
+                      <img loading="lazy" decoding="async" src={cur.image} alt="Preview" className="w-full h-full object-cover" />
                       <button
                         type="button"
                         onClick={() => handleSlideChange('image', '')}
@@ -15441,10 +15450,10 @@ export default function UnifiedAdminDashboard() {
   const [couponToast, setCouponToast] = useState('');
   const [zoomFeedbackPhoto, setZoomFeedbackPhoto] = useState(null);
 
-  // Sync coupons with localStorage and custom event
+  // Sync coupons with localStorage across tabs
   useEffect(() => {
     const handleStorageChangeCpn = (e) => {
-      if (!e || !e.key || e.key === 'sabay_coupons') {
+      if (e && e.key === 'sabay_coupons') {
         try {
           const saved = localStorage.getItem('sabay_coupons');
           if (saved) setAdminCoupons(JSON.parse(saved));
@@ -15459,7 +15468,6 @@ export default function UnifiedAdminDashboard() {
     setAdminCoupons(updatedList);
     if (typeof window !== 'undefined') {
       localStorage.setItem('sabay_coupons', JSON.stringify(updatedList));
-      window.dispatchEvent(new Event('storage'));
     }
   };
 
@@ -15591,10 +15599,10 @@ export default function UnifiedAdminDashboard() {
   const [replyText, setReplyText] = useState('');
   const [viewingFeedbackPhoto, setViewingFeedbackPhoto] = useState(null);
 
-  // Reload feedbacks on storage change
+  // Reload feedbacks on storage change across tabs
   useEffect(() => {
     const handleStorageChangeFb = (e) => {
-      if (!e || !e.key || e.key === 'sabay_luk_product_feedbacks') {
+      if (e && e.key === 'sabay_luk_product_feedbacks') {
         try {
           const saved = localStorage.getItem('sabay_luk_product_feedbacks');
           if (saved) setAdminFeedbacks(JSON.parse(saved));
@@ -15657,7 +15665,6 @@ export default function UnifiedAdminDashboard() {
     const updated = adminFeedbacks.filter(f => f.id !== fbId);
     setAdminFeedbacks(updated);
     localStorage.setItem('sabay_luk_product_feedbacks', JSON.stringify(updated));
-    if (typeof window !== 'undefined') window.dispatchEvent(new Event('storage'));
   };
 
   const FeedbacksView = () => {
@@ -15673,7 +15680,6 @@ export default function UnifiedAdminDashboard() {
       } : f);
       setAdminFeedbacks(updated);
       localStorage.setItem('sabay_luk_product_feedbacks', JSON.stringify(updated));
-      if (typeof window !== 'undefined') window.dispatchEvent(new Event('storage'));
       setReplyingFeedbackId(null);
       setReplyText('');
       setToastNotification('✅ បានឆ្លើយតបទៅកាន់ Feedback រួចរាល់!');
@@ -15688,7 +15694,6 @@ export default function UnifiedAdminDashboard() {
       } : f);
       setAdminFeedbacks(updated);
       localStorage.setItem('sabay_luk_product_feedbacks', JSON.stringify(updated));
-      if (typeof window !== 'undefined') window.dispatchEvent(new Event('storage'));
     };
 
     const handleToggleFeatured = (fbId) => {
@@ -15697,7 +15702,6 @@ export default function UnifiedAdminDashboard() {
       const updated = adminFeedbacks.map(f => f.id === fbId ? { ...f, is_featured: nextVal } : f);
       setAdminFeedbacks(updated);
       localStorage.setItem('sabay_luk_product_feedbacks', JSON.stringify(updated));
-      if (typeof window !== 'undefined') window.dispatchEvent(new Event('storage'));
       setToastNotification(nextVal ? '⭐ បានដាក់ជា Featured Review!' : 'ដោះ Featured Review រួចរាល់');
       setTimeout(() => setToastNotification(null), 2500);
     };
@@ -15917,7 +15921,7 @@ export default function UnifiedAdminDashboard() {
                             onClick={() => setViewingFeedbackPhoto(fb.photo_url || fb.photo)}
                             className="inline-flex items-center gap-2 p-1 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl transition cursor-pointer group/photo"
                           >
-                            <img
+                            <img loading="lazy" decoding="async"
                               src={fb.photo_url || fb.photo}
                               alt="Review Photo"
                               className="w-14 h-14 object-cover rounded-lg group-hover/photo:scale-105 transition"
@@ -16064,7 +16068,7 @@ export default function UnifiedAdminDashboard() {
                 </button>
               </div>
               <div className="max-h-[75vh] overflow-auto rounded-2xl flex items-center justify-center bg-gray-950">
-                <img 
+                <img loading="lazy" decoding="async" 
                   src={viewingFeedbackPhoto} 
                   alt="Customer Review Photo Full" 
                   className="max-w-full max-h-[72vh] object-contain"
@@ -18781,7 +18785,7 @@ export default function UnifiedAdminDashboard() {
                         <div className="flex items-center gap-3 min-w-0">
                           <span className="text-xl select-none shrink-0">{medals[idx] || (idx + 1)}</span>
                           {p.image_url ? (
-                            <img src={p.image_url} alt="" className="w-11 h-11 rounded-xl object-cover border border-gray-200 bg-white shrink-0 shadow-2xs" />
+                            <img loading="lazy" decoding="async" src={p.image_url} alt="" className="w-11 h-11 rounded-xl object-cover border border-gray-200 bg-white shrink-0 shadow-2xs" />
                           ) : (
                             <div className="w-11 h-11 rounded-xl bg-gray-200 text-[9px] font-bold text-gray-400 flex items-center justify-center shrink-0">No Pic</div>
                           )}
@@ -19088,7 +19092,7 @@ export default function UnifiedAdminDashboard() {
                             <td className="px-5 py-4">
                               <div className="flex items-center gap-3">
                                 {item.image_url ? (
-                                  <img src={item.image_url} alt="" className="w-10 h-10 rounded-xl object-cover border border-gray-200 shrink-0" />
+                                  <img loading="lazy" decoding="async" src={item.image_url} alt="" className="w-10 h-10 rounded-xl object-cover border border-gray-200 shrink-0" />
                                 ) : (
                                   <div className="w-10 h-10 rounded-xl bg-gray-100 border border-gray-200 flex items-center justify-center text-base shrink-0">
                                     👟
@@ -19754,7 +19758,7 @@ export default function UnifiedAdminDashboard() {
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-center justify-center">
                           {item.image_url ? (
-                            <img src={item.image_url} alt={item.name} className="w-full h-full object-cover" />
+                            <img loading="lazy" decoding="async" src={item.image_url} alt={item.name} className="w-full h-full object-cover" />
                           ) : (
                             <span className="text-lg">👟</span>
                           )}
@@ -22286,7 +22290,7 @@ export default function UnifiedAdminDashboard() {
                   <div key={idx} className="flex items-center gap-3 p-3 rounded-2xl bg-gray-50 border border-gray-200/80 hover:bg-white hover:border-amber-300 transition">
                     <div className="w-12 h-12 rounded-xl bg-white border border-gray-200 flex items-center justify-center shrink-0 overflow-hidden shadow-2xs">
                       {item.image_url ? (
-                        <img src={item.image_url} alt={item.name} className="w-full h-full object-cover" />
+                        <img loading="lazy" decoding="async" src={item.image_url} alt={item.name} className="w-full h-full object-cover" />
                       ) : (
                         <span className="text-lg">🛍️</span>
                       )}
@@ -22463,7 +22467,7 @@ export default function UnifiedAdminDashboard() {
                                 return (
                                   <div key={itIdx} className="flex items-center gap-2 p-1.5 rounded-xl bg-gray-50 border border-gray-100">
                                     <div className="w-8 h-8 rounded-lg overflow-hidden bg-white border border-gray-200 shrink-0 flex items-center justify-center">
-                                      {img ? <img src={img} alt="" className="w-full h-full object-cover" /> : <span>🛍️</span>}
+                                      {img ? <img loading="lazy" decoding="async" src={img} alt="" className="w-full h-full object-cover" /> : <span>🛍️</span>}
                                     </div>
                                     <div className="min-w-0 flex-1">
                                       <p className="text-[11px] font-black text-gray-900 truncate">{it.name || 'ទំនិញ'}</p>
@@ -22943,7 +22947,7 @@ export default function UnifiedAdminDashboard() {
                                       <div key={idx} className="relative group/preview inline-block shrink-0">
                                         <div className="relative cursor-pointer">
                                           {imgUrl ? (
-                                            <img 
+                                            <img loading="lazy" decoding="async" 
                                               src={imgUrl} 
                                               alt={itemName} 
                                               className="w-10 h-10 rounded-xl object-cover bg-gray-100 border border-gray-200 shadow-2xs group-hover/preview:scale-110 group-hover/preview:border-blue-500 group-hover/preview:ring-2 group-hover/preview:ring-blue-400 transition-all duration-150"
@@ -22964,7 +22968,7 @@ export default function UnifiedAdminDashboard() {
                                         <div className="absolute left-14 top-1/2 -translate-y-1/2 z-50 w-64 p-3.5 bg-white rounded-3xl shadow-2xl border-2 border-slate-900 opacity-0 invisible group-hover/preview:opacity-100 group-hover/preview:visible transition-all duration-200 pointer-events-none drop-shadow-2xl">
                                           <div className="w-full h-52 bg-gray-50 rounded-2xl overflow-hidden flex items-center justify-center border border-gray-100 p-1">
                                             {imgUrl ? (
-                                              <img src={imgUrl} alt={itemName} className="w-full h-full object-contain" />
+                                              <img loading="lazy" decoding="async" src={imgUrl} alt={itemName} className="w-full h-full object-contain" />
                                             ) : (
                                               <span className="text-4xl">🛍️</span>
                                             )}
@@ -23556,7 +23560,7 @@ export default function UnifiedAdminDashboard() {
                               <div className="relative group/mpreview shrink-0">
                                 <div className="w-11 h-11 rounded-xl overflow-hidden bg-gray-100 border border-gray-200 shadow-2xs">
                                   {imgUrl ? (
-                                    <img src={imgUrl} alt="" className="w-full h-full object-cover" />
+                                    <img loading="lazy" decoding="async" src={imgUrl} alt="" className="w-full h-full object-cover" />
                                   ) : (
                                     <div className="w-full h-full flex items-center justify-center text-base">🛍️</div>
                                   )}
@@ -23564,7 +23568,7 @@ export default function UnifiedAdminDashboard() {
                                 {imgUrl && (
                                   <div className="absolute left-12 top-0 z-50 w-52 p-2 bg-white rounded-2xl shadow-2xl border-2 border-slate-900 opacity-0 invisible group-hover/mpreview:opacity-100 group-hover/mpreview:visible transition-all duration-200 pointer-events-none">
                                     <div className="w-full h-44 bg-gray-50 rounded-xl overflow-hidden flex items-center justify-center p-1">
-                                      <img src={imgUrl} alt="" className="w-full h-full object-contain" />
+                                      <img loading="lazy" decoding="async" src={imgUrl} alt="" className="w-full h-full object-contain" />
                                     </div>
                                     <p className="text-[11px] font-black text-gray-900 truncate mt-1">{firstIt.name}</p>
                                   </div>
@@ -33528,7 +33532,7 @@ export default function UnifiedAdminDashboard() {
                                       })}
                                       onMouseLeave={hideHoverPreview}
                                     >
-                                      <img 
+                                      <img loading="lazy" decoding="async" 
                                         src={product.image_url} 
                                         className="w-12 h-12 rounded-xl object-cover bg-gray-100 border border-gray-200 shadow-xs cursor-pointer hover:scale-105 transition" 
                                         alt={product.name || ''} 
@@ -34095,7 +34099,7 @@ export default function UnifiedAdminDashboard() {
                         {/* Card Image Area with Floating Badges */}
                         <div className="relative aspect-square bg-gray-50 overflow-hidden border-b border-gray-100 flex items-center justify-center">
                           {product.image_url ? (
-                            <img 
+                            <img loading="lazy" decoding="async" 
                               src={product.image_url} 
                               alt={product.name} 
                               className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
@@ -34616,7 +34620,7 @@ export default function UnifiedAdminDashboard() {
                             <td className="px-5 py-4">
                               <div className="flex items-center gap-2.5">
                                 {(log.products?.image_url || prod.image_url || prod.image) ? (
-                                  <img
+                                  <img loading="lazy" decoding="async"
                                     src={log.products?.image_url || prod.image_url || prod.image}
                                     onMouseEnter={(e) => showHoverPreview(e, {
                                       src: log.products?.image_url || prod.image_url || prod.image,
@@ -34698,7 +34702,7 @@ export default function UnifiedAdminDashboard() {
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2.5">
                             {(log.products?.image_url || prod.image_url || prod.image) ? (
-                              <img
+                              <img loading="lazy" decoding="async"
                                 src={log.products?.image_url || prod.image_url || prod.image}
                                 onMouseEnter={(e) => showHoverPreview(e, {
                                   src: log.products?.image_url || prod.image_url || prod.image,
@@ -34877,7 +34881,7 @@ export default function UnifiedAdminDashboard() {
                               <td className="px-5 py-4">
                                 <div className="flex items-center gap-2.5">
                                   {log.products?.image_url && (
-                                    <img
+                                    <img loading="lazy" decoding="async"
                                       src={log.products.image_url}
                                       onMouseEnter={(e) => showHoverPreview(e, {
                                         src: log.products.image_url,
@@ -34934,7 +34938,7 @@ export default function UnifiedAdminDashboard() {
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-2.5">
                               {log.products?.image_url && (
-                                <img
+                                <img loading="lazy" decoding="async"
                                   src={log.products.image_url}
                                   onMouseEnter={(e) => showHoverPreview(e, {
                                     src: log.products.image_url,
@@ -35033,7 +35037,7 @@ export default function UnifiedAdminDashboard() {
                           <td className="px-4 py-3.5">
                             <div className="flex items-center gap-2.5">
                               {item.image_url ? (
-                                <img
+                                <img loading="lazy" decoding="async"
                                   src={item.image_url}
                                   alt={item.name}
                                   onMouseEnter={(e) => showHoverPreview(e, {
@@ -35154,7 +35158,7 @@ export default function UnifiedAdminDashboard() {
                           <td className="px-4 py-3.5">
                             <div className="flex items-center gap-2.5">
                               {item.image_url ? (
-                                <img
+                                <img loading="lazy" decoding="async"
                                   src={item.image_url}
                                   alt={item.name}
                                   onMouseEnter={(e) => showHoverPreview(e, {
@@ -35230,7 +35234,7 @@ export default function UnifiedAdminDashboard() {
             className="fixed z-[9999] p-3 bg-white rounded-3xl shadow-2xl border-2 border-slate-900 pointer-events-none animate-in fade-in zoom-in-95 duration-150"
           >
             <div className="w-full h-60 bg-gray-50 rounded-2xl overflow-hidden flex items-center justify-center border border-gray-100">
-              <img src={hoverImgPreview.src} className="w-full h-full object-contain" alt="" />
+              <img loading="lazy" decoding="async" src={hoverImgPreview.src} className="w-full h-full object-contain" alt="" />
             </div>
             <div className="mt-2.5 px-1">
               <p className="text-xs font-black text-gray-900 truncate">{hoverImgPreview.name || 'ទំនិញ'}</p>
@@ -35259,7 +35263,7 @@ export default function UnifiedAdminDashboard() {
               <div className="flex justify-between items-start mb-5 pb-4 border-b border-gray-100">
                 <div className="flex items-center gap-3.5">
                   {quickEditProduct.image_url ? (
-                    <img 
+                    <img loading="lazy" decoding="async" 
                       src={quickEditProduct.image_url} 
                       className="w-14 h-14 rounded-2xl object-cover bg-gray-100 border border-gray-200 shrink-0 shadow-xs" 
                       alt="" 
@@ -35514,7 +35518,7 @@ export default function UnifiedAdminDashboard() {
                 <div className="flex justify-between items-start pb-4 border-b border-gray-150">
                   <div className="flex items-center gap-3.5 min-w-0">
                     {stockInProduct.image_url ? (
-                      <img 
+                      <img loading="lazy" decoding="async" 
                         src={stockInProduct.image_url} 
                         className="w-14 h-14 rounded-2xl object-cover bg-gray-50 border border-gray-200 shrink-0 shadow-xs" 
                         alt={stockInProduct.name} 
@@ -36326,39 +36330,57 @@ export default function UnifiedAdminDashboard() {
     } catch (e) {}
   };
 
-  // ⭐️ PERSISTENT BROADCASTCHANNEL LISTENER (DUAL MONITOR DISPLAY HANDSHAKE) ⭐️
+  // ⭐️ PERSISTENT BROADCASTCHANNEL & SUPABASE CHANNEL (DUAL MONITOR DISPLAY HANDSHAKE) ⭐️
   useEffect(() => {
-    if (typeof window === 'undefined' || !('BroadcastChannel' in window)) return;
+    if (typeof window === 'undefined') return;
     const storeKey = activeStore?.slug || activeStore?.id || 'default';
     let bc = null;
     let bcStore = null;
-    try {
-      bc = new BroadcastChannel('sabay_pos_customer_display');
-      bcStore = new BroadcastChannel(`sabay_pos_customer_display_${storeKey}`);
-      displayBcRef.current = bcStore;
+    let supaStoreCh = null;
+    let supaDefaultCh = null;
 
-      const handleRequest = (event) => {
-        if (event.data?.type === 'REQUEST_LATEST_STATE') {
-          if (latestDisplayPayloadRef.current) {
-            try {
-              if (bcStore) bcStore.postMessage(latestDisplayPayloadRef.current);
-              if (bc) bc.postMessage(latestDisplayPayloadRef.current);
-            } catch (e) {}
-          } else {
-            try {
-              const raw = localStorage.getItem(`sabay_pos_customer_display_state_${storeKey}`) || localStorage.getItem('sabay_pos_customer_display_state');
-              if (raw) {
-                const parsed = JSON.parse(raw);
-                if (bcStore) bcStore.postMessage(parsed);
-                if (bc) bc.postMessage(parsed);
-              }
-            } catch (e) {}
+    if ('BroadcastChannel' in window) {
+      try {
+        bc = new BroadcastChannel('sabay_pos_customer_display');
+        bcStore = new BroadcastChannel(`sabay_pos_customer_display_${storeKey}`);
+        displayBcDefaultRef.current = bc;
+        displayBcRef.current = bcStore;
+
+        const handleRequest = (event) => {
+          if (event.data?.type === 'REQUEST_LATEST_STATE') {
+            if (latestDisplayPayloadRef.current) {
+              try {
+                if (bcStore) bcStore.postMessage(latestDisplayPayloadRef.current);
+                if (bc) bc.postMessage(latestDisplayPayloadRef.current);
+              } catch (e) {}
+            } else {
+              try {
+                const raw = localStorage.getItem(`sabay_pos_customer_display_state_${storeKey}`) || localStorage.getItem('sabay_pos_customer_display_state');
+                if (raw) {
+                  const parsed = JSON.parse(raw);
+                  if (bcStore) bcStore.postMessage(parsed);
+                  if (bc) bc.postMessage(parsed);
+                }
+              } catch (e) {}
+            }
           }
-        }
-      };
+        };
 
-      bc.onmessage = handleRequest;
-      bcStore.onmessage = handleRequest;
+        bc.onmessage = handleRequest;
+        bcStore.onmessage = handleRequest;
+      } catch (e) {}
+    }
+
+    try {
+      if (supabase) {
+        supaStoreCh = supabase.channel(`pos_customer_display_realtime_${storeKey}`).subscribe();
+        displaySupaChannelRef.current = supaStoreCh;
+        const isDefault = !activeStore || activeStore.id === 'store_default_sabayluk' || activeStore.slug === 'sabay-luk';
+        if (isDefault) {
+          supaDefaultCh = supabase.channel('pos_customer_display_realtime').subscribe();
+          displaySupaDefaultChannelRef.current = supaDefaultCh;
+        }
+      }
     } catch (e) {}
 
     return () => {
@@ -36369,6 +36391,15 @@ export default function UnifiedAdminDashboard() {
         try { bcStore.close(); } catch(e) {}
       }
       displayBcRef.current = null;
+      displayBcDefaultRef.current = null;
+      if (supaStoreCh && supabase?.removeChannel) {
+        try { supabase.removeChannel(supaStoreCh); } catch(e) {}
+      }
+      if (supaDefaultCh && supabase?.removeChannel) {
+        try { supabase.removeChannel(supaDefaultCh); } catch(e) {}
+      }
+      displaySupaChannelRef.current = null;
+      displaySupaDefaultChannelRef.current = null;
     };
   }, [activeStore?.id, activeStore?.slug]);
 
@@ -36428,13 +36459,13 @@ export default function UnifiedAdminDashboard() {
 
     latestDisplayPayloadRef.current = payload;
 
-    // 1. BroadcastChannel (keep channel open, NEVER close immediately!)
+    // 1. BroadcastChannel (reuse persistent channels to prevent leaks)
     try {
-      const bcStore = new BroadcastChannel(`sabay_pos_customer_display_${storeKey}`);
-      bcStore.postMessage(payload);
-      if (!isTenant) {
-        const bc = new BroadcastChannel('sabay_pos_customer_display');
-        bc.postMessage(payload);
+      if (displayBcRef.current) {
+        displayBcRef.current.postMessage(payload);
+      }
+      if (!isTenant && displayBcDefaultRef.current) {
+        displayBcDefaultRef.current.postMessage(payload);
       }
     } catch (e) {}
 
@@ -36445,24 +36476,25 @@ export default function UnifiedAdminDashboard() {
       }
     } catch (e) {}
 
-    // 3. LocalStorage (Cross-tab/Cross-window sync)
+    // 3. LocalStorage (Cross-tab/Cross-window sync — native storage event fires automatically in other tabs)
     try {
       localStorage.setItem(`sabay_pos_customer_display_state_${storeKey}`, JSON.stringify(payload));
       if (!isTenant) {
         localStorage.setItem('sabay_pos_customer_display_state', JSON.stringify(payload));
       }
-      window.dispatchEvent(new Event('storage'));
     } catch (e) {}
 
-    // 4. Supabase Realtime broadcast (For wireless iPad on counter)
+    // 4. Supabase Realtime broadcast (reuse persistent channels for wireless iPad on counter)
     try {
-      supabase.channel(`pos_customer_display_realtime_${storeKey}`).send({
-        type: 'broadcast',
-        event: 'display_update',
-        payload
-      });
-      if (!isTenant) {
-        supabase.channel('pos_customer_display_realtime').send({
+      if (displaySupaChannelRef.current) {
+        displaySupaChannelRef.current.send({
+          type: 'broadcast',
+          event: 'display_update',
+          payload
+        });
+      }
+      if (!isTenant && displaySupaDefaultChannelRef.current) {
+        displaySupaDefaultChannelRef.current.send({
           type: 'broadcast',
           event: 'display_update',
           payload
@@ -37452,7 +37484,7 @@ export default function UnifiedAdminDashboard() {
             ) : (
               posCart.map(item => (
                 <div key={item.cartItemId} className="bg-white p-3 rounded-2xl border border-gray-100 shadow-xs flex gap-3">
-                  <img src={item.image_url} className="w-14 h-14 rounded-xl object-cover bg-gray-100 shrink-0" alt="" />
+                  <img loading="lazy" decoding="async" src={item.image_url} className="w-14 h-14 rounded-xl object-cover bg-gray-100 shrink-0" alt="" />
                   <div className="flex-1">
                     <div className="flex justify-between items-start">
                       <div>
@@ -37738,7 +37770,7 @@ export default function UnifiedAdminDashboard() {
                       {/* Product Thumbnail */}
                       <div className="w-12 h-12 rounded-xl bg-gray-200 overflow-hidden shrink-0 relative border border-gray-200">
                         {item.image_url ? (
-                          <img src={item.image_url} alt="" className="w-full h-full object-cover" />
+                          <img loading="lazy" decoding="async" src={item.image_url} alt="" className="w-full h-full object-cover" />
                         ) : (
                           <span className="w-full h-full flex items-center justify-center text-[10px] text-gray-400">ទំនិញ</span>
                         )}
@@ -37850,7 +37882,7 @@ export default function UnifiedAdminDashboard() {
               
               {/* Header: បង្ហាញព័ត៌មានសង្ខេបពីទំនិញ */}
               <div className="flex gap-4 pb-4 border-b border-gray-100 items-center">
-                <img 
+                <img loading="lazy" decoding="async" 
                   src={selectedProductForVariant.image_url || ''} 
                   className="w-16 h-16 rounded-2xl object-cover bg-gray-100 border shrink-0" 
                   alt="" 
@@ -38128,7 +38160,7 @@ export default function UnifiedAdminDashboard() {
                             {idx + 1}
                           </span>
                           {item.image_url ? (
-                            <img src={item.image_url} alt={item.name} className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0" />
+                            <img loading="lazy" decoding="async" src={item.image_url} alt={item.name} className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0" />
                           ) : (
                             <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-sm shrink-0">🛍️</div>
                           )}
@@ -41973,7 +42005,7 @@ export default function UnifiedAdminDashboard() {
                                                 <div key={iIdx} className="flex items-center gap-2 p-1.5 rounded-xl bg-gray-50 border border-gray-100 hover:bg-white transition">
                                                   <div className="w-8 h-8 rounded-lg bg-white border border-gray-200 overflow-hidden shrink-0 flex items-center justify-center shadow-2xs">
                                                     {imgUrl ? (
-                                                      <img src={imgUrl} alt={it.name} className="w-full h-full object-cover" />
+                                                      <img loading="lazy" decoding="async" src={imgUrl} alt={it.name} className="w-full h-full object-cover" />
                                                     ) : (
                                                       <span className="text-xs">🛍️</span>
                                                     )}
@@ -48398,7 +48430,7 @@ export default function UnifiedAdminDashboard() {
                   <div className="flex items-center gap-3.5 min-w-0 flex-1">
                     <div className="w-14 h-14 rounded-2xl bg-white border border-purple-200 overflow-hidden shrink-0 flex items-center justify-center shadow-xs">
                       {activeProd.image_url ? (
-                        <img src={activeProd.image_url} alt={activeProd.name} className="w-full h-full object-cover" />
+                        <img loading="lazy" decoding="async" src={activeProd.image_url} alt={activeProd.name} className="w-full h-full object-cover" />
                       ) : (
                         <span className="text-2xl">👟</span>
                       )}
@@ -50732,7 +50764,7 @@ export default function UnifiedAdminDashboard() {
                           className="w-4 h-4 rounded text-rose-600 accent-rose-600 cursor-pointer shrink-0 disabled:opacity-40"
                         />
                         <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0">
-                          <img
+                          <img loading="lazy" decoding="async"
                             src={item.image_url || 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=120&auto=format&fit=crop&q=80'}
                             alt=""
                             className="w-full h-full object-cover"
@@ -51727,7 +51759,7 @@ export default function UnifiedAdminDashboard() {
                         🏠 រូបថតទីតាំង / ផ្ទះទទួលទំនិញ:
                       </span>
                       <div className="flex items-center gap-3 bg-white p-2 rounded-xl border border-slate-200">
-                        <img 
+                        <img loading="lazy" decoding="async" 
                           src={locPhotoUrl} 
                           alt="Location" 
                           className="w-16 h-16 object-cover rounded-lg border border-slate-200 shadow-2xs"
@@ -51809,7 +51841,7 @@ export default function UnifiedAdminDashboard() {
                           <div key={idx} className="flex items-center gap-3 p-2.5 bg-slate-50 rounded-2xl border border-slate-200/80">
                             <div className="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 shadow-2xs flex items-center justify-center">
                               {item.image_url || item.image || matchedProd?.image_url ? (
-                                <img 
+                                <img loading="lazy" decoding="async" 
                                   src={item.image_url || item.image || matchedProd?.image_url} 
                                   className="w-full h-full object-cover" 
                                   alt={item.name || ''}
@@ -52903,7 +52935,7 @@ export default function UnifiedAdminDashboard() {
                     className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-gray-100 bg-gray-50/60 hover:bg-blue-50/40 hover:border-blue-200 transition"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <img 
+                      <img loading="lazy" decoding="async" 
                         src={p.image_url || 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=120&auto=format&fit=crop&q=80'} 
                         alt={p.name}
                         className="w-12 h-12 rounded-xl object-cover bg-white border border-gray-200 shrink-0"
@@ -53504,7 +53536,7 @@ export default function UnifiedAdminDashboard() {
                         className="w-full flex items-center gap-2 p-1.5 rounded-lg bg-white hover:bg-blue-100 border border-slate-200 text-left text-xs cursor-pointer"
                       >
                         {p.image_url && (
-                          <img src={p.image_url} alt="" className="w-8 h-8 rounded object-cover shrink-0" />
+                          <img loading="lazy" decoding="async" src={p.image_url} alt="" className="w-8 h-8 rounded object-cover shrink-0" />
                         )}
                         <div className="flex-1 truncate font-bold">
                           {p.name} {p.sku ? `(${p.sku})` : ''}
@@ -53539,7 +53571,7 @@ export default function UnifiedAdminDashboard() {
                     <div className="flex items-center gap-2.5">
                       <div className="w-12 h-12 rounded-lg border border-slate-300 bg-white overflow-hidden shrink-0 flex items-center justify-center">
                         {it.image ? (
-                          <img src={it.image} alt="" className="w-full h-full object-cover" />
+                          <img loading="lazy" decoding="async" src={it.image} alt="" className="w-full h-full object-cover" />
                         ) : (
                           <span className="text-lg">👟</span>
                         )}

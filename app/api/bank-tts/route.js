@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
+import { checkRateLimit, rateLimitResponse } from '../../../lib/rateLimit';
 
 export async function GET(request) {
   try {
+    const rl = checkRateLimit(request, { key: 'bank_tts', limit: 20, windowMs: 60_000 });
+    if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
     const { searchParams } = new URL(request.url);
     const text = String(searchParams.get('text') || '').trim().slice(0, 240);
     if (!text) {

@@ -3,9 +3,13 @@ import crypto from 'crypto';
 import { supabase } from '../../../supabase';
 import { generateKhqrString, getKhqrQrImageUrl, getBakongDeepLink, getAbaDeepLink } from '../../../lib/khqr';
 import { timingSafeEqualStr } from '../../../lib/serverAuth';
+import { checkRateLimit, rateLimitResponse } from '../../../lib/rateLimit';
 
 export async function GET(request) {
   try {
+    const rl = checkRateLimit(request, { key: 'khqr_get', limit: 60, windowMs: 60_000 });
+    if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
     const { searchParams } = new URL(request.url);
     const orderId = (searchParams.get('orderId') || '').trim();
 
@@ -41,6 +45,9 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
+    const rl = checkRateLimit(request, { key: 'khqr_post', limit: 25, windowMs: 60_000 });
+    if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
     const body = await request.json();
     const { action = 'generate', orderId, amount, currency = 'USD', merchantName, bakongAccountId, billNumber, storeName, storePhone } = body;
 
