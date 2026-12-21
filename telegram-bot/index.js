@@ -1319,6 +1319,54 @@ async function findDuplicateTelegramOrder({
   return null;
 }
 
+// Separate shoe accessories (ស្រោម / ស្រោមជើង / កែង / ទ្រនាប់) from main shoe counts
+function parseAccessoryInfo(text = '', productName = '') {
+  const khDigitMap = { '០': '0', '១': '1', '២': '2', '៣': '3', '៤': '4', '៥': '5', '៦': '6', '៧': '7', '៨': '8', '៩': '9' };
+  const norm = `${text || ''} ${productName || ''}`
+    .replace(/[០-៩]/g, (d) => khDigitMap[d] || d)
+    .replace(/ទ្រនាប់កែង/gi, 'ទ្រនាប់');
+  const wordToQty = (v) => {
+    if (!v) return 1;
+    if (v === 'មួយ') return 1;
+    if (v === 'ពីរ') return 2;
+    if (v === 'បី') return 3;
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) && n > 0 ? Math.min(n, 20) : 1;
+  };
+  const found = {};
+  const add = (label, raw) => {
+    found[label] = (found[label] || 0) + wordToQty(raw);
+  };
+  const mInsole = norm.match(/ទ្រនាប់(?:\s*ជើង)?\s*[:=x×]?\s*(\d+|មួយ|ពីរ|បី)?/i);
+  if (mInsole) add('ទ្រនាប់', mInsole[1]);
+  const mSock =
+    norm.match(/ស្រោមជើង\s*[:=x×]?\s*(\d+|មួយ|ពីរ|បី)?/i) ||
+    norm.match(/ស្រោម(?!ជើង)\s*[:=x×]?\s*(\d+|មួយ|ពីរ|បី)?/i);
+  if (mSock) add('ស្រោម', mSock[1]);
+  const mHeel = norm.match(/កែង\s*[:=x×]?\s*(\d+|មួយ|ពីរ|បី)?/i);
+  if (mHeel) add('កែង', mHeel[1]);
+  return Object.entries(found).map(([name, qty]) => ({ name, qty, unitPrice: 0.5 }));
+}
+
+function formatAccessorySuffix(accList = []) {
+  if (!Array.isArray(accList) || accList.length === 0) return '';
+  const merged = {};
+  for (const a of accList) {
+    const k = String(a?.name || '').trim();
+    const q = Number(a?.qty) || 0;
+    const up = Number(a?.unitPrice) || 0.5;
+    if (!k || q <= 0) continue;
+    if (!merged[k]) merged[k] = { name: k, qty: 0, total: 0 };
+    merged[k].qty += q;
+    merged[k].total += q * up;
+  }
+  const parts = Object.values(merged).map((x) => {
+    const pStr = Number.isInteger(x.total) ? String(x.total) : x.total.toFixed(1);
+    return `+${x.name} ${x.qty} (${pStr})`;
+  });
+  return parts.length > 0 ? ' ' + parts.join(' ') : '';
+}
+
 async function finalizePendingTelegramOrder({ bot, pending }) {
   const {
     storeId,
@@ -1368,6 +1416,7 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
   const nextNum = prevCount + 1;
   db.counters[dailyCounterKey] = nextNum;
 
+  const orderAccessories = parseAccessoryInfo(pending.rawOrderText || pending.customerOrderNote || '', productName);
   const orderId = `TG-${Math.abs(chatId)}-${nextNum}-${Date.now().toString().slice(-4)}`;
 
   db.orders.push({
@@ -1385,6 +1434,7 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
     size: result.size,
     color: result.color,
     qty,
+    accessories: orderAccessories,
     location: result.location,
     status: 'Pending',
     createdAt: new Date().toISOString(),
@@ -1551,13 +1601,32 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
         .reduce((s, o) => s + (Number(o.price) || 0), 0);
     }
 
+    const todayLocalGrp = (Array.isArray(db.orders) ? db.orders : []).filter(
+      (o) =>
+        (o.storeId || DEFAULT_STORE_ID) === storeId &&
+        String(o.chatId) === String(chatId) &&
+        String(o.status || 'Pending').toLowerCase() !== 'cancelled' &&
+        toPhnomPenhDateKey(new Date(o.createdAt || o.created_at || o.timestamp || Date.now())) === todayKeyPP
+    );
+    const groupAccessories = [];
+    let sawCurrentAcc = false;
+    for (const o of todayLocalGrp) {
+      if (o.orderId === orderId) sawCurrentAcc = true;
+      if (Array.isArray(o.accessories)) groupAccessories.push(...o.accessories);
+    }
+    if (!sawCurrentAcc && orderAccessories.length > 0) {
+      groupAccessories.push(...orderAccessories);
+    }
+    const accSuffix = formatAccessorySuffix(orderAccessories);
+    const groupAccSuffix = formatAccessorySuffix(groupAccessories);
+
     const isSelfPickupOrder =
       Boolean(result.is_self_pickup) ||
       /មកយកដល់ហាង|ទៅយកខ្លួនឯង|មកយកខ្លួនឯង|យកទុកឱ្យ|យកទុកអោយ|self.?pickup/i.test(String(result.location || ''));
     reply =
-      `🛍️ ទទួលការកុម្ម៉ង់ **${qty} ទំនិញ**\n` +
-      `⏳ កត់ត្រាកុម្ម៉ង់ **#${nextNum}** រួចរាល់${isSelfPickupOrder ? ' (🏪 មកយកដល់ហាង)' : ''}\n` +
-      `📦 ចំនួនសរុប៖ **${groupTotalItems} ទំនិញ**\n` +
+      `🛍️ ទទួលការកុម្ម៉ង់ **${qty} ទំនិញ${accSuffix}**\n` +
+      `⏳ កុម្ម៉ង់សរុប **#${nextNum}** រួចរាល់${isSelfPickupOrder ? ' (🏪 មកយកដល់ហាង)' : ''}\n` +
+      `📦 ចំនួនសរុប៖ **${groupTotalItems} ទំនិញ${groupAccSuffix}**\n` +
       `━━━━━━━━━━━━━━━━━━`;
   }
   if (replyToMessageId) {
@@ -2603,6 +2672,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         priceBreakdownMatch,
         hasStatedPrice,
         customerOrderNote,
+        rawOrderText: text || '',
       };
 
       const dupOrder = await findDuplicateTelegramOrder({
@@ -3367,6 +3437,15 @@ function enqueueChatTask(chatId, fn) {
     }
 
     if (photoMsgs.length >= 2) {
+      // If all photos belong to the same Telegram album (media_group_id) and only 1 has text/caption
+      // (e.g. 1 shoe + 1 insole/sock accessory, or 2 angles of 1 shoe), process as 1 single order!
+      const mgIds = new Set(photoMsgs.map((m) => m.media_group_id).filter(Boolean));
+      const captionedPhotos = photoMsgs.filter((m) => String(m.caption || m.text || '').trim().length > 0);
+      if (mgIds.size === 1 && photoMsgs.every((m) => m.media_group_id) && captionedPhotos.length === 1) {
+        const mergedAlbum = captionedPhotos[0];
+        enqueueMessage(mergedAlbum);
+        return;
+      }
       // Pair any captionless photo with an immediately following text-only message (e.g. Photo1 -> Text1, Photo2 -> Text2)
       for (let i = 0; i < list.length; i++) {
         const cur = list[i];
