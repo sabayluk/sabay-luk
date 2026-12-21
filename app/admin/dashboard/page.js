@@ -21426,36 +21426,73 @@ export default function UnifiedAdminDashboard() {
 
   // ⭐️ ផ្ទាំងប្រវត្តិការបញ្ជាទិញ FULL OPTION (ORDERS HISTORY VIEW WITH DATE PICKER & ITEMS BREAKDOWN) ⭐️
   const OrdersView = () => {
-    // ⭐️ គណនាកាលបរិច្ឆេទថ្ងៃនេះ និងម្សិលមិញ (Local Timezone Cambodia UTC+7) ⭐️
+    // ⭐️ គណនាកាលបរិច្ឆេទថ្ងៃនេះ និងម្សិលមិញ (Fast Local Date Helper - zero iOS Safari Intl lag) ⭐️
+    const formatYMD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const now = new Date();
-    const todayStr = now.toLocaleDateString('en-CA');
+    const todayStr = formatYMD(now);
     const yesterday = new Date(now.getTime() - 86400000);
-    const yesterdayStr = yesterday.toLocaleDateString('en-CA');
+    const yesterdayStr = formatYMD(yesterday);
     const sevenDaysAgo = new Date(now.getTime() - 7 * 86400000);
-    const sevenDaysAgoStr = sevenDaysAgo.toLocaleDateString('en-CA');
+    const sevenDaysAgoStr = formatYMD(sevenDaysAgo);
     const monthStartStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
 
+    const orderDateKeyCache = new Map();
     const getOrderDateKey = (order) => {
+      if (!order) return '';
+      const cacheKey = order.order_id || order.id;
+      if (cacheKey != null && orderDateKeyCache.has(cacheKey)) return orderDateKeyCache.get(cacheKey);
+      let key = '';
       if (order.created_at) {
-        try {
-          const d = new Date(order.created_at);
-          if (!isNaN(d.getTime())) return d.toLocaleDateString('en-CA');
-        } catch (_) {}
+        const d = new Date(order.created_at);
+        if (!isNaN(d.getTime())) key = formatYMD(d);
       }
-      if (order.date) return String(order.date).slice(0, 10);
-      return '';
+      if (!key && order.date) key = String(order.date).slice(0, 10);
+      if (cacheKey != null) orderDateKeyCache.set(cacheKey, key);
+      return key;
     };
+
+    // ⭐️ Pre-bucket orders by date|phone for O(1) duplicate detection (eliminates O(N²) mobile freeze) ⭐️
+    const normPhoneFast = (ph) => String(ph || '').replace(/[\s\-()+]/g, '').trim();
+    const normAddrFast = (addr) => String(addr || '').replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const ordersByDatePhone = new Map();
+    const activeOrdersArr = realOrders || [];
+    for (let i = 0; i < activeOrdersArr.length; i++) {
+      const o = activeOrdersArr[i];
+      if (!o || o.status === 'Cancelled' || o.status === 'Refunded') continue;
+      const dKey = getOrderDateKey(o);
+      const ph = normPhoneFast(o.phone || o.phone_number);
+      if (!dKey || !ph || ph.length < 6) continue;
+      const bucketKey = `${dKey}|${ph}`;
+      let list = ordersByDatePhone.get(bucketKey);
+      if (!list) {
+        list = [];
+        ordersByDatePhone.set(bucketKey, list);
+      }
+      list.push(o);
+    }
+
+    // ⭐️ O(1) product lookup maps for OrdersView summaries ⭐️
+    const orderProdById = new Map();
+    const orderProdBySku = new Map();
+    for (let i = 0; i < currentStoreProducts.length; i++) {
+      const p = currentStoreProducts[i];
+      if (!p) continue;
+      if (p.id != null) orderProdById.set(String(p.id), p);
+      if (p.sku) orderProdBySku.set(String(p.sku), p);
+    }
 
     // ⭐️ ត្រួតពិនិត្យការកុម្ម៉ង់ជាន់គ្នាក្នុងថ្ងៃតែ ១ (៣ ចំណុច៖ លេខទូរសព្ទ + ទីតាំង + ម៉ូត/ទំហំ) ⭐️
     const getDuplicateOrderMatches = (targetOrder) => {
       if (!targetOrder || targetOrder.status === 'Cancelled' || targetOrder.status === 'Refunded') return [];
       const targetDate = getOrderDateKey(targetOrder);
-      const normPhone = (ph) => String(ph || '').replace(/[\s\-()+]/g, '').trim();
-      const normAddr = (addr) => String(addr || '').replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const tPhone = normPhoneFast(targetOrder.phone || targetOrder.phone_number);
+      if (!targetDate || !tPhone || tPhone.length < 6) return [];
 
-      const tPhone = normPhone(targetOrder.phone || targetOrder.phone_number);
-      const tAddr = normAddr(targetOrder.delivery_address || targetOrder.address);
-      if (!targetDate || !tPhone || tPhone.length < 6 || !tAddr) return [];
+      const candidates = ordersByDatePhone.get(`${targetDate}|${tPhone}`);
+      if (!candidates || candidates.length < 2) return [];
+
+      const tAddr = normAddrFast(targetOrder.delivery_address || targetOrder.address);
+      if (!tAddr) return [];
 
       const tItems = (Array.isArray(targetOrder.items) ? targetOrder.items : [])
         .filter(it => it && !it.is_tax_meta && !it.is_delivery_meta && !it.is_pos_meta && !it.is_credit_settled_meta && (it.name || it.title));
@@ -21463,16 +21500,11 @@ export default function UnifiedAdminDashboard() {
 
       const tId = String(targetOrder.order_id || targetOrder.id);
 
-      return (realOrders || []).filter(other => {
-        if (!other || other.status === 'Cancelled' || other.status === 'Refunded') return false;
+      return candidates.filter(other => {
         const oId = String(other.order_id || other.id);
         if (oId === tId) return false;
-        if (getOrderDateKey(other) !== targetDate) return false;
 
-        const oPhone = normPhone(other.phone || other.phone_number);
-        if (!oPhone || oPhone !== tPhone) return false;
-
-        const oAddr = normAddr(other.delivery_address || other.address);
+        const oAddr = normAddrFast(other.delivery_address || other.address);
         if (!oAddr || oAddr !== tAddr) return false;
 
         const oItems = (Array.isArray(other.items) ? other.items : [])
@@ -21602,7 +21634,7 @@ export default function UnifiedAdminDashboard() {
           if (!it || it.is_tax_meta || it.is_delivery_meta || it.is_pos_meta || (!it.name && !it.title)) return;
           
           // ⭐️ កំណត់សម្គាល់ម៉ូដទំនិញតាម ID និង SKU (ការពារមិនឱ្យម៉ូដខុសគ្នា ច្រឡំបញ្ចូលគ្នាតែមួយ)
-          const matchedProd = currentStoreProducts.find(p => String(p.id) === String(it.id) || (p.sku && it.sku && p.sku === it.sku));
+          const matchedProd = (it.id != null && orderProdById.get(String(it.id))) || (it.sku && orderProdBySku.get(String(it.sku))) || null;
           const prodId = it.id || it.product_id || matchedProd?.id || it.name;
           const sku = it.sku || matchedProd?.sku || '';
           const key = `${prodId}_${it.size || ''}_${it.color || ''}`;
