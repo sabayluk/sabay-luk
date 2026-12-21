@@ -2368,7 +2368,8 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
   };
 
   const directAddToCart = (product) => {
-    if (product.stock_qty <= 0) {
+    const canOversell = Boolean(storeSettings?.allowNegativeStock);
+    if (!canOversell && product.stock_qty <= 0) {
       alert('សូមអភ័យទោស ទំនិញនេះដាច់ស្តុកហើយ!');
       return;
     }
@@ -2386,7 +2387,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     setCart((prevCart) => {
       const existing = prevCart.find((item) => item.cartItemId === cartItemId);
       if (existing) {
-        if (existing.qty >= product.stock_qty) {
+        if (!canOversell && existing.qty >= product.stock_qty) {
           alert('ចំនួនក្នុងកន្ត្រកដល់កម្រិតស្តុកអតិបរមាហើយ!');
           return prevCart;
         }
@@ -2420,13 +2421,14 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     ) || currentProductVariants.find(v => v.size === modalSelectedSize) || currentProductVariants.find(v => v.color === modalSelectedColor);
 
     const availableStock = selectedVariant ? selectedVariant.stock_qty : selectedProductForVariant.stock_qty;
+    const canOversell = Boolean(storeSettings?.allowNegativeStock);
 
-    if (availableStock <= 0) {
+    if (!canOversell && availableStock <= 0) {
       alert(`ទំហំ [${modalSelectedSize}] នេះបានអស់ពីស្តុកហើយ! សូមជ្រើសរើសទំហំផ្សេង។`);
       return;
     }
 
-    if (modalQty > availableStock) {
+    if (!canOversell && modalQty > availableStock) {
       alert(`ស្តុកទំហំ [${modalSelectedSize}] មានត្រឹមតែ ${availableStock} ប៉ុណ្ណោះ!`);
       return;
     }
@@ -2439,7 +2441,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       const existing = prevCart.find((item) => item.cartItemId === cartItemId);
       if (existing) {
         const newQty = existing.qty + modalQty;
-        if (newQty > availableStock) {
+        if (!canOversell && newQty > availableStock) {
           alert(`ចំនួនទំនិញក្នុងកន្ត្រកលើសពីស្តុកដែលមាន (${availableStock})!`);
           return prevCart;
         }
@@ -2746,7 +2748,8 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
             .single();
 
           const prevVQty = vData ? vData.stock_qty : item.maxStock;
-          const newVQty = Math.max(0, prevVQty - item.qty);
+          const rawVQty = prevVQty - item.qty;
+          const newVQty = storeSettings?.allowNegativeStock ? rawVQty : Math.max(0, rawVQty);
 
           await supabase
             .from('product_variants')
@@ -2761,7 +2764,8 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
           .single();
 
         const prevPQty = pData ? pData.stock_qty : 0;
-        const newPQty = Math.max(0, prevPQty - item.qty);
+        const rawPQty = prevPQty - item.qty;
+        const newPQty = storeSettings?.allowNegativeStock ? rawPQty : Math.max(0, rawPQty);
 
         await supabase
           .from('products')
@@ -4947,24 +4951,27 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
                             {displayVariants.map((v, idx) => {
                               const isSelected = modalSelectedSize === v.size;
                               const isOut = v.stock_qty <= 0;
+                              const allowBackorder = Boolean(storeSettings?.allowNegativeStock);
 
                               return (
                                 <button
                                   key={v.id || idx}
                                   type="button"
-                                  disabled={isOut}
+                                  disabled={isOut && !allowBackorder}
                                   onClick={() => setModalSelectedSize(v.size)}
                                   className={`p-2.5 rounded-xl border text-center transition flex flex-col items-center justify-center cursor-pointer ${
                                     isSelected
                                       ? 'border-[#ff6a00] bg-orange-50/80 text-[#ff6a00] font-black ring-2 ring-[#ff6a00] shadow-xs'
-                                      : isOut
+                                      : isOut && !allowBackorder
                                       ? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed opacity-60'
+                                      : isOut && allowBackorder
+                                      ? 'border-amber-300 bg-amber-50/70 hover:border-amber-500 text-amber-900 font-bold'
                                       : 'border-gray-200 bg-white hover:border-orange-300 text-gray-800 font-bold'
                                   }`}
                                 >
                                   <span className="text-sm font-black">{v.size}</span>
-                                  <span className={`text-[10px] mt-0.5 ${isSelected ? 'text-[#ff6a00] font-bold' : isOut ? 'text-red-500' : 'text-gray-400'}`}>
-                                    {isOut ? 'អស់ស្តុក' : `នៅសល់: ${v.stock_qty}`}
+                                  <span className={`text-[10px] mt-0.5 ${isSelected ? 'text-[#ff6a00] font-bold' : isOut ? (allowBackorder ? 'text-amber-700' : 'text-red-500') : 'text-gray-400'}`}>
+                                    {isOut ? (allowBackorder ? `ជំពាក់ (${v.stock_qty})` : 'អស់ស្តុក') : `នៅសល់: ${v.stock_qty}`}
                                   </span>
                                 </button>
                               );

@@ -132,10 +132,23 @@ html.dark body {
 html {
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: none;
 }
 
 button, a, input, select, textarea {
   touch-action: manipulation;
+}
+
+.mobile-scroll-smooth {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+@media (max-width: 767px) {
+  .mobile-card-opt {
+    content-visibility: auto;
+    contain-intrinsic-size: 160px 230px;
+  }
 }
 
 .pb-safe {

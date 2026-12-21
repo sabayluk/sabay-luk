@@ -1499,10 +1499,11 @@ export default function UnifiedAdminDashboard() {
   // ⭐️ State សម្រាប់រុញបើក/បិទ Sidebar (Collapsible Admin Sidebar)
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => {
     if (typeof window !== 'undefined') {
+      if (window.innerWidth < 768) return false;
       const saved = localStorage.getItem('sabay_admin_sidebar_open');
       if (saved !== null) return saved === 'true';
     }
-    return true; // Default: បើក
+    return true; // Default: បើកលើ Desktop
   });
 
   const toggleSidebar = () => {
@@ -4274,7 +4275,9 @@ export default function UnifiedAdminDashboard() {
     // ================= ប្រព័ន្ធ POS STATES កម្រិតស្តង់ដារ =================
   const [posCart, setPosCart] = useState([]);
   const [posSearch, setPosSearch] = useState('');
+  const [posVisibleLimit, setPosVisibleLimit] = useState(40);
   const [posCategory, setPosCategory] = useState('all');
+  useEffect(() => { setPosVisibleLimit(40); }, [posSearch, posCategory]);
   const [discount, setDiscount] = useState(0);
   const [discountType, setDiscountType] = useState('%');
   const [holdOrders, setHoldOrders] = useState([]);
@@ -7968,8 +7971,8 @@ export default function UnifiedAdminDashboard() {
 
   // ១. ពេលចុចលើទំនិញក្នុង POS (ទាញទាំង Variants និង Fallback ទំនិញចាស់)
   const handleProductClick = async (product) => {
-    if (product.stock_qty <= 0) {
-      alert('❌ ផលិតផលនេះអស់ពីស្តុកហើយ (Out of Stock)!');
+    if (product.stock_qty <= 0 && !storeSettings?.allowNegativeStock) {
+      alert('❌ ផលិតផលនេះអស់ពីស្តុកហើយ (Out of Stock)!\n\n💡 ប្រសិនបើមានអីវ៉ាន់ក្រៅហើយចង់ចេញវិក្កយបត្រភ្លាមៗ សូមបើកប៊ូតុង "📦 ជំពាក់ស្តុក" នៅខាងលើ POS។');
       return;
     }
 
@@ -8045,13 +8048,14 @@ export default function UnifiedAdminDashboard() {
     ) || currentProductVariants.find(v => v.size === modalSelectedSize) || currentProductVariants[0];
     const variantId = matchedVariant && !matchedVariant.isLegacy ? matchedVariant.id : null;
     const maxStock = matchedVariant ? matchedVariant.stock_qty : selectedProductForVariant.stock_qty;
+    const canOversell = Boolean(storeSettings?.allowNegativeStock);
 
-    if (maxStock <= 0) {
+    if (!canOversell && maxStock <= 0) {
       alert('❌ ទំហំនេះអស់ពីស្តុកហើយ!');
       return;
     }
 
-    if (modalQty > maxStock) {
+    if (!canOversell && modalQty > maxStock) {
       alert(`❌ ចំនួនលើសស្តុកដែលមាន (ស្តុកនៅសល់ ${maxStock})!`);
       return;
     }
@@ -8063,7 +8067,7 @@ export default function UnifiedAdminDashboard() {
       const existing = prev.find(item => item.cartItemId === cartItemId);
       if (existing) {
         const newQty = existing.qty + modalQty;
-        if (newQty > maxStock) {
+        if (!canOversell && newQty > maxStock) {
           alert(`❌ មិនអាចបន្ថែមបានទេ! ចំនួនសរុបក្នុងកន្រ្តកលើសស្តុក (${maxStock})។`);
           return prev;
         }
@@ -8099,8 +8103,9 @@ export default function UnifiedAdminDashboard() {
           : `${product.id}_${variant.size || 'nosize'}_${variant.color || 'nocolor'}_${posPriceMode}`)
       : `${product.id}_base_${posPriceMode}`;
     const maxStock = variant ? variant.stock_qty : product.stock_qty;
+    const canOversell = Boolean(storeSettings?.allowNegativeStock);
 
-    if (maxStock <= 0) {
+    if (!canOversell && maxStock <= 0) {
       alert('❌ ទំហំ ឬទំនិញនេះអស់ពីស្តុកហើយ!');
       return;
     }
@@ -8108,7 +8113,7 @@ export default function UnifiedAdminDashboard() {
     setPosCart(prev => {
       const existing = prev.find(item => item.cartItemId === cartItemId);
       if (existing) {
-        if (existing.qty >= maxStock) {
+        if (!canOversell && existing.qty >= maxStock) {
           alert(`❌ មិនអាចបន្ថែមបានទេ! ស្តុកទំហំនេះមានត្រឹមតែ ${maxStock} ប៉ុណ្ណោះ។`);
           return prev;
         }
@@ -8271,10 +8276,11 @@ export default function UnifiedAdminDashboard() {
 
   // ៤. បង្កើន/បន្ថយចំនួនក្នុងកន្រ្តក
   const updatePosQty = (cartItemId, delta) => {
+    const canOversell = Boolean(storeSettings?.allowNegativeStock);
     setPosCart(prev => prev.map(item => {
       if (item.cartItemId === cartItemId) {
         const newQty = item.qty + delta;
-        if (newQty > item.maxStock) {
+        if (!canOversell && newQty > item.maxStock) {
           alert(`❌ ចំនួនលើសស្តុកដែលមាន (នៅសល់ ${item.maxStock})!`);
           return item;
         }
@@ -8730,7 +8736,8 @@ export default function UnifiedAdminDashboard() {
             if (item.variantId) {
               const { data: vData } = await supabase.from('product_variants').select('stock_qty').eq('id', item.variantId).single();
               const prevVQty = vData ? vData.stock_qty : item.maxStock;
-              const newVQty = Math.max(0, prevVQty - item.qty);
+              const rawVQty = prevVQty - item.qty;
+              const newVQty = storeSettings?.allowNegativeStock ? rawVQty : Math.max(0, rawVQty);
               await supabase.from('product_variants').update({ stock_qty: newVQty }).eq('id', item.variantId);
             }
             const res = await supabase.from('products').select('stock_qty, low_stock_alert, name, sku, category, price').eq('id', item.id).single();
@@ -8741,7 +8748,8 @@ export default function UnifiedAdminDashboard() {
         }
 
         const prevPQty = pData ? (pData.stock_qty ?? 0) : (localProd ? (Number(localProd.stock_qty) || 0) : item.qty);
-        const newPQty = Math.max(0, prevPQty - item.qty);
+        const rawPQty = prevPQty - item.qty;
+        const newPQty = storeSettings?.allowNegativeStock ? rawPQty : Math.max(0, rawPQty);
 
         stockAdjustments.push({ productId: item.id, variantId: item.variantId || null, qty: item.qty });
 
@@ -8750,7 +8758,11 @@ export default function UnifiedAdminDashboard() {
           const updated = prevProds.map(p => {
             if (p.id !== item.id) return p;
             const nextVariants = Array.isArray(p.product_variants) && item.variantId
-              ? p.product_variants.map(v => v.id === item.variantId ? { ...v, stock_qty: Math.max(0, (Number(v.stock_qty) || 0) - item.qty) } : v)
+              ? p.product_variants.map(v => {
+                  if (v.id !== item.variantId) return v;
+                  const rawNextV = (Number(v.stock_qty) || 0) - item.qty;
+                  return { ...v, stock_qty: storeSettings?.allowNegativeStock ? rawNextV : Math.max(0, rawNextV) };
+                })
               : p.product_variants;
             const computedQty = Array.isArray(nextVariants) && nextVariants.length > 0 && item.variantId
               ? nextVariants.reduce((sum, v) => sum + (Number(v.stock_qty) || 0), 0)
@@ -36439,7 +36451,7 @@ export default function UnifiedAdminDashboard() {
     });
 
     return (
-      <div className="flex flex-col lg:flex-row h-full animate-in fade-in bg-gray-100 -m-3 sm:-m-6 md:m-0 pb-20 lg:pb-0 relative overflow-hidden">
+      <div className="flex flex-col lg:flex-row h-full animate-in fade-in bg-gray-100 -m-3 sm:-m-6 md:m-0 pb-0 relative overflow-hidden">
         
         {/* ផ្នែកខាងឆ្វេង: បញ្ជីទំនិញ និង Categories */}
         <div className="flex-1 min-w-0 flex flex-col h-full p-2.5 sm:p-4 lg:px-5 lg:pt-4 lg:pb-2 min-h-0">
@@ -36706,6 +36718,21 @@ export default function UnifiedAdminDashboard() {
               </button>
             </div>
 
+            {/* 📦 TOGGLE អនុញ្ញាតឱ្យជំពាក់ស្តុក (Allow Negative Stock / Backorder) */}
+            <button
+              type="button"
+              onClick={() => updateStoreSettingsImmediate({ allowNegativeStock: !storeSettings?.allowNegativeStock })}
+              title="បើកដើម្បីអនុញ្ញាតឱ្យលក់ និងចេញវិក្កយបត្រភ្លាមៗទោះស្តុក 0 (ជំពាក់ស្តុក)"
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black transition flex items-center gap-1.5 cursor-pointer border shrink-0 shadow-xs ${
+                storeSettings?.allowNegativeStock
+                  ? 'bg-amber-500 text-white border-amber-600 shadow-amber-500/25'
+                  : 'bg-white text-slate-600 border-gray-200 hover:bg-amber-50 hover:text-amber-700 hover:border-amber-300'
+              }`}
+            >
+              <span>📦</span>
+              <span>{storeSettings?.allowNegativeStock ? 'ជំពាក់ស្តុក: ON' : 'ជំពាក់ស្តុក: OFF'}</span>
+            </button>
+
             <div className="w-52 xl:w-64 relative shrink-0">
               <input
                 ref={searchInputRef}
@@ -36810,7 +36837,7 @@ export default function UnifiedAdminDashboard() {
 
 
           {/* Product Grid */}
-          <div className="flex-1 overflow-y-auto pr-1 sm:pr-2 pb-24 sm:pb-28 lg:pb-3">
+          <div className="flex-1 overflow-y-auto mobile-scroll-smooth pr-1 sm:pr-2 pb-16 sm:pb-16 lg:pb-3">
             {filteredProducts.length === 0 ? (
               <div className="h-full min-h-[350px] flex flex-col items-center justify-center text-center p-8 bg-white/70 rounded-3xl border-2 border-dashed border-gray-200">
                 <div className="w-16 h-16 rounded-3xl bg-blue-50 text-blue-600 flex items-center justify-center text-3xl mb-3 shadow-inner">
@@ -36836,9 +36863,11 @@ export default function UnifiedAdminDashboard() {
                 )}
               </div>
             ) : (
+            <>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3.5 lg:gap-4">
-              {filteredProducts.map(product => {
+              {filteredProducts.slice(0, posVisibleLimit).map(product => {
                 const isOutOfStock = product.stock_qty <= 0;
+                const allowBackorder = Boolean(storeSettings?.allowNegativeStock);
                 const inCartQty = posCart
                   .filter(it => it.id === product.id)
                   .reduce((s, it) => s + (it.quantity || 1), 0);
@@ -36847,22 +36876,24 @@ export default function UnifiedAdminDashboard() {
                   <div 
                     key={product.id} 
                     onClick={() => handleProductClick(product)} 
-                    className={`bg-white p-2.5 sm:p-3 rounded-2xl shadow-xs hover:shadow-lg cursor-pointer border-2 transition-all transform active:scale-[0.97] hover:-translate-y-0.5 flex flex-col relative select-none ${
-                      isOutOfStock 
+                    className={`mobile-card-opt bg-white p-2.5 sm:p-3 rounded-2xl shadow-xs hover:shadow-lg cursor-pointer border-2 transition-transform duration-150 active:scale-[0.98] flex flex-col relative select-none ${
+                      isOutOfStock && !allowBackorder
                         ? 'opacity-50 border-gray-200 grayscale' 
                         : inCartQty > 0 
                         ? 'border-blue-500 shadow-md ring-2 ring-blue-100' 
+                        : isOutOfStock && allowBackorder
+                        ? 'border-amber-300 hover:border-amber-500'
                         : 'border-transparent hover:border-blue-400'
                     }`}
                   >
                     <div className="aspect-square bg-gray-100 rounded-xl mb-2 sm:mb-2.5 overflow-hidden relative">
                       {product.image_url ? (
-                        <img src={product.image_url} className="w-full h-full object-cover" alt="" />
+                        <img src={product.image_url} loading="lazy" decoding="async" className="w-full h-full object-cover" alt="" />
                       ) : (
                         <span className="absolute inset-0 flex justify-center items-center text-gray-400 text-xs">គ្មានរូប</span>
                       )}
-                      <span className={`absolute top-1.5 right-1.5 text-white text-[9px] sm:text-[10px] px-1.5 py-0.5 rounded-md font-bold shadow-xs ${isOutOfStock ? 'bg-red-600' : 'bg-black/70'}`}>
-                        {isOutOfStock ? 'អស់ស្តុក' : `ស្តុក: ${product.stock_qty}`}
+                      <span className={`absolute top-1.5 right-1.5 text-white text-[9px] sm:text-[10px] px-1.5 py-0.5 rounded-md font-bold shadow-xs ${isOutOfStock ? (allowBackorder ? 'bg-amber-600' : 'bg-red-600') : 'bg-black/70'}`}>
+                        {isOutOfStock ? (allowBackorder ? `ជំពាក់ (${product.stock_qty})` : 'អស់ស្តុក') : `ស្តុក: ${product.stock_qty}`}
                       </span>
 
                       {/* ⭐️ IN-CART QUANTITY BADGE (Standard POS indicator) ⭐️ */}
@@ -36923,6 +36954,18 @@ export default function UnifiedAdminDashboard() {
                 );
               })}
             </div>
+            {filteredProducts.length > posVisibleLimit && (
+              <div className="mt-4 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setPosVisibleLimit(prev => prev + 40)}
+                  className="px-5 py-2.5 rounded-2xl bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 font-black text-xs shadow-xs active:scale-95 transition cursor-pointer"
+                >
+                  ⬇️ បង្ហាញបន្ថែម ({filteredProducts.length - posVisibleLimit} មុខទៀត)
+                </button>
+              </div>
+            )}
+            </>
             )}
           </div>
         </div>
@@ -37878,24 +37921,27 @@ export default function UnifiedAdminDashboard() {
                           <div className="grid grid-cols-4 gap-2.5 max-h-48 overflow-y-auto pr-1">
                             {displayVariants.map((v, idx) => {
                               const isOutOfStock = v.stock_qty <= 0;
+                              const allowBackorder = Boolean(storeSettings?.allowNegativeStock);
                               const isSelected = modalSelectedSize === v.size;
                               return (
                                 <button
                                   key={v.id || idx}
                                   type="button"
-                                  disabled={isOutOfStock}
+                                  disabled={isOutOfStock && !allowBackorder}
                                   onClick={() => setModalSelectedSize(v.size)}
                                   className={`p-2.5 rounded-xl border-2 flex flex-col items-center justify-center transition cursor-pointer ${
-                                    isOutOfStock
+                                    isOutOfStock && !allowBackorder
                                       ? 'bg-gray-100 border-gray-200 opacity-40 cursor-not-allowed'
                                       : isSelected
                                       ? 'border-blue-600 bg-blue-600 text-white shadow-md scale-102 ring-2 ring-blue-300'
+                                      : isOutOfStock && allowBackorder
+                                      ? 'border-amber-300 bg-amber-50/70 text-amber-900 hover:border-amber-500'
                                       : 'border-gray-200 bg-white text-gray-800 hover:border-blue-300'
                                   }`}
                                 >
                                   <span className="text-sm font-black">{v.size}</span>
-                                  <span className={`text-[10px] font-bold mt-0.5 ${isSelected ? 'text-blue-100' : isOutOfStock ? 'text-red-500' : 'text-gray-400'}`}>
-                                    {isOutOfStock ? 'អស់' : `សល់: ${v.stock_qty}`}
+                                  <span className={`text-[10px] font-bold mt-0.5 ${isSelected ? 'text-blue-100' : isOutOfStock ? (allowBackorder ? 'text-amber-700' : 'text-red-500') : 'text-gray-400'}`}>
+                                    {isOutOfStock ? (allowBackorder ? `ជំពាក់ (${v.stock_qty})` : 'អស់') : `សល់: ${v.stock_qty}`}
                                   </span>
                                 </button>
                               );
@@ -47220,7 +47266,7 @@ export default function UnifiedAdminDashboard() {
       {/* Modern Sleek Sidebar (Slide-over drawer on mobile, relative on desktop) */}
       <aside className={`${isSidebarOpen ? 'w-72 translate-x-0' : 'w-0 -translate-x-full overflow-hidden opacity-0 pointer-events-none'} transition-all duration-300 ease-in-out bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white flex flex-col shadow-2xl z-50 md:z-30 shrink-0 h-full border-r border-slate-800/60 fixed inset-y-0 left-0 md:relative`}>
         {/* Sidebar Header (Luxury Brand & Workspace Badge) */}
-        <div className="p-3.5 border-b border-slate-800/80 flex items-center justify-between gap-3 bg-slate-950/80">
+        <div className="p-3.5 pt-safe md:pt-3.5 border-b border-slate-800/80 flex items-center justify-between gap-3 bg-slate-950/80">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             {/* Luxury Logo / Brand Avatar Frame */}
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-slate-800 via-slate-850 to-slate-900 border border-slate-700/90 p-1 flex items-center justify-center shrink-0 shadow-lg shadow-black/40 relative overflow-hidden group">
@@ -47691,16 +47737,19 @@ export default function UnifiedAdminDashboard() {
       )}
 
       {/* Main Content */}
-      <main className={`flex-1 overflow-y-auto bg-gray-50 h-full relative ${
-        activeTab === 'pos' ? 'p-3 sm:p-6 md:p-0 pb-28 md:pb-0' : 'p-3 sm:p-6 md:p-10 pb-28 md:pb-10'
+      <main className={`flex-1 bg-gray-50 h-full relative mobile-scroll-smooth ${
+        activeTab === 'pos' ? 'overflow-hidden md:overflow-y-auto p-3 sm:p-6 md:p-0 pb-0 md:pb-0' : 'overflow-y-auto p-3 sm:p-6 md:p-10 pb-28 md:pb-10'
       }`}>
         {/* ⭐️ MOBILE APP HEADER BAR (Sticky Top Bar on Mobile) ⭐️ */}
-        <div className="md:hidden sticky top-0 -mt-3 -mx-3 mb-3 z-30 bg-slate-950/95 backdrop-blur-md border-b border-slate-800/80 px-3.5 py-2.5 flex items-center justify-between text-white shadow-md">
+        <div className="md:hidden sticky top-0 -mt-3 -mx-3 mb-3 z-30 bg-slate-950 border-b border-slate-800/80 px-3.5 pb-2.5 pt-safe flex items-center justify-between text-white shadow-md">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={() => setIsSidebarOpen(true)}
-              className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 text-white flex items-center justify-center text-sm shrink-0 active:scale-95 transition cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsSidebarOpen(true);
+              }}
+              className="relative z-10 w-10 h-10 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 text-white flex items-center justify-center text-base shrink-0 active:scale-95 transition cursor-pointer"
               title="បើកម៉ឺនុយ"
             >
               ☰
@@ -47879,44 +47928,6 @@ export default function UnifiedAdminDashboard() {
             </div>
           );
         })()}
-
-        {/* 💡 NOTICE & GUIDE TO SWITCH FROM APP WINDOW TO FULL CHROME BROWSER WITH TABS 💡 */}
-        {isAppWindow && (
-          <div className="mb-4 p-3.5 rounded-2xl bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xl border-2 border-blue-500/40 animate-in slide-in-from-top-2">
-            <div className="flex items-center gap-3">
-              <span className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center text-xl shrink-0">
-                🌐
-              </span>
-              <div className="text-xs">
-                <span className="font-black text-amber-300 block text-sm">
-                  💡 បច្ចុប្បន្នកំពុងដំណើរការជាផ្ទាំង App (គ្មាន Tab របស់ Browser):
-                </span>
-                <p className="text-[11px] text-slate-200 mt-0.5 leading-relaxed">
-                  ដើម្បីឱ្យ Dashboard និងទំព័រមុខហាង <b>ជាប់ Tab គ្នាក្នុង Google Chrome / Edge តែមួយ</b>៖ សូមក្រឡេកមើលជ្រុងខាងលើស្តាំដៃបង្អស់នៃផ្ទាំងនេះ ចុចសញ្ញាចុចបី <b>(⋮)</b> រួចរើសយក <b>«Open in Chrome»</b>!
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                const url = window.location.href;
-                if (navigator.clipboard) {
-                  navigator.clipboard.writeText(url);
-                  setToastNotification('📋 បានចម្លង Link Dashboard! សូមបើកកម្មវិធី Google Chrome ធម្មតា រួច Paste (Ctrl+V) ដើម្បីប្រើជាមួយ Tabs ជាប់គ្នា។');
-                  setTimeout(() => setToastNotification(null), 6000);
-                }
-              }}
-              className="px-4 py-2.5 rounded-xl bg-white text-slate-900 hover:bg-amber-100 font-black text-xs transition shadow-md shrink-0 flex items-center gap-1.5 cursor-pointer active:scale-95"
-            >
-              <span>📋</span>
-              <span>ចម្លង Link បើកក្នុង Chrome</span>
-            </button>
-          </div>
-        )}
-
-
-
-
 
         {/* ⭐️ TOP STAFF STATUS & SWITCH BAR ⭐️ */}
         {/* 🚨 MASTER OWNER ALERT: INACTIVE STORES (>= 30 DAYS) 🚨 */}

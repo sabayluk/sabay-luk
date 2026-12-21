@@ -1,5 +1,5 @@
 // ⭐️ Service Worker for SABAY LUK - Offline POS & Cache First ⭐️
-const CACHE_NAME = 'sabay-luk-offline-v5';
+const CACHE_NAME = 'sabay-luk-offline-v6';
 
 const STATIC_ASSETS = [
   '/',

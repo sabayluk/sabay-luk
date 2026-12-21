@@ -42,7 +42,8 @@ export default function ChristmasThemeOverlay({ contained = false }) {
         <div className="absolute top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-red-600 via-emerald-500 to-amber-400 opacity-90 shadow-[0_0_12px_rgba(220,38,38,0.5)]" />
       )}
 
-      {/* Falling & swaying cute Christmas dolls, gifts & snowflakes */}
+      {/* Falling & swaying cute Christmas dolls, gifts & snowflakes (lighter on mobile to prevent GPU lag) */}
+      <div className="hidden md:block">
       {FLOATING_ITEMS.map((item) => (
         <span
           key={item.id}
@@ -65,6 +66,7 @@ export default function ChristmasThemeOverlay({ contained = false }) {
         <span className="text-base sm:text-lg">🎅</span>
         <span className="text-sm sm:text-base">🎁</span>
         <span className="hidden sm:inline text-[10px] tracking-wide text-emerald-700">Merry Christmas</span>
+      </div>
       </div>
     </div>
   );
