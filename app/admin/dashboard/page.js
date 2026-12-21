@@ -21042,8 +21042,9 @@ export default function UnifiedAdminDashboard() {
         .subscribe();
     } catch {}
 
-    // Fallback poll every 6 seconds in case Realtime WebSocket drops
+    // Fallback poll every 30 seconds (paused while tab is hidden) in case Realtime WebSocket drops
     const pollTimer = setInterval(async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const sinceIso = new Date(autoPrintEnabledAtRef.current - 5000).toISOString();
         const { data: recentOrders } = await supabase
@@ -21059,7 +21060,7 @@ export default function UnifiedAdminDashboard() {
           }
         }
       } catch {}
-    }, 6000);
+    }, 30000);
 
     return () => {
       clearInterval(pollTimer);
@@ -21193,9 +21194,15 @@ export default function UnifiedAdminDashboard() {
     };
 
     const checkLatestAlert = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
-        const { data } = await supabase.from('stores').select('settings').eq('id', sid).maybeSingle();
-        const alertObj = data?.settings?.latest_bank_voice_alert;
+        // Only fetch the tiny latest_bank_voice_alert JSON field (saves huge Supabase Egress!)
+        const { data } = await supabase
+          .from('stores')
+          .select('latest_alert:settings->latest_bank_voice_alert')
+          .eq('id', sid)
+          .maybeSingle();
+        const alertObj = data?.latest_alert;
         if (alertObj) handleAlertPayload(alertObj);
       } catch (_) {}
     };
@@ -21214,7 +21221,8 @@ export default function UnifiedAdminDashboard() {
       )
       .subscribe();
 
-    const pollTimer = setInterval(checkLatestAlert, 3000);
+    // Fallback poll every 30 seconds (Realtime handles instant <1s alerts)
+    const pollTimer = setInterval(checkLatestAlert, 30000);
 
     return () => {
       clearInterval(pollTimer);
