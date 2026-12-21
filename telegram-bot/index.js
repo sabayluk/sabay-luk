@@ -1400,6 +1400,14 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
     }
   }
   saveOrders(db);
+  // Mark cached photo as already used for an order so a follow-up confirmation voice won't create a duplicate order
+  const orderPhotoKey = `${storeId}:${chatId}`;
+  const cachedOrderPhoto = lastPhotoByChat.get(orderPhotoKey);
+  if (cachedOrderPhoto) {
+    cachedOrderPhoto.usedForOrder = true;
+    cachedOrderPhoto.orderNumber = nextNum;
+    lastPhotoByChat.set(orderPhotoKey, cachedOrderPhoto);
+  }
 
   if (userKey) {
     const pMap = customerProfilesByStore.get(storeId) || new Map();
@@ -2200,7 +2208,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         photoBase64 = await getFileBase64(bot, repliedPhoto.file_id);
       } else if (!photoBase64) {
         const recent = lastPhotoByChat.get(photoCacheKey);
-        if (recent && Date.now() - recent.time < 1 * 60 * 1000) {
+        if (recent && !recent.usedForOrder && Date.now() - recent.time < 1 * 60 * 1000) {
           photoBase64 = recent.base64;
         }
       }
@@ -2426,6 +2434,20 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         const senderFromId = msg.from?.id;
         if (msg.reply_to_message?.photo && repliedFromId && senderFromId && repliedFromId !== senderFromId) {
           console.log(`⏭️ [${storeId}] Ignoring voice reply from "${senderName}" to another user's photo in ${chatTitle}`);
+          return;
+        }
+        // If this same member already dropped an order in this group within the last 3 minutes,
+        // treat a follow-up voice-only message as confirmation/note rather than creating a duplicate Order #2
+        const recentSenderOrder = (Array.isArray(db.orders) ? db.orders : []).find((o) => {
+          if ((o.storeId || DEFAULT_STORE_ID) !== storeId) return false;
+          if (String(o.chatId) !== String(chatId)) return false;
+          if (String(o.status || '').toLowerCase() === 'cancelled') return false;
+          const oTime = new Date(o.createdAt || o.timestamp || 0).getTime();
+          if (!oTime || Date.now() - oTime > 3 * 60 * 1000) return false;
+          return String(o.senderName || '').trim() === String(senderName || '').trim();
+        });
+        if (recentSenderOrder) {
+          console.log(`⏭️ [${storeId}] Ignoring follow-up voice-only message from "${senderName}" after recent Order #${recentSenderOrder.orderNumber} in ${chatTitle}`);
           return;
         }
       }
