@@ -1362,7 +1362,7 @@ function formatAccessorySuffix(accList = []) {
   }
   const parts = Object.values(merged).map((x) => {
     const pStr = Number.isInteger(x.total) ? String(x.total) : x.total.toFixed(1);
-    return `+${x.name} ${x.qty} (${pStr})`;
+    return `+${x.name} ${x.qty} (${pStr}$)`;
   });
   return parts.length > 0 ? ' ' + parts.join(' ') : '';
 }
