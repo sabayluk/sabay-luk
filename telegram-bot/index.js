@@ -1324,7 +1324,9 @@ function parseAccessoryInfo(text = '', productName = '') {
   const khDigitMap = { '០': '0', '១': '1', '២': '2', '៣': '3', '៤': '4', '៥': '5', '៦': '6', '៧': '7', '៨': '8', '៩': '9' };
   const norm = `${text || ''} ${productName || ''}`
     .replace(/[០-៩]/g, (d) => khDigitMap[d] || d)
-    .replace(/ទ្រនាប់កែង/gi, 'ទ្រនាប់');
+    .replace(/ទ្រនាប់កែង/gi, 'ទ្រនាប់')
+    // Strip Khmer location/address/branch phrases that contain "កែង" (e.g. កំពង់ចម្លងកែង) or "ស្រោម"
+    .replace(/(?:កំពង់)?ចម្លងកែង|ផ្លូវកែង|កែងផ្លូវ|កែងបត់|កែងផ្សារ|កែងជ្រុង|បឹងកែង|កំពង់កែង|ភូមិកែង|ឃុំកែង|ស្រុកកែង|ស្រោមទូរស័ព្ទ/gi, ' ');
   const wordToQty = (v) => {
     if (!v) return 1;
     if (v === 'មួយ') return 1;
@@ -1343,7 +1345,8 @@ function parseAccessoryInfo(text = '', productName = '') {
     norm.match(/ស្រោមជើង\s*[:=x×]?\s*(\d+|មួយ|ពីរ|បី)?/i) ||
     norm.match(/ស្រោម(?!ជើង)\s*[:=x×]?\s*(\d+|មួយ|ពីរ|បី)?/i);
   if (mSock) add('ស្រោម', mSock[1]);
-  const mHeel = norm.match(/កែង\s*[:=x×]?\s*(\d+|មួយ|ពីរ|បី)?/i);
+  // Require standalone/order-context boundary before "កែង" so compound Khmer words never false-trigger
+  const mHeel = norm.match(/(?:^|[\s,+/•\-:;()]|ថែម|យក|ដាក់|និង)\s*កែង(?![ផផ្សជ])(?:\s*[:=x×]?\s*(\d+|មួយ|ពីរ|បី))?(?=$|[\s,+/•\-:;()\d])/i);
   if (mHeel) add('កែង', mHeel[1]);
   return Object.entries(found).map(([name, qty]) => ({ name, qty, unitPrice: 0.5 }));
 }
