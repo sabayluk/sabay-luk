@@ -4595,7 +4595,7 @@ async function startBankUserbotListener() {
         const db = loadOrders();
         const mapObj = db.orderByTgMsg && typeof db.orderByTgMsg === 'object' ? db.orderByTgMsg : {};
         const targetChannelChatId = cls === 'UpdateDeleteChannelMessages' && update.channelId
-          ? `-100${String(update.channelId)}`
+          ? `-100${String(update.channelId?.toString ? update.channelId.toString() : update.channelId)}`
           : null;
 
         let changed = false;
@@ -4664,9 +4664,28 @@ async function startBankUserbotListener() {
             }
           }
           if (botInst) {
+            // Recalculate remaining today's group total after removing this cancelled order
+            const todayKeyPP = toPhnomPenhDateKey(new Date());
+            const remainGrp = (Array.isArray(db.orders) ? db.orders : []).filter(
+              (o) =>
+                (o.storeId || DEFAULT_STORE_ID) === (info.storeId || DEFAULT_STORE_ID) &&
+                String(o.chatId) === String(info.chatId) &&
+                String(o.status || 'Pending').toLowerCase() !== 'cancelled' &&
+                toPhnomPenhDateKey(new Date(o.createdAt || o.created_at || o.timestamp || Date.now())) === todayKeyPP
+            );
+            const remainItems = remainGrp.reduce((s, o) => s + (Number(o.qty) || 1), 0);
+            const remainAcc = [];
+            for (const o of remainGrp) {
+              if (Array.isArray(o.accessories)) remainAcc.push(...o.accessories);
+            }
+            const remainAccSuffix = formatAccessorySuffix(remainAcc);
+
             const cancelTxt =
-              `❌ **កុម្ម៉ង់ #${info.orderNumber} ត្រូវបាន Cancel** (អ្នកផ្ញើបានលុបសារដើម)\n` +
-              `📦 ម៉ូត៖ ${info.productName || 'ទំនិញ'}${stockMsg}`;
+              `❌ **កុម្ម៉ង់ #${info.orderNumber} ត្រូវបាន Return / Cancel**\n` +
+              `(ភ្ញៀវ បានលុបការកុម្ម៉ង់ចេញវិញ)\n` +
+              `📦 ម៉ូត៖ ${info.productName || 'ទំនិញ'}${stockMsg}\n` +
+              `📉 ចំនួនសរុបនៅសល់៖ **${remainItems} ទំនិញ${remainAccSuffix}**`;
+            console.log(`🗑️ Auto-cancelled deleted order ${info.orderId} (#${info.orderNumber}) in chat ${info.chatId}`);
             let edited = false;
             if (info.botMessageId) {
               try {
