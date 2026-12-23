@@ -2735,7 +2735,13 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       await finalizePendingTelegramOrder({ bot, pending: pendingPayload });
     } else if (result.type === 'payment') {
       if (botConfig.enablePaymentSlipCheck === false) return;
+      if (hasVoice && !hasPhoto && !isPdfSlip) return;
       if (result.is_chat_screenshot_slip) return;
+      const cachedSlipPhoto = lastPhotoByChat.get(photoCacheKey);
+      if (cachedSlipPhoto) {
+        cachedSlipPhoto.usedForOrder = true;
+        lastPhotoByChat.set(photoCacheKey, cachedSlipPhoto);
+      }
 
       const db = loadOrders();
       db.usedSlips = db.usedSlips && typeof db.usedSlips === 'object' ? db.usedSlips : {};
