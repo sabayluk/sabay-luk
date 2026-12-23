@@ -2602,6 +2602,16 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
             .map((s) => s.trim())
             .filter((s) => /^(?:3[5-9]|4[0-7])$/.test(s))
         : [];
+      // Also detect multiple shoe sizes directly from raw order text (e.g. "យកលេខ44 តែដាក់តួ43" or "លេខ 41 42")
+      const khNumMap = { '០': '0', '១': '1', '២': '2', '៣': '3', '៤': '4', '៥': '5', '៦': '6', '៧': '7', '៨': '8', '៩': '9' };
+      const cleanedSizeText = String(text || '')
+        .replace(/[០-៩]/g, (d) => khNumMap[d] || d)
+        .replace(/\b0\d{7,9}\b/g, ' ')
+        .replace(/\$\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:\$|usd|ដុល្លារ?)/gi, ' ');
+      const textSizeMatches = !/ឬ|\bor\b/i.test(cleanedSizeText)
+        ? Array.from(cleanedSizeText.matchAll(/(?<!ផ្ទះ)(?:លេខ|size|ទំហំ|តួ)\s*[:៖]?\s*(3[5-9]|4[0-7])(?!\d)/gi)).map((m) => m[1])
+        : [];
+      const textSizeCount = textSizeMatches.length >= 2 ? textSizeMatches.length : 1;
       const bothPairBoost = /ទាំងពីរ|ទាំងពី(?!\S)|ទាំង\s*[2២]/i.test(text || '') ? 2 : 1;
       const eqMatches = Array.from(String(text || '').matchAll(/\b(?:3[5-9]|4[0-7])\s*[=x×]\s*(\d+)\b/gi));
       const eqTotalQty = eqMatches.reduce((s, m) => s + (Number(m[1]) || 0), 0);
@@ -2611,6 +2621,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         1,
         Number(result.qty) || 1,
         sizeParts.length > 1 ? sizeParts.length : 1,
+        textSizeCount,
         bothPairBoost,
         eqTotalQty,
         explicitPairQty
