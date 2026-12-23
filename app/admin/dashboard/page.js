@@ -1116,7 +1116,7 @@ export default function UnifiedAdminDashboard() {
         const compressed = await compressImage(file, 'product');
         const ext = compressed.name ? (compressed.name.split('.').pop() || 'jpg') : 'jpg';
         const fileName = `${Date.now()}.${ext}`;
-        const { error: uploadError } = await supabase.storage.from('products').upload(fileName, compressed);
+        const { error: uploadError } = await supabase.storage.from('products').upload(fileName, compressed, { cacheControl: '31536000', upsert: false });
         if (uploadError) throw uploadError;
         const { data: publicData } = supabase.storage.from('products').getPublicUrl(fileName);
         publicUrl = publicData.publicUrl;
@@ -9911,7 +9911,7 @@ export default function UnifiedAdminDashboard() {
         if (imgItem.file) {
           const ext = imgItem.file.name.split('.').pop() || 'jpg';
           const fileName = `prod_${Date.now()}_${i}_${Math.floor(100 + Math.random() * 900)}.${ext}`;
-          const { error: uploadErr } = await supabase.storage.from('products').upload(fileName, imgItem.file);
+          const { error: uploadErr } = await supabase.storage.from('products').upload(fileName, imgItem.file, { cacheControl: '31536000', upsert: false });
           if (uploadErr) throw uploadErr;
           const { data: pData } = supabase.storage.from('products').getPublicUrl(fileName);
           uploadedImageUrls.push(pData.publicUrl);
@@ -9927,7 +9927,7 @@ export default function UnifiedAdminDashboard() {
         if (dItem.file) {
           const ext = dItem.file.name.split('.').pop() || 'jpg';
           const fileName = `detail_${Date.now()}_${i}_${Math.floor(100 + Math.random() * 900)}.${ext}`;
-          const { error: dUploadErr } = await supabase.storage.from('products').upload(fileName, dItem.file);
+          const { error: dUploadErr } = await supabase.storage.from('products').upload(fileName, dItem.file, { cacheControl: '31536000', upsert: false });
           if (dUploadErr) throw dUploadErr;
           const { data: dData } = supabase.storage.from('products').getPublicUrl(fileName);
           uploadedDetailImageUrls.push(dData.publicUrl);
@@ -9940,7 +9940,7 @@ export default function UnifiedAdminDashboard() {
         const compressed = await compressImage(file, 'product');
         const ext = compressed.name ? (compressed.name.split('.').pop() || 'jpg') : 'jpg';
         const fileName = `${Date.now()}.${ext}`;
-        const { error: uploadError } = await supabase.storage.from('products').upload(fileName, compressed);
+        const { error: uploadError } = await supabase.storage.from('products').upload(fileName, compressed, { cacheControl: '31536000', upsert: false });
         if (uploadError) throw uploadError;
         const { data: publicData } = supabase.storage.from('products').getPublicUrl(fileName);
         uploadedImageUrls.push(publicData.publicUrl);
@@ -14626,7 +14626,7 @@ export default function UnifiedAdminDashboard() {
         const compressed = await compressImage(file, 'banner');
         const ext = compressed.name ? (compressed.name.split('.').pop() || 'jpg') : 'jpg';
         const fileName = `slide_${activeSlideIndex}_${Date.now()}.${ext}`;
-        const { error: uploadError } = await supabase.storage.from('products').upload(fileName, compressed);
+        const { error: uploadError } = await supabase.storage.from('products').upload(fileName, compressed, { cacheControl: '31536000', upsert: false });
         if (uploadError) throw uploadError;
 
         const { data: publicData } = supabase.storage.from('products').getPublicUrl(fileName);
@@ -31725,7 +31725,7 @@ export default function UnifiedAdminDashboard() {
         try {
           const ext = upgradeSlipFile.name.split('.').pop() || 'jpg';
           const fileName = `slip_${activeStore?.id || 'store'}_${Date.now()}.${ext}`;
-          const { error: upErr } = await supabase.storage.from('slips').upload(fileName, upgradeSlipFile);
+          const { error: upErr } = await supabase.storage.from('slips').upload(fileName, upgradeSlipFile, { cacheControl: '31536000', upsert: false });
           if (!upErr) {
             const { data: pubData } = supabase.storage.from('slips').getPublicUrl(fileName);
             if (pubData && pubData.publicUrl) finalSlipUrl = pubData.publicUrl;

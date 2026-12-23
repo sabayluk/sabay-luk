@@ -469,7 +469,7 @@ function RegisterStoreForm() {
       try {
         const ext = paymentSlipFile.name.split('.').pop() || 'jpg';
         const fileName = `slip_reg_${pendingStoreData?.slug || 'store'}_${Date.now()}.${ext}`;
-        const { error: upErr } = await supabase.storage.from('slips').upload(fileName, paymentSlipFile);
+        const { error: upErr } = await supabase.storage.from('slips').upload(fileName, paymentSlipFile, { cacheControl: '31536000', upsert: false });
         if (!upErr) {
           const { data: pubData } = supabase.storage.from('slips').getPublicUrl(fileName);
           if (pubData && pubData.publicUrl) {

@@ -9,7 +9,7 @@ export default function InventoryDashboard() {
   // ទាញយកទិន្នន័យផលិតផលពី Supabase Database
   useEffect(() => {
     async function fetchInventory() {
-      const { data, error } = await supabase.from('products').select('*');
+      const { data, error } = await supabase.from('products').select('*').limit(300);
       if (error) {
         console.error('Error fetching inventory:', error);
       } else {

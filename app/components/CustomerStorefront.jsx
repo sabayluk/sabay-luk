@@ -1522,7 +1522,8 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
         .from('orders')
         .select('*')
         .or(`order_id.ilike.%${q}%,phone.ilike.%${q}%,phone_number.ilike.%${q}%`)
-        .order('id', { ascending: false });
+        .order('id', { ascending: false })
+        .limit(20);
 
       if (data && data.length > 0) {
         ordersList = data;
@@ -1652,7 +1653,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       } else {
         query = query.eq('store_id', targetStoreId);
       }
-      const { data: prodData } = await query.order('id', { ascending: false });
+      const { data: prodData } = await query.order('id', { ascending: false }).limit(500);
       if (prodData) {
         const scoped = prodData
           .filter(p => isItemBelongsToStore(p, targetStoreId))
@@ -1703,7 +1704,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       } else {
         query = query.eq('store_id', targetStoreId);
       }
-      const { data: catData, error: catError } = await query.order('created_at', { ascending: true });
+      const { data: catData, error: catError } = await query.order('created_at', { ascending: true }).limit(100);
       if (!catError && catData && catData.length > 0) {
         const scoped = catData.filter(c => isItemBelongsToStore(c, targetStoreId));
         const finalCats = scoped.length > 0 ? scoped : (targetStoreId === 'store_default_sabayluk' ? catData : []);
@@ -1892,34 +1893,25 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     };
   }, [propStoreSlug]);
 
-  // ⭐️ Realtime Supabase Channel scoped strictly to the active store (no stale closure) ⭐️
+  // ⚡ Egress Optimization: avoid opening 4 live Realtime channels per public shopper.
+  // Instead, refresh catalog only if shopper returns to the tab after > 5 minutes idle.
   useEffect(() => {
     const sid = currentStore?.id;
-    if (!sid || !supabase) return;
+    if (!sid || !supabase || typeof document === 'undefined') return;
+    let lastRefreshAt = Date.now();
+    const STALE_MS = 5 * 60 * 1000;
 
-    let realtimeChannel = null;
-    try {
-      realtimeChannel = supabase
-        .channel(`public_storefront_live_sync_${sid}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'products', filter: `store_id=eq.${sid}` }, () => {
-          fetchProductsForStore(sid);
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'categories', filter: `store_id=eq.${sid}` }, () => {
-          fetchCategoriesForStore(sid);
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'sliders' }, () => {
-          if (typeof loadStorefrontSlides === 'function') loadStorefrontSlides();
-        })
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'stores', filter: `id=eq.${sid}` }, () => {
-          window.dispatchEvent(new CustomEvent('sabay_store_changed'));
-        })
-        .subscribe();
-    } catch (_) {}
+    const handleVisibilityRefresh = () => {
+      if (document.hidden) return;
+      if (Date.now() - lastRefreshAt < STALE_MS) return;
+      lastRefreshAt = Date.now();
+      fetchProductsForStore(sid);
+      fetchCategoriesForStore(sid);
+    };
 
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
     return () => {
-      if (realtimeChannel && supabase?.removeChannel) {
-        supabase.removeChannel(realtimeChannel);
-      }
+      document.removeEventListener('visibilitychange', handleVisibilityRefresh);
     };
   }, [currentStore?.id]);
 
@@ -2845,17 +2837,24 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
         try {
           const slipExt = slipFile.name.split('.').pop() || 'jpg';
           const slipFileName = `slip_${generatedOrderId}_${Date.now()}.${slipExt}`;
-          const { error: slipErr } = await supabase.storage.from('products').upload(slipFileName, slipFile);
+          const { error: slipErr } = await supabase.storage.from('products').upload(slipFileName, slipFile, { cacheControl: '31536000', upsert: false });
           if (!slipErr) {
             const { data: slipData } = supabase.storage.from('products').getPublicUrl(slipFileName);
             uploadedSlipUrl = slipData.publicUrl;
           } else {
-            console.warn('Storage upload error, falling back to compressed base64 slip:', slipErr);
-            uploadedSlipUrl = await compressImageToDataUrl(slipFile, 'slip');
+            // ⚡ Egress Optimization: retry Storage upload once instead of storing giant Base64 inside Postgres orders
+            const retryName = `slip_${generatedOrderId}_${Date.now()}_r.jpg`;
+            const compressedRetry = await compressImage(slipFile, 'slip').catch(() => slipFile);
+            const { error: retryErr } = await supabase.storage.from('products').upload(retryName, compressedRetry, { cacheControl: '31536000', upsert: false });
+            if (!retryErr) {
+              const { data: retryData } = supabase.storage.from('products').getPublicUrl(retryName);
+              uploadedSlipUrl = retryData.publicUrl;
+            } else {
+              console.warn('Storage slip upload failed after retry (skipping base64 DB save to protect egress):', retryErr);
+            }
           }
         } catch (sErr) {
           console.error('Slip upload error:', sErr);
-          uploadedSlipUrl = await compressImageToDataUrl(slipFile, 'slip');
         }
       }
 
@@ -2865,16 +2864,23 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
         try {
           const locExt = locationPhotoFile.name.split('.').pop() || 'jpg';
           const locFileName = `loc_${generatedOrderId}_${Date.now()}.${locExt}`;
-          const { error: locErr } = await supabase.storage.from('products').upload(locFileName, locationPhotoFile);
+          const { error: locErr } = await supabase.storage.from('products').upload(locFileName, locationPhotoFile, { cacheControl: '31536000', upsert: false });
           if (!locErr) {
             const { data: locData } = supabase.storage.from('products').getPublicUrl(locFileName);
             uploadedLocationPhotoUrl = locData.publicUrl;
           } else {
-            uploadedLocationPhotoUrl = await compressImageToDataUrl(locationPhotoFile, 'location');
+            const retryLocName = `loc_${generatedOrderId}_${Date.now()}_r.jpg`;
+            const compressedLoc = await compressImage(locationPhotoFile, 'location').catch(() => locationPhotoFile);
+            const { error: retryLocErr } = await supabase.storage.from('products').upload(retryLocName, compressedLoc, { cacheControl: '31536000', upsert: false });
+            if (!retryLocErr) {
+              const { data: retryLocData } = supabase.storage.from('products').getPublicUrl(retryLocName);
+              uploadedLocationPhotoUrl = retryLocData.publicUrl;
+            } else {
+              console.warn('Storage location photo upload failed after retry (skipping base64 DB save):', retryLocErr);
+            }
           }
         } catch (pErr) {
           console.error('Location photo upload error:', pErr);
-          uploadedLocationPhotoUrl = await compressImageToDataUrl(locationPhotoFile, 'location');
         }
       }
 
