@@ -3523,7 +3523,7 @@ function enqueueChatTask(chatId, fn) {
       ((Array.isArray(msg.photo) && msg.photo.length > 0) || /(?:size|ទំហំ|លេខ|\$|usd)/i.test(rawTxt));
     const isImmediate =
       /^[!/]/.test(rawTxt) ||
-      hasCompleteOrderSignal ||
+      (!msg.media_group_id && hasCompleteOrderSignal) ||
       (pendingDuplicateByChat.has(String(chatId)) &&
         /^(?:yes|y|no|n|បាទ|ចាស|ចា៎|យល់ព្រម|ទេ|អត់|លុប|cancel)$/i.test(rawTxt));
     if (isImmediate) {
