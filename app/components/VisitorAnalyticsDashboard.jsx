@@ -33,7 +33,7 @@ export default function VisitorAnalyticsDashboard({ activeStore, onRelogin }) {
   const storeId = activeStore?.id || 'store_default_sabayluk';
   const [range, setRange] = useState('7d'); // 'today' | '7d' | '30d' | 'all'
   const [specificDate, setSpecificDate] = useState('');
-  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [autoRefresh, setAutoRefresh] = useState(false);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [authRequired, setAuthRequired] = useState(false);
@@ -77,8 +77,9 @@ export default function VisitorAnalyticsDashboard({ activeStore, onRelogin }) {
   useEffect(() => {
     if (!autoRefresh) return;
     const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       fetchAnalytics(true);
-    }, 15000);
+    }, 60000);
     return () => clearInterval(timer);
   }, [autoRefresh, fetchAnalytics]);
 

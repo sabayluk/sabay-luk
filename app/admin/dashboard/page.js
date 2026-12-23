@@ -4382,7 +4382,7 @@ export default function UnifiedAdminDashboard() {
       } else {
         query = query.eq('store_id', storeId);
       }
-      const res = await query.order('created_at', { ascending: false }).limit(500);
+      const res = await query.order('created_at', { ascending: false }).limit(150);
       data = res.data;
       error = res.error;
     } catch (err) {
@@ -4682,9 +4682,17 @@ export default function UnifiedAdminDashboard() {
     let storesChannel;
     let subChannel;
     try {
+      const rtStoreId = getActiveStore()?.id || 'store_default_sabayluk';
+      const ordersPgFilter =
+        rtStoreId && rtStoreId !== 'store_default_sabayluk'
+          ? { event: 'INSERT', schema: 'public', table: 'orders', filter: `store_id=eq.${rtStoreId}` }
+          : { event: 'INSERT', schema: 'public', table: 'orders' };
       channel = supabase
-        .channel('admin_orders_channel')
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders' }, (payload) => {
+        .channel(`admin_orders_channel_${rtStoreId}`)
+        .on('postgres_changes', ordersPgFilter, (payload) => {
+          const curActiveId = getActiveStore()?.id || 'store_default_sabayluk';
+          const incomingStoreId = payload.new?.store_id || 'store_default_sabayluk';
+          if (curActiveId !== 'store_default_sabayluk' && incomingStoreId !== curActiveId) return;
           playNewOrderSound();
           fetchRealOrders();
           setNewOrderAlert({
@@ -4693,14 +4701,18 @@ export default function UnifiedAdminDashboard() {
             customer_name: payload.new?.customer_name || 'អតិថិជន',
             phone: payload.new?.phone || payload.new?.phone_number || '',
             total: payload.new?.total_amount || 0,
-            store_id: payload.new?.store_id || 'store_default_sabayluk'
+            store_id: incomingStoreId
           });
         })
         .subscribe();
 
+      const storesPgFilter =
+        !canManageStoresRef.current && rtStoreId
+          ? { event: 'UPDATE', schema: 'public', table: 'stores', filter: `id=eq.${rtStoreId}` }
+          : { event: '*', schema: 'public', table: 'stores' };
       storesChannel = supabase
-        .channel('admin_stores_realtime')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'stores' }, (payload) => {
+        .channel(`admin_stores_realtime_${rtStoreId}`)
+        .on('postgres_changes', storesPgFilter, (payload) => {
           // ⭐️ Realtime Approval Celebration Delivery directly to the waiting Store Owner ⭐️
           if (payload?.eventType === 'UPDATE' && payload.new) {
             const curActive = getActiveStore();

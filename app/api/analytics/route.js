@@ -201,10 +201,10 @@ export async function GET(request) {
 
     let query = supabaseServerAdmin
       .from('store_visitor_events')
-      .select('*')
+      .select('id, visitor_id, event_type, product_id, product_name, product_image, product_price, category_name, search_query, click_label, country_code, country_name, nationality_label, city, traffic_source, device_type, os_name, browser_name, created_at')
       .eq('store_id', storeId)
       .order('created_at', { ascending: false })
-      .limit(5000);
+      .limit(2000);
 
     if (sinceIso) query = query.gte('created_at', sinceIso);
     if (untilIso) query = query.lte('created_at', untilIso);

@@ -4320,20 +4320,74 @@ setInterval(() => {
 }, 5 * 60 * 1000);
 
 const sentAdminSlipNoticeKeys = new Set();
+const lastStoreSyncUpdatedAtMap = new Map();
 
 async function syncAllStoresFromSupabase() {
   if (!supabase) return;
   try {
-    const { data: stores, error } = await supabase
+    // ⚡ Egress Optimization: fetch lightweight metadata first (no huge `settings` JSONB blob!)
+    const { data: metaStores, error: metaErr } = await supabase
       .from('stores')
-      .select('id, name, owner_name, settings, status');
+      .select('id, name, owner_name, status, updated_at');
 
-    if (error || !Array.isArray(stores)) return;
+    if (metaErr || !Array.isArray(metaStores)) return;
+
+    // Only fetch `settings` for stores that are new or whose `updated_at` actually changed
+    const changedIds = metaStores
+      .filter((s) => {
+        const prev = lastStoreSyncUpdatedAtMap.get(s.id);
+        return !storeConfigsById.has(s.id) || !prev || (s.updated_at && s.updated_at !== prev);
+      })
+      .map((s) => s.id);
+
+    const settingsById = new Map();
+    if (changedIds.length > 0) {
+      const { data: changedRows, error: changedErr } = await supabase
+        .from('stores')
+        .select('id, settings')
+        .in('id', changedIds);
+      if (!changedErr && Array.isArray(changedRows)) {
+        for (const r of changedRows) {
+          settingsById.set(r.id, r.settings && typeof r.settings === 'object' ? r.settings : {});
+        }
+      }
+    }
+
+    const stores = metaStores.map((s) => ({
+      ...s,
+      settings: settingsById.has(s.id) ? settingsById.get(s.id) : null,
+    }));
 
     groupToStoreIdMap.clear();
     const desiredDedicatedTokens = new Set([defaultToken]);
 
     for (const s of stores) {
+      if (s.updated_at && settingsById.has(s.id)) {
+        lastStoreSyncUpdatedAtMap.set(s.id, s.updated_at);
+      }
+      // If unchanged, reuse existing cached config & group mappings without re-downloading settings
+      if (!s.settings) {
+        const cachedCfg = storeConfigsById.get(s.id);
+        if (cachedCfg) {
+          if (cachedCfg.allowedGroupIds) {
+            String(cachedCfg.allowedGroupIds)
+              .split(/[\s,]+/)
+              .map((x) => x.trim())
+              .filter(Boolean)
+              .forEach((gid) => {
+                groupToStoreIdMap.set(gid, s.id);
+              });
+          }
+          const cachedToken = (cachedCfg.telegramBotToken || '').trim();
+          if (cachedToken && cachedToken !== defaultToken && cachedCfg.enabled !== false && s.status !== 'SUSPENDED') {
+            desiredDedicatedTokens.add(cachedToken);
+            if (!activeBotInstances.has(cachedToken)) {
+              attachBotInstance(cachedToken, s.id, false);
+            }
+          }
+        }
+        continue;
+      }
       const cfg = {
         ...getDefaultConfig(s.id, s.name, s.owner_name || 'បង SNA'),
         ...(s.settings?.jeny_bot_config || {}),
@@ -4434,7 +4488,7 @@ async function syncAllStoresFromSupabase() {
 // Boot central bot + multi-store sync loop + optional Bank Userbot Listener
 attachBotInstance(defaultToken, null, true);
 await syncAllStoresFromSupabase();
-setInterval(syncAllStoresFromSupabase, 60 * 1000);
+setInterval(syncAllStoresFromSupabase, 5 * 60 * 1000);
 
 async function startBankUserbotListener() {
   const apiId = Number(process.env.TG_API_ID || 0);
