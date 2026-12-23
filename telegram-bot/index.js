@@ -3023,6 +3023,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         }
       }
     } else if (result.type === 'cancel_order' || result.type === 'edit_order') {
+      if (hasVoice && !text) return;
       const replyNumMatch = String(replyToText || '').match(/#(\d+)/);
       const textNumMatch = String(text || '').match(/#(\d+)/);
       const repliedMsgId = msg.reply_to_message?.message_id;
