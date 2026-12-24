@@ -2761,20 +2761,18 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     } else if (result.type === 'payment') {
       if (botConfig.enablePaymentSlipCheck === false) return;
       if (hasVoice && !hasPhoto && !isPdfSlip) return;
-      if (result.is_chat_screenshot_slip) return;
-      const hasFullSlipFields = Boolean(Number(result.amount) > 0 && result.reference && result.recipient);
-      if (!isPdfSlip && result.is_full_receipt === false && !hasFullSlipFields) {
-        console.log(`⏭️ [${storeId}] Ignoring incomplete/cropped payment slip in ${chatTitle}`);
-        return;
-      }
       const rawCap = String(text || '').trim();
       const hasPayKeyword = /(?:វេរ|បង់|slip|paid|transfer|receipt|កាត់កង)/i.test(rawCap);
       const hasOrderCaptionNotPayment =
         /\b0\d{7,9}\b/.test(rawCap) &&
         /(?:ទីតាំង|វីរៈប៊ុនថាំ|virak|j\s*&\s*t|\bvet\b|កាពីតូល|size|លេខ|\b(?:3[5-9]|4[0-7])\b)/i.test(rawCap) &&
         !hasPayKeyword;
-      if (!isPdfSlip && (hasOrderCaptionNotPayment || (msg.media_group_id && !hasPayKeyword))) {
-        console.log(`⏭️ [${storeId}] Ignoring embedded/album slip without standalone receipt in ${chatTitle}`);
+      if (!isPdfSlip && hasOrderCaptionNotPayment) {
+        console.log(`⏭️ [${storeId}] Ignoring embedded slip inside order-captioned message in ${chatTitle}`);
+        return;
+      }
+      if (!isPdfSlip && result.is_chat_screenshot_slip) {
+        console.log(`⏭️ [${storeId}] Ignoring chat-screenshot slip in ${chatTitle}`);
         return;
       }
       const cachedSlipPhoto = lastPhotoByChat.get(photoCacheKey);
