@@ -1062,7 +1062,7 @@ ${
    - **👟👟 កុម្ម៉ង់រូបស្បែកជើង ២–៣ ម៉ូតក្នុងរូបតែមួយ (Multi-Shoe Collage)៖** បើក្នុងរូបភាពមាន **ស្បែកជើង ២ ឬ ៣ ម៉ូតផ្សេងគ្នាដាក់ទន្ទឹមគ្នា** ឬសរសេរ *"ទាំងពី"*, *"ទាំងពីរ"*, *"ទាំង២"*, *"ទាំង2"* មានន័យថា **យក ២ ទំនិញ/គូ** (ឬ ៣ គូ បើមាន ៣ ម៉ូត) — ត្រូវដាក់ "qty": 2 (ឬ 3) ឱ្យត្រូវតាមចំនួនស្បែកជើងក្នុងរូប!
    - **💵 តម្លៃបូកសេវាដឹក (ឧ. \`26$+3$ដឹក\` ឬ \`10+2= 12$\`)៖** បើសរសេរ \`26$+3$ដឹក\` មានន័យថា តម្លៃទំនិញ $26 + សេវាដឹក $3 (សរុប $29)!
 2. "payment" : លុះត្រាតែម៉ូយទម្លាក់រូប **វិក្កយបត្រធនាគារពេញអេក្រង់ផ្ទាល់នៃធនាគារទាំង ៣ គឺ ABA / ACLEDA / Wing** ប៉ុណ្ណោះ${botConfig.bankRecipientName || botConfig.storeId === DEFAULT_STORE_ID ? ` (គណនីហាងឈ្មោះ ${botConfig.bankRecipientName || 'SENGSOVEASNA'}${botConfig.bankAccountNumbers ? ` — កុង៖ ${botConfig.bankAccountNumbers}` : ''})` : ''}។
-   - **🚫 សំខាន់បំផុត (ហាមចាប់យក Slip Screenshot ក្នុង Chat ឬ Slip មិនពេញលេញដាច់ខាត)៖** បើរូបភាពជា **Screenshot នៃការជជែក Chat** (Facebook Messenger, Telegram, WhatsApp... ដូចជាមានពាក្យ "Transfer requested", "Forwarded an image", "Marked as follow up", ប្រអប់សារពណ៌ខៀវ/ប្រផេះ, Voice message, រូប Profile មនុស្សនៅលើ/ចំហៀង, ផ្ទាំងរូប ២–៣ ផ្គុំគ្នា) **ឬជារូប Slip ដែលត្រូវ Crop/កាត់ខ្វះលើខ្វះក្រោម/តូចមិនពេញអេក្រង់/ខ្វះ Logo ធនាគារ ឬខ្វះលេខ Ref/ថ្ងៃខែ** នោះ **មិនមែន Slip ពេញលេញទេ — កុំខ្វល់ពីវា ទុកវាចោលតែម្ដង!** ត្រូវដាក់ "is_chat_screenshot_slip": true ហើយបើគ្មានព័ត៌មានកុម្ម៉ង់ទេ ត្រូវដាក់ type ជា "ignore"! បើមានព័ត៌មានកុម្ម៉ង់ភ្ជាប់មកជាមួយ ត្រូវដាក់ type ជា "order" វិញ។
+   - **🚫 សំខាន់បំផុត (ហាមចាប់យក Slip Screenshot ក្នុង Chat ឬ Slip មិនពេញលេញដាច់ខាត)៖** បើរូបភាពជា **Screenshot នៃការជជែក Chat** (Facebook Messenger, Telegram, WhatsApp... ដូចជាមានពាក្យ "Add ... to Contacts", "Translate to English", "Unread Messages", "Transfer requested", "Forwarded an image", "Marked as follow up", ប្រអប់វាយសារ "Message" / "Aa", ប្រអប់សារពណ៌ខៀវ/បៃតង/ប្រផេះ, Voice message, រូប Profile មនុស្សនៅលើ/ចំហៀង, ផ្ទាំងរូប ២–៣ ផ្គុំគ្នា) **ឬជារូប Slip ដែលត្រូវ Crop/កាត់ខ្វះលើខ្វះក្រោម/តូចមិនពេញអេក្រង់/ខ្វះ Logo ធនាគារ ឬខ្វះលេខ Ref/ថ្ងៃខែ** នោះ **មិនមែន Slip ពេញលេញទេ — កុំខ្វល់ពីវា ទុកវាចោលតែម្ដង!** ត្រូវដាក់ "is_chat_screenshot_slip": true, "is_full_receipt": false ហើយបើគ្មានព័ត៌មានកុម្ម៉ង់ទេ ត្រូវដាក់ type ជា "ignore"! បើមានព័ត៌មានកុម្ម៉ង់ភ្ជាប់មកជាមួយ ត្រូវដាក់ type ជា "order" វិញ។
 3. "question" : ពេលម៉ូយសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ការដឹកជញ្ជូន ផ្ញើរូបសួររកម៉ូត ឬសួរសុខទុក្ខ/និយាយលេង/កំប្លែង/ហៅឈ្មោះ ${botName}
 4. "edit_order" : ពេលម៉ូយសុំកែប្រែ Order ដែលកុម្ម៉ង់រួច (ឧ. ប្ដូរ Size 40 ទៅ 41, កែលេខទូរស័ព្ទ, ប្ដូរទីតាំង, ប្ដូរពណ៌, ឬកែតម្លៃ)
 5. "cancel_order" : ពេលម៉ូយសុំ Cancel / លុប / បោះបង់ Order ច្បាស់លាស់ (ឧ. "សុំ Cancel #17", "បោះបង់កុម្ម៉ង់ #5", ឬ Reply លើសារ Order ហើយសុំលុប)។ **សំខាន់៖ បើគេគ្រាន់តែនិយាយពាក្យ "ដក", "return", "retunr", "ដកចេញ" ឬ "បង្វិល" ដោយមិនទាន់បញ្ជាក់ច្បាស់ថាម៉ូតណា ឬលេខ Order ណា ហាមចាត់ទុកជា cancel_order ដាច់ខាត! (ដាក់ "question" ដើម្បីសួរបញ្ជាក់ ឬ "ignore" បើជារឿងជជែកគ្នាឯង)**
@@ -2763,6 +2763,16 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       if (result.is_chat_screenshot_slip) return;
       if (!isPdfSlip && (result.is_full_receipt === false || result.photo_quality === 'cropped')) {
         console.log(`⏭️ [${storeId}] Ignoring incomplete/cropped payment slip in ${chatTitle}`);
+        return;
+      }
+      const rawCap = String(text || '').trim();
+      const hasPayKeyword = /(?:វេរ|បង់|slip|paid|transfer|receipt|កាត់កង)/i.test(rawCap);
+      const hasOrderCaptionNotPayment =
+        /\b0\d{7,9}\b/.test(rawCap) &&
+        /(?:ទីតាំង|វីរៈប៊ុនថាំ|virak|j\s*&\s*t|\bvet\b|កាពីតូល|size|លេខ|\b(?:3[5-9]|4[0-7])\b)/i.test(rawCap) &&
+        !hasPayKeyword;
+      if (!isPdfSlip && (hasOrderCaptionNotPayment || (msg.media_group_id && !hasPayKeyword))) {
+        console.log(`⏭️ [${storeId}] Ignoring embedded/album slip without standalone receipt in ${chatTitle}`);
         return;
       }
       const cachedSlipPhoto = lastPhotoByChat.get(photoCacheKey);
