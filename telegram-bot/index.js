@@ -1741,11 +1741,21 @@ async function processIncomingBankNotification({ botInst, storeId, text, msgDate
   );
   if (isDupAlert) return;
 
+  const payerMatch = text.match(/(?:paid\s+by|from)\s+([^\(\n\r]+?)\s*(?:\(|on\s+|via\s+|to\s+|$)/i);
+  const rawPayerFull = payerMatch ? payerMatch[1].trim().replace(/\s+/g, ' ') : '';
+  const payerParts = rawPayerFull ? rawPayerFull.split(' ').filter(Boolean) : [];
+  const rawGiven = payerParts.length > 0 ? payerParts[payerParts.length - 1] : '';
+  const payerFirstName =
+    rawGiven && /^[A-Z]+$/.test(rawGiven)
+      ? rawGiven.charAt(0).toUpperCase() + rawGiven.slice(1).toLowerCase()
+      : rawGiven;
+
   db.bankNotifications.push({
     storeId,
     amount: parsedAmt,
     reference: parsedRef,
     apv: parsedApv,
+    payerName: payerFirstName,
     dateKey: todayPP,
     rawText: text.slice(0, 300),
     createdAt: alertTime.toISOString(),
@@ -1776,6 +1786,7 @@ async function processIncomingBankNotification({ botInst, storeId, text, msgDate
                   : 'ABA',
               amountUsd: parsedUsd,
               amountKhr: parsedKhr,
+              payerName: payerFirstName,
               reference: parsedRef || parsedApv || '',
               createdAt: alertTime.toISOString(),
             },

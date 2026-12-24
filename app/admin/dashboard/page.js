@@ -21149,15 +21149,17 @@ export default function UnifiedAdminDashboard() {
       : /acleda/i.test(rawBank)
       ? 'អេស៊ីលីដា'
       : 'អេ ប៊ី អេ';
+    const payerFirstName = String(alertObj?.payerName || '').trim();
+    const payerSuffix = payerFirstName ? ` ពីបង ${payerFirstName}` : '';
     const amtPhrase =
       usd > 0
-        ? `${bankLabel} ទទួលបានទឹកប្រាក់ ${Number.isInteger(usd) ? usd : usd.toFixed(2)} ដុល្លារ`
+        ? `${bankLabel} ទទួលបានទឹកប្រាក់ ${Number.isInteger(usd) ? usd : usd.toFixed(2)} ដុល្លារ${payerSuffix}`
         : khr > 0
-        ? `${bankLabel} ទទួលបានទឹកប្រាក់ ${khr.toLocaleString()} រៀល`
-        : `${bankLabel} ទទួលបានទឹកប្រាក់ថ្មី`;
+        ? `${bankLabel} ទទួលបានទឹកប្រាក់ ${khr.toLocaleString()} រៀល${payerSuffix}`
+        : `${bankLabel} ទទួលបានទឹកប្រាក់ថ្មី${payerSuffix}`;
 
     const disp = usd > 0 ? `$${usd.toFixed(2)}` : `${khr.toLocaleString()}៛`;
-    setToastNotification?.(isTest ? `🔊 តេស្តសំឡេង Jeny៖ ${amtPhrase}` : `💰 លុយចូលគ្រុបធនាគារ៖ ${disp}!`);
+    setToastNotification?.(isTest ? `🔊 តេស្តសំឡេង Jeny៖ ${amtPhrase}` : `💰 លុយចូលគ្រុបធនាគារ៖ ${disp}${payerSuffix}!`);
     setTimeout(() => setToastNotification?.(null), 5000);
 
     setTimeout(async () => {
