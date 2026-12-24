@@ -4067,8 +4067,13 @@ async function buildOwnerMidnightDigest(storeId, todayKey) {
   }
 }
 
+let isDailySummaryRunning = false;
+
 async function runDailyGroupSummaryCheck() {
   if (!supabase) return;
+  if (isDailySummaryRunning) return;
+  isDailySummaryRunning = true;
+  try {
   const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
   const hhmm = nowPP.toISOString().slice(11, 16);
   // Send once per day right after 12:00 midnight (00:00–00:15 Phnom Penh time)
@@ -4127,20 +4132,22 @@ async function runDailyGroupSummaryCheck() {
       if (!db.dailySummarySent[sentKey]) {
         const summaryMsg = await buildDetailedGroupDailySummary(storeId, gid, chatTitles.get(gid) || gid, todayKey);
         if (summaryMsg) {
-          await botInst.sendMessage(gid, summaryMsg, { parse_mode: 'Markdown' }).catch(() => {});
-          await summarizeGroupDailyEvents(storeId, gid, chatTitles.get(gid) || gid, todayKey, cfg);
           db.dailySummarySent[sentKey] = new Date().toISOString();
           changed = true;
+          saveOrders(db);
+          await botInst.sendMessage(gid, summaryMsg, { parse_mode: 'Markdown' }).catch(() => {});
+          await summarizeGroupDailyEvents(storeId, gid, chatTitles.get(gid) || gid, todayKey, cfg);
         }
       }
 
       // Send New Day 0-count start report once when crossing into the new day (DB & Website data stay untouched)
       const resetKey = `${storeId}:${gid}:${newDayKey}`;
       if (!db.newDayResetSent[resetKey]) {
-        const resetMsg = await buildNewDayResetMessage(gid, chatTitles.get(gid) || gid, newDayKey, cfg);
-        await botInst.sendMessage(gid, resetMsg, { parse_mode: 'Markdown' }).catch(() => {});
         db.newDayResetSent[resetKey] = new Date().toISOString();
         changed = true;
+        saveOrders(db);
+        const resetMsg = await buildNewDayResetMessage(gid, chatTitles.get(gid) || gid, newDayKey, cfg);
+        await botInst.sendMessage(gid, resetMsg, { parse_mode: 'Markdown' }).catch(() => {});
       }
     }
 
@@ -4151,13 +4158,17 @@ async function runDailyGroupSummaryCheck() {
     if (bossTargetId && !db.ownerDigestSent[digestKey]) {
       const digestMsg = await buildOwnerMidnightDigest(storeId, todayKey);
       if (digestMsg) {
-        await botInst.sendMessage(bossTargetId, digestMsg, { parse_mode: 'Markdown' }).catch(() => {});
         db.ownerDigestSent[digestKey] = new Date().toISOString();
         changed = true;
+        saveOrders(db);
+        await botInst.sendMessage(bossTargetId, digestMsg, { parse_mode: 'Markdown' }).catch(() => {});
       }
     }
   }
   if (changed) saveOrders(db);
+  } finally {
+    isDailySummaryRunning = false;
+  }
 }
 
 setInterval(() => {
