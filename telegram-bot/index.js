@@ -1062,6 +1062,7 @@ ${
    - **👟👟 កុម្ម៉ង់រូបស្បែកជើង ២–៣ ម៉ូតក្នុងរូបតែមួយ (Multi-Shoe Collage)៖** បើក្នុងរូបភាពមាន **ស្បែកជើង ២ ឬ ៣ ម៉ូតផ្សេងគ្នាដាក់ទន្ទឹមគ្នា** ឬសរសេរ *"ទាំងពី"*, *"ទាំងពីរ"*, *"ទាំង២"*, *"ទាំង2"* មានន័យថា **យក ២ ទំនិញ/គូ** (ឬ ៣ គូ បើមាន ៣ ម៉ូត) — ត្រូវដាក់ "qty": 2 (ឬ 3) ឱ្យត្រូវតាមចំនួនស្បែកជើងក្នុងរូប!
    - **💵 តម្លៃបូកសេវាដឹក (ឧ. \`26$+3$ដឹក\` ឬ \`10+2= 12$\`)៖** បើសរសេរ \`26$+3$ដឹក\` មានន័យថា តម្លៃទំនិញ $26 + សេវាដឹក $3 (សរុប $29)!
 2. "payment" : លុះត្រាតែម៉ូយទម្លាក់រូប **វិក្កយបត្រធនាគារពេញអេក្រង់ផ្ទាល់នៃធនាគារទាំង ៣ គឺ ABA / ACLEDA / Wing** ប៉ុណ្ណោះ${botConfig.bankRecipientName || botConfig.storeId === DEFAULT_STORE_ID ? ` (គណនីហាងឈ្មោះ ${botConfig.bankRecipientName || 'SENGSOVEASNA'}${botConfig.bankAccountNumbers ? ` — កុង៖ ${botConfig.bankAccountNumbers}` : ''})` : ''}។
+   - **✅ ចំណាំសំខាន់ (ACLEDA / ABA / Wing Receipt Card)៖** រូបប័ណ្ណវិក្កយបត្រផ្លូវការដែលផ្ញើផ្ទាល់ពី App ធនាគារ (ដូចជាប័ណ្ណ **អេស៊ីលីដា / ACLEDA KHQR** ផ្ទៃសមានគែមធ្មេញរណារខាងក្រោម, លេខខ្មែរ \`២៤ ធ្នូ ២០២៦ | ០៥:១៣ ល្ងាច\`, \`លេខយោងប្រតិបត្តិការខាងក្រៅ: bfa7c917\`) ទោះគ្មានរបារម៉ោងទូរស័ព្ទក៏ដោយ គឺ **ជា Slip ពេញលេញពិតប្រាកដ** → ដាក់ \`"type": "payment"\`, \`"is_chat_screenshot_slip": false\`, \`"is_full_receipt": true\`, \`"photo_quality": "clear"\`!
    - **🚫 សំខាន់បំផុត (ហាមចាប់យក Slip Screenshot ក្នុង Chat ឬ Slip មិនពេញលេញដាច់ខាត)៖** បើរូបភាពជា **Screenshot នៃការជជែក Chat** (Facebook Messenger, Telegram, WhatsApp... ដូចជាមានពាក្យ "Add ... to Contacts", "Translate to English", "Unread Messages", "Transfer requested", "Forwarded an image", "Marked as follow up", ប្រអប់វាយសារ "Message" / "Aa", ប្រអប់សារពណ៌ខៀវ/បៃតង/ប្រផេះ, Voice message, រូប Profile មនុស្សនៅលើ/ចំហៀង, ផ្ទាំងរូប ២–៣ ផ្គុំគ្នា) **ឬជារូប Slip ដែលត្រូវ Crop/កាត់ខ្វះលើខ្វះក្រោម/តូចមិនពេញអេក្រង់/ខ្វះ Logo ធនាគារ ឬខ្វះលេខ Ref/ថ្ងៃខែ** នោះ **មិនមែន Slip ពេញលេញទេ — កុំខ្វល់ពីវា ទុកវាចោលតែម្ដង!** ត្រូវដាក់ "is_chat_screenshot_slip": true, "is_full_receipt": false ហើយបើគ្មានព័ត៌មានកុម្ម៉ង់ទេ ត្រូវដាក់ type ជា "ignore"! បើមានព័ត៌មានកុម្ម៉ង់ភ្ជាប់មកជាមួយ ត្រូវដាក់ type ជា "order" វិញ។
 3. "question" : ពេលម៉ូយសួរសំណួរអំពីទំនិញ តម្លៃ ស្តុក ការដឹកជញ្ជូន ផ្ញើរូបសួររកម៉ូត ឬសួរសុខទុក្ខ/និយាយលេង/កំប្លែង/ហៅឈ្មោះ ${botName}
 4. "edit_order" : ពេលម៉ូយសុំកែប្រែ Order ដែលកុម្ម៉ង់រួច (ឧ. ប្ដូរ Size 40 ទៅ 41, កែលេខទូរស័ព្ទ, ប្ដូរទីតាំង, ប្ដូរពណ៌, ឬកែតម្លៃ)
@@ -2761,7 +2762,8 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       if (botConfig.enablePaymentSlipCheck === false) return;
       if (hasVoice && !hasPhoto && !isPdfSlip) return;
       if (result.is_chat_screenshot_slip) return;
-      if (!isPdfSlip && (result.is_full_receipt === false || result.photo_quality === 'cropped')) {
+      const hasFullSlipFields = Boolean(Number(result.amount) > 0 && result.reference && result.recipient);
+      if (!isPdfSlip && result.is_full_receipt === false && !hasFullSlipFields) {
         console.log(`⏭️ [${storeId}] Ignoring incomplete/cropped payment slip in ${chatTitle}`);
         return;
       }
