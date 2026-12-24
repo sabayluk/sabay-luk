@@ -1346,8 +1346,8 @@ function parseAccessoryInfo(text = '', productName = '') {
     norm.match(/ស្រោមជើង\s*[:=x×]?\s*(\d+|មួយ|ពីរ|បី)?/i) ||
     norm.match(/ស្រោម(?!ជើង)\s*[:=x×]?\s*(\d+|មួយ|ពីរ|បី)?/i);
   if (mSock) add('ស្រោម', mSock[1]);
-  // Require standalone/order-context boundary before "កែង" so compound Khmer words never false-trigger
-  const mHeel = norm.match(/(?:^|[\s,+/•\-:;()]|ថែម|យក|ដាក់|និង)\s*កែង(?![ផផ្សជ])(?:\s*[:=x×]?\s*(\d+|មួយ|ពីរ|បី))?(?=$|[\s,+/•\-:;()\d])/i);
+  // Require standalone/order-context boundary before "កែង" / "កំណល់" so compound Khmer words never false-trigger
+  const mHeel = norm.match(/(?:^|[\s,+/•\-:;().]|ថែម|យក|ដាក់|និង)\s*(?:កែង|កំណល់)(?![ផផ្សជ])(?:\s*[:=x×]?\s*(\d+|មួយ|ពីរ|បី))?(?=$|[\s,+/•\-:;().\d])/i);
   if (mHeel) add('កែង', mHeel[1]);
   return Object.entries(found).map(([name, qty]) => ({ name, qty, unitPrice: 0.5 }));
 }
