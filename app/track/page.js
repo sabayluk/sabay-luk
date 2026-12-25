@@ -55,10 +55,12 @@ export default function OrderTrackingPage() {
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q);
       let orders = [];
 
+const TRACK_ORDER_COLUMNS = 'id, order_id, customer_name, phone, phone_number, address, delivery_address, status, order_type, payment_method, total_amount, subtotal, discount, tax_amount, items, store_id, created_at, google_map_url, location_photo_url, payment_slip_url';
+
       // 1. Search by order_id (text column)
       const { data: orderById, error: err1 } = await supabase
         .from('orders')
-        .select('*')
+        .select(TRACK_ORDER_COLUMNS)
         .or(`order_id.ilike.%${q}%,order_id.ilike.%#${q}%`)
         .order('created_at', { ascending: false })
         .limit(20);
@@ -71,7 +73,7 @@ export default function OrderTrackingPage() {
       if (isUuid) {
         const { data: byUuid } = await supabase
           .from('orders')
-          .select('*')
+          .select(TRACK_ORDER_COLUMNS)
           .eq('id', q)
           .limit(5);
         if (byUuid && Array.isArray(byUuid)) {
@@ -82,7 +84,7 @@ export default function OrderTrackingPage() {
       // 3. Search by phone number or customer name
       const { data: orderByPhone, error: err2 } = await supabase
         .from('orders')
-        .select('*')
+        .select(TRACK_ORDER_COLUMNS)
         .or(`phone.ilike.%${q}%,phone_number.ilike.%${q}%,customer_name.ilike.%${q}%`)
         .order('created_at', { ascending: false })
         .limit(20);

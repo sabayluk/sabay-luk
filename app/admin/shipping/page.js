@@ -57,9 +57,9 @@ export default function ShippingPrintCenterPage() {
     try {
       const { data, error } = await supabase
         .from('orders')
-        .select('*')
+        .select('id, order_id, customer_name, phone, phone_number, address, delivery_address, status, order_type, payment_method, total_amount, shipping_fee, items, note, store_id, created_at')
         .order('created_at', { ascending: false })
-        .limit(200);
+        .limit(100);
 
       if (!error && Array.isArray(data)) {
         setOrders(data);
