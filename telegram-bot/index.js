@@ -2623,7 +2623,11 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         .replace(/\b0\d{7,9}\b/g, ' ')
         .replace(/\$\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:\$|usd|ដុល្លារ?)/gi, ' ');
       const textSizeMatches = !/ឬ|\bor\b/i.test(cleanedSizeText)
-        ? Array.from(cleanedSizeText.matchAll(/(?<!ផ្ទះ)(?:លេខ|size|ទំហំ|តួ)\s*[:៖]?\s*(3[5-9]|4[0-7])(?!\d)/gi)).map((m) => m[1])
+        ? Array.from(
+            cleanedSizeText.matchAll(
+              /(?<!ផ្ទះ)(?:លេខ|size|ទំហំ|តួ)\s*[:៖]?\s*((?:3[5-9]|4[0-7])(?:\s*[-,/\s]\s*(?:3[5-9]|4[0-7]))*)(?!\d)/gi
+            )
+          ).flatMap((m) => String(m[1] || '').match(/3[5-9]|4[0-7]/g) || [])
         : [];
       const textSizeCount = textSizeMatches.length >= 2 ? textSizeMatches.length : 1;
       const bothPairBoost = /ទាំងពីរ|ទាំងពី(?!\S)|ទាំង\s*[2២]/i.test(text || '') ? 2 : 1;
