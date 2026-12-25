@@ -66,35 +66,109 @@ function pushGroupHistory(chatId, sender, text, storeId = null) {
   if (storeId) dirtyChatHistoryStores.add(storeId);
 }
 
-// Persist group chat histories, customer profiles & daily event logs to Supabase periodically
+let useSeparateBotMemoryTables = true;
+
+function isMissingTableErr(err) {
+  const txt = `${err?.message || ''} ${err?.code || ''} ${err?.details || ''}`;
+  return /does not exist|relation|schema cache|could not find|PGRST205/i.test(txt);
+}
+
+// Persist group chat histories, customer profiles & daily event logs periodically.
+// Primary: separate tables (`bot_chat_histories`, `bot_customer_profiles`) -> zero `stores.settings` bloat & zero Realtime broadcasts!
+// Fallback: legacy `stores.settings` only if migration SQL hasn't been run yet.
 setInterval(async () => {
   if (!supabase || dirtyChatHistoryStores.size === 0) return;
   const storeIds = Array.from(dirtyChatHistoryStores);
   dirtyChatHistoryStores.clear();
+
   for (const sId of storeIds) {
     try {
+      const nowIso = new Date().toISOString();
+      const profMap = customerProfilesByStore.get(sId);
+      const evMap = dailyEventsByStore.get(sId);
+      const jokeMap = insideJokesByStore.get(sId);
+
+      if (useSeparateBotMemoryTables) {
+        const chatRows = [];
+        const entries = Array.from(chatHistoryByGroup.entries()).slice(-10);
+        const chatIdsSeen = new Set();
+        for (const [cid, msgs] of entries) {
+          const chatIdStr = String(cid);
+          chatIdsSeen.add(chatIdStr);
+          chatRows.push({
+            store_id: sId,
+            chat_id: chatIdStr,
+            messages: Array.isArray(msgs) ? msgs.slice(-18) : [],
+            daily_events: evMap?.has(cid) ? (evMap.get(cid) || []).slice(-10) : [],
+            inside_jokes: jokeMap?.has(cid) ? (jokeMap.get(cid) || []).slice(-10) : [],
+            updated_at: nowIso,
+          });
+        }
+        // Include chats that have events/jokes even if no recent messages in memory
+        if (evMap) {
+          for (const [cid, evs] of Array.from(evMap.entries()).slice(-10)) {
+            const chatIdStr = String(cid);
+            if (chatIdsSeen.has(chatIdStr)) continue;
+            chatIdsSeen.add(chatIdStr);
+            chatRows.push({
+              store_id: sId,
+              chat_id: chatIdStr,
+              messages: [],
+              daily_events: Array.isArray(evs) ? evs.slice(-10) : [],
+              inside_jokes: jokeMap?.has(cid) ? (jokeMap.get(cid) || []).slice(-10) : [],
+              updated_at: nowIso,
+            });
+          }
+        }
+
+        let missingTable = false;
+        if (chatRows.length > 0) {
+          const { error: chErr } = await supabase
+            .from('bot_chat_histories')
+            .upsert(chatRows, { onConflict: 'store_id,chat_id' });
+          if (chErr && isMissingTableErr(chErr)) missingTable = true;
+        }
+
+        if (!missingTable && profMap && profMap.size > 0) {
+          const profRows = Array.from(profMap.entries())
+            .slice(-80)
+            .map(([uid, prof]) => ({
+              store_id: sId,
+              user_id: String(uid),
+              profile: prof && typeof prof === 'object' ? prof : {},
+              updated_at: nowIso,
+            }));
+          const { error: prErr } = await supabase
+            .from('bot_customer_profiles')
+            .upsert(profRows, { onConflict: 'store_id,user_id' });
+          if (prErr && isMissingTableErr(prErr)) missingTable = true;
+        }
+
+        if (!missingTable) continue;
+        // Migration SQL not run yet -> gracefully fall back to legacy `stores.settings`
+        useSeparateBotMemoryTables = false;
+        console.warn('ℹ️ bot_chat_histories/bot_customer_profiles not found yet; run supabase_bot_memory_migration.sql. Falling back to stores.settings.');
+      }
+
+      // Legacy fallback path (until supabase_bot_memory_migration.sql is applied)
       const { data: row } = await supabase.from('stores').select('settings').eq('id', sId).maybeSingle();
       const cur = row?.settings && typeof row.settings === 'object' ? row.settings : {};
       const chatsObj = { ...(cur.jeny_group_chats || {}) };
       for (const [cid, msgs] of chatHistoryByGroup.entries()) {
         chatsObj[cid] = msgs.slice(-18);
       }
-      // Cap stored groups to 10 (keeps stores.settings JSONB small -> lowers DB size & Egress)
       const keys = Object.keys(chatsObj);
       if (keys.length > 10) {
         for (const k of keys.slice(0, keys.length - 10)) delete chatsObj[k];
       }
-      const profMap = customerProfilesByStore.get(sId);
       const profObj = profMap ? Object.fromEntries(Array.from(profMap.entries()).slice(-80)) : (cur.jeny_customer_profiles || {});
-      const evMap = dailyEventsByStore.get(sId);
       const evObj = evMap ? Object.fromEntries(Array.from(evMap.entries()).slice(-10)) : (cur.jeny_daily_events || {});
-      const jokeMap = insideJokesByStore.get(sId);
       const jokeObj = jokeMap ? Object.fromEntries(Array.from(jokeMap.entries()).slice(-10)) : (cur.jeny_inside_jokes || {});
       await supabase
         .from('stores')
         .update({
           settings: { ...cur, jeny_group_chats: chatsObj, jeny_customer_profiles: profObj, jeny_daily_events: evObj, jeny_inside_jokes: jokeObj },
-          updated_at: new Date().toISOString(),
+          updated_at: nowIso,
         })
         .eq('id', sId);
     } catch {}
@@ -4458,10 +4532,59 @@ async function syncAllStoresFromSupabase() {
         storeName: s.name || s.id,
       };
       storeConfigsById.set(s.id, cfg);
+      // Primary: load chat memory from separate tables (keeps stores.settings small)
+      if (useSeparateBotMemoryTables) {
+        try {
+          const [{ data: chRows, error: chErr }, { data: prRows, error: prErr }] = await Promise.all([
+            supabase
+              .from('bot_chat_histories')
+              .select('chat_id, messages, daily_events, inside_jokes')
+              .eq('store_id', s.id)
+              .order('updated_at', { ascending: false })
+              .limit(10),
+            supabase
+              .from('bot_customer_profiles')
+              .select('user_id, profile')
+              .eq('store_id', s.id)
+              .order('updated_at', { ascending: false })
+              .limit(80),
+          ]);
+          if (isMissingTableErr(chErr) || isMissingTableErr(prErr)) {
+            useSeparateBotMemoryTables = false;
+          } else {
+            if (Array.isArray(chRows)) {
+              const evMap = dailyEventsByStore.get(s.id) || new Map();
+              const jMap = insideJokesByStore.get(s.id) || new Map();
+              for (const r of chRows) {
+                if (!r?.chat_id) continue;
+                if (!chatHistoryByGroup.has(r.chat_id) && Array.isArray(r.messages) && r.messages.length > 0) {
+                  chatHistoryByGroup.set(r.chat_id, r.messages.slice(-18));
+                }
+                if (!evMap.has(r.chat_id) && Array.isArray(r.daily_events) && r.daily_events.length > 0) {
+                  evMap.set(r.chat_id, r.daily_events.slice(-10));
+                }
+                if (!jMap.has(r.chat_id) && Array.isArray(r.inside_jokes) && r.inside_jokes.length > 0) {
+                  jMap.set(r.chat_id, r.inside_jokes.slice(-10));
+                }
+              }
+              dailyEventsByStore.set(s.id, evMap);
+              insideJokesByStore.set(s.id, jMap);
+            }
+            if (Array.isArray(prRows)) {
+              const pMap = customerProfilesByStore.get(s.id) || new Map();
+              for (const r of prRows) {
+                if (r?.user_id && !pMap.has(r.user_id) && r.profile) pMap.set(r.user_id, r.profile);
+              }
+              customerProfilesByStore.set(s.id, pMap);
+            }
+          }
+        } catch {}
+      }
+      // Fallback: also hydrate any missing keys from legacy `stores.settings`
       if (s.settings?.jeny_group_chats && typeof s.settings.jeny_group_chats === 'object') {
         for (const [cid, msgs] of Object.entries(s.settings.jeny_group_chats)) {
           if (!chatHistoryByGroup.has(cid) && Array.isArray(msgs)) {
-            chatHistoryByGroup.set(cid, msgs.slice(-25));
+            chatHistoryByGroup.set(cid, msgs.slice(-18));
           }
         }
       }
@@ -4475,7 +4598,7 @@ async function syncAllStoresFromSupabase() {
       if (s.settings?.jeny_daily_events && typeof s.settings.jeny_daily_events === 'object') {
         const evMap = dailyEventsByStore.get(s.id) || new Map();
         for (const [cid, evs] of Object.entries(s.settings.jeny_daily_events)) {
-          if (!evMap.has(cid) && Array.isArray(evs)) evMap.set(cid, evs.slice(-14));
+          if (!evMap.has(cid) && Array.isArray(evs)) evMap.set(cid, evs.slice(-10));
         }
         dailyEventsByStore.set(s.id, evMap);
       }
