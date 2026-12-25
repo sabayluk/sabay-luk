@@ -50,6 +50,7 @@ import {
   jumpToProductInInventory 
 } from '../../../lib/stockAlertEngine';
 import { compressImage, compressImageToDataUrl, compressMediaFile } from '../../../lib/imageOptimizer';
+import { uploadMediaSmart } from '../../../lib/uploadMedia';
 import { PHNOM_PENH_KHANS, DEFAULT_PHNOM_PENH_RATES, PRESET_DELIVERY_MODES, getKhanDeliveryFee } from '../../../lib/phnomPenhLocations';
 
 // ⭐️ Helper: គណនាកាលបរិច្ឆេទផុតកំណត់ Plan, ថ្ងៃប្រើអស់, ថ្ងៃនៅសល់, និងថ្ងៃខែឆ្នាំចាប់ផ្ដើម-បញ្ចប់ ⭐️
@@ -1116,10 +1117,9 @@ export default function UnifiedAdminDashboard() {
         const compressed = await compressImage(file, 'product');
         const ext = compressed.name ? (compressed.name.split('.').pop() || 'jpg') : 'jpg';
         const fileName = `${Date.now()}.${ext}`;
-        const { error: uploadError } = await supabase.storage.from('products').upload(fileName, compressed, { cacheControl: '31536000', upsert: false });
+        const { publicUrl: uploadedUrl, error: uploadError } = await uploadMediaSmart({ supabase, bucket: 'products', fileName, file: compressed });
         if (uploadError) throw uploadError;
-        const { data: publicData } = supabase.storage.from('products').getPublicUrl(fileName);
-        publicUrl = publicData.publicUrl;
+        publicUrl = uploadedUrl;
       }
 
       const { error: updateError } = await supabase
@@ -9912,10 +9912,9 @@ export default function UnifiedAdminDashboard() {
         if (imgItem.file) {
           const ext = imgItem.file.name.split('.').pop() || 'jpg';
           const fileName = `prod_${Date.now()}_${i}_${Math.floor(100 + Math.random() * 900)}.${ext}`;
-          const { error: uploadErr } = await supabase.storage.from('products').upload(fileName, imgItem.file, { cacheControl: '31536000', upsert: false });
+          const { publicUrl: pUrl, error: uploadErr } = await uploadMediaSmart({ supabase, bucket: 'products', fileName, file: imgItem.file });
           if (uploadErr) throw uploadErr;
-          const { data: pData } = supabase.storage.from('products').getPublicUrl(fileName);
-          uploadedImageUrls.push(pData.publicUrl);
+          uploadedImageUrls.push(pUrl);
         } else if (imgItem.url) {
           uploadedImageUrls.push(imgItem.url);
         }
@@ -9928,10 +9927,9 @@ export default function UnifiedAdminDashboard() {
         if (dItem.file) {
           const ext = dItem.file.name.split('.').pop() || 'jpg';
           const fileName = `detail_${Date.now()}_${i}_${Math.floor(100 + Math.random() * 900)}.${ext}`;
-          const { error: dUploadErr } = await supabase.storage.from('products').upload(fileName, dItem.file, { cacheControl: '31536000', upsert: false });
+          const { publicUrl: dUrl, error: dUploadErr } = await uploadMediaSmart({ supabase, bucket: 'products', fileName, file: dItem.file });
           if (dUploadErr) throw dUploadErr;
-          const { data: dData } = supabase.storage.from('products').getPublicUrl(fileName);
-          uploadedDetailImageUrls.push(dData.publicUrl);
+          uploadedDetailImageUrls.push(dUrl);
         } else if (dItem.url) {
           uploadedDetailImageUrls.push(dItem.url);
         }
@@ -9941,10 +9939,9 @@ export default function UnifiedAdminDashboard() {
         const compressed = await compressImage(file, 'product');
         const ext = compressed.name ? (compressed.name.split('.').pop() || 'jpg') : 'jpg';
         const fileName = `${Date.now()}.${ext}`;
-        const { error: uploadError } = await supabase.storage.from('products').upload(fileName, compressed, { cacheControl: '31536000', upsert: false });
+        const { publicUrl: mainUrl, error: uploadError } = await uploadMediaSmart({ supabase, bucket: 'products', fileName, file: compressed });
         if (uploadError) throw uploadError;
-        const { data: publicData } = supabase.storage.from('products').getPublicUrl(fileName);
-        uploadedImageUrls.push(publicData.publicUrl);
+        uploadedImageUrls.push(mainUrl);
       } else if (uploadedImageUrls.length === 0 && previewUrl) {
         uploadedImageUrls.push(previewUrl);
       }
@@ -14627,12 +14624,11 @@ export default function UnifiedAdminDashboard() {
         const compressed = await compressImage(file, 'banner');
         const ext = compressed.name ? (compressed.name.split('.').pop() || 'jpg') : 'jpg';
         const fileName = `slide_${activeSlideIndex}_${Date.now()}.${ext}`;
-        const { error: uploadError } = await supabase.storage.from('products').upload(fileName, compressed, { cacheControl: '31536000', upsert: false });
+        const { publicUrl: slideUrl, error: uploadError } = await uploadMediaSmart({ supabase, bucket: 'products', fileName, file: compressed });
         if (uploadError) throw uploadError;
 
-        const { data: publicData } = supabase.storage.from('products').getPublicUrl(fileName);
         const updated = [...slides];
-        updated[activeSlideIndex] = { ...updated[activeSlideIndex], image: publicData.publicUrl };
+        updated[activeSlideIndex] = { ...updated[activeSlideIndex], image: slideUrl };
         setSlides(updated);
         setCoverMessage('✅ Upload រូបភាពជោគជ័យ! សូមចុចរក្សាទុកទិន្នន័យ។');
       } catch (err) {
@@ -31728,11 +31724,8 @@ export default function UnifiedAdminDashboard() {
         try {
           const ext = upgradeSlipFile.name.split('.').pop() || 'jpg';
           const fileName = `slip_${activeStore?.id || 'store'}_${Date.now()}.${ext}`;
-          const { error: upErr } = await supabase.storage.from('slips').upload(fileName, upgradeSlipFile, { cacheControl: '31536000', upsert: false });
-          if (!upErr) {
-            const { data: pubData } = supabase.storage.from('slips').getPublicUrl(fileName);
-            if (pubData && pubData.publicUrl) finalSlipUrl = pubData.publicUrl;
-          }
+          const { publicUrl: r2OrSupaSlipUrl, error: upErr } = await uploadMediaSmart({ supabase, bucket: 'slips', fileName, file: upgradeSlipFile });
+          if (!upErr && r2OrSupaSlipUrl) finalSlipUrl = r2OrSupaSlipUrl;
         } catch (_) {}
       }
 

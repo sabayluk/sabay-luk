@@ -7,6 +7,7 @@ import { getActiveStore, isItemBelongsToStore, fetchStoreBySlug, DEFAULT_FLAGSHI
 import { getInvoiceUrl, openInvoiceInBrowser } from '../../lib/openInvoice';
 import LocationPickerModal from './LocationPickerModal';
 import { compressImage, compressImageToDataUrl, compressMediaFile } from '../../lib/imageOptimizer';
+import { uploadMediaSmart } from '../../lib/uploadMedia';
 import { generateKhqrString, getKhqrQrImageUrl, getBakongDeepLink, getAbaDeepLink } from '../../lib/khqr';
 import { PHNOM_PENH_KHANS, DEFAULT_PHNOM_PENH_RATES, getKhanDeliveryFee } from '../../lib/phnomPenhLocations';
 import { trackStorefrontEvent } from '../../lib/visitorAnalytics';
@@ -2875,18 +2876,16 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
         try {
           const slipExt = slipFile.name.split('.').pop() || 'jpg';
           const slipFileName = `slip_${generatedOrderId}_${Date.now()}.${slipExt}`;
-          const { error: slipErr } = await supabase.storage.from('products').upload(slipFileName, slipFile, { cacheControl: '31536000', upsert: false });
-          if (!slipErr) {
-            const { data: slipData } = supabase.storage.from('products').getPublicUrl(slipFileName);
-            uploadedSlipUrl = slipData.publicUrl;
+          const { publicUrl: slipUrl, error: slipErr } = await uploadMediaSmart({ supabase, bucket: 'products', fileName: slipFileName, file: slipFile });
+          if (!slipErr && slipUrl) {
+            uploadedSlipUrl = slipUrl;
           } else {
-            // ⚡ Egress Optimization: retry Storage upload once instead of storing giant Base64 inside Postgres orders
+            // ⚡ Egress Optimization: retry upload once instead of storing giant Base64 inside Postgres orders
             const retryName = `slip_${generatedOrderId}_${Date.now()}_r.jpg`;
             const compressedRetry = await compressImage(slipFile, 'slip').catch(() => slipFile);
-            const { error: retryErr } = await supabase.storage.from('products').upload(retryName, compressedRetry, { cacheControl: '31536000', upsert: false });
-            if (!retryErr) {
-              const { data: retryData } = supabase.storage.from('products').getPublicUrl(retryName);
-              uploadedSlipUrl = retryData.publicUrl;
+            const { publicUrl: retryUrl, error: retryErr } = await uploadMediaSmart({ supabase, bucket: 'products', fileName: retryName, file: compressedRetry });
+            if (!retryErr && retryUrl) {
+              uploadedSlipUrl = retryUrl;
             } else {
               console.warn('Storage slip upload failed after retry (skipping base64 DB save to protect egress):', retryErr);
             }
@@ -2902,17 +2901,15 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
         try {
           const locExt = locationPhotoFile.name.split('.').pop() || 'jpg';
           const locFileName = `loc_${generatedOrderId}_${Date.now()}.${locExt}`;
-          const { error: locErr } = await supabase.storage.from('products').upload(locFileName, locationPhotoFile, { cacheControl: '31536000', upsert: false });
-          if (!locErr) {
-            const { data: locData } = supabase.storage.from('products').getPublicUrl(locFileName);
-            uploadedLocationPhotoUrl = locData.publicUrl;
+          const { publicUrl: locUrl, error: locErr } = await uploadMediaSmart({ supabase, bucket: 'products', fileName: locFileName, file: locationPhotoFile });
+          if (!locErr && locUrl) {
+            uploadedLocationPhotoUrl = locUrl;
           } else {
             const retryLocName = `loc_${generatedOrderId}_${Date.now()}_r.jpg`;
             const compressedLoc = await compressImage(locationPhotoFile, 'location').catch(() => locationPhotoFile);
-            const { error: retryLocErr } = await supabase.storage.from('products').upload(retryLocName, compressedLoc, { cacheControl: '31536000', upsert: false });
-            if (!retryLocErr) {
-              const { data: retryLocData } = supabase.storage.from('products').getPublicUrl(retryLocName);
-              uploadedLocationPhotoUrl = retryLocData.publicUrl;
+            const { publicUrl: retryLocUrl, error: retryLocErr } = await uploadMediaSmart({ supabase, bucket: 'products', fileName: retryLocName, file: compressedLoc });
+            if (!retryLocErr && retryLocUrl) {
+              uploadedLocationPhotoUrl = retryLocUrl;
             } else {
               console.warn('Storage location photo upload failed after retry (skipping base64 DB save):', retryLocErr);
             }

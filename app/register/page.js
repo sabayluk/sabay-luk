@@ -13,6 +13,7 @@ import {
   resolvePlatformBankDetails
 } from '../../lib/stores';
 import { supabase } from '../../supabase';
+import { uploadMediaSmart } from '../../lib/uploadMedia';
 import { compressImage, compressImageToDataUrl } from '../../lib/imageOptimizer';
 
 function RegisterStoreForm() {
@@ -469,12 +470,9 @@ function RegisterStoreForm() {
       try {
         const ext = paymentSlipFile.name.split('.').pop() || 'jpg';
         const fileName = `slip_reg_${pendingStoreData?.slug || 'store'}_${Date.now()}.${ext}`;
-        const { error: upErr } = await supabase.storage.from('slips').upload(fileName, paymentSlipFile, { cacheControl: '31536000', upsert: false });
-        if (!upErr) {
-          const { data: pubData } = supabase.storage.from('slips').getPublicUrl(fileName);
-          if (pubData && pubData.publicUrl) {
-            finalSlipUrl = pubData.publicUrl;
-          }
+        const { publicUrl: r2OrSupaUrl, error: upErr } = await uploadMediaSmart({ supabase, bucket: 'slips', fileName, file: paymentSlipFile });
+        if (!upErr && r2OrSupaUrl) {
+          finalSlipUrl = r2OrSupaUrl;
         }
       } catch (uploadErr) {
         console.warn('Storage slip upload fallback to preview:', uploadErr);
