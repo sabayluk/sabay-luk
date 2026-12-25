@@ -77,19 +77,19 @@ setInterval(async () => {
       const cur = row?.settings && typeof row.settings === 'object' ? row.settings : {};
       const chatsObj = { ...(cur.jeny_group_chats || {}) };
       for (const [cid, msgs] of chatHistoryByGroup.entries()) {
-        chatsObj[cid] = msgs.slice(-40);
+        chatsObj[cid] = msgs.slice(-18);
       }
-      // Cap stored groups to 20
+      // Cap stored groups to 10 (keeps stores.settings JSONB small -> lowers DB size & Egress)
       const keys = Object.keys(chatsObj);
-      if (keys.length > 20) {
-        for (const k of keys.slice(0, keys.length - 20)) delete chatsObj[k];
+      if (keys.length > 10) {
+        for (const k of keys.slice(0, keys.length - 10)) delete chatsObj[k];
       }
       const profMap = customerProfilesByStore.get(sId);
-      const profObj = profMap ? Object.fromEntries(Array.from(profMap.entries()).slice(-150)) : (cur.jeny_customer_profiles || {});
+      const profObj = profMap ? Object.fromEntries(Array.from(profMap.entries()).slice(-80)) : (cur.jeny_customer_profiles || {});
       const evMap = dailyEventsByStore.get(sId);
-      const evObj = evMap ? Object.fromEntries(Array.from(evMap.entries()).slice(-20)) : (cur.jeny_daily_events || {});
+      const evObj = evMap ? Object.fromEntries(Array.from(evMap.entries()).slice(-10)) : (cur.jeny_daily_events || {});
       const jokeMap = insideJokesByStore.get(sId);
-      const jokeObj = jokeMap ? Object.fromEntries(Array.from(jokeMap.entries()).slice(-20)) : (cur.jeny_inside_jokes || {});
+      const jokeObj = jokeMap ? Object.fromEntries(Array.from(jokeMap.entries()).slice(-10)) : (cur.jeny_inside_jokes || {});
       await supabase
         .from('stores')
         .update({
