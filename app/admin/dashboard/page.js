@@ -33,12 +33,12 @@ import {
 const WorldStandardFinanceView = dynamic(() => import('../../components/WorldStandardFinanceView'), { ssr: false, loading: DynamicViewFallback });
 const StaffAnalyticsTrackerView = dynamic(() => import('../../components/StaffAnalyticsTrackerView'), { ssr: false, loading: DynamicViewFallback });
 const VisitorAnalyticsDashboard = dynamic(() => import('../../components/VisitorAnalyticsDashboard'), { ssr: false, loading: DynamicViewFallback });
-import OrdersSalesChart from '../../components/OrdersSalesChart';
-import BarcodeCameraModal from '../../components/BarcodeCameraModal';
-import BarcodeScannerSettingsModal from '../../components/BarcodeScannerSettingsModal';
-import AppInstallModal from '../../components/AppInstallModal';
+const OrdersSalesChart = dynamic(() => import('../../components/OrdersSalesChart'), { ssr: false, loading: DynamicViewFallback });
+const BarcodeCameraModal = dynamic(() => import('../../components/BarcodeCameraModal'), { ssr: false });
+const BarcodeScannerSettingsModal = dynamic(() => import('../../components/BarcodeScannerSettingsModal'), { ssr: false });
+const AppInstallModal = dynamic(() => import('../../components/AppInstallModal'), { ssr: false });
 import PlanTierIcon, { getPlanTierTheme } from '../../components/PlanTierIcon';
-import ApprovalCelebrationModal from '../../components/ApprovalCelebrationModal';
+const ApprovalCelebrationModal = dynamic(() => import('../../components/ApprovalCelebrationModal'), { ssr: false });
 import { cacheProductsOffline, getCachedProductsOffline, cacheOrdersOffline, getCachedOrdersOffline, queueOfflineOrder, syncOfflineOrdersToCloud, getOfflineOrdersQueue } from '../../../lib/offlinePos';
 import { getInvoiceUrl, openInvoiceInBrowser } from '../../../lib/openInvoice';
 import { 

@@ -4546,6 +4546,37 @@ attachBotInstance(defaultToken, null, true);
 await syncAllStoresFromSupabase();
 setInterval(syncAllStoresFromSupabase, 5 * 60 * 1000);
 
+// 🧠 Memory Safety Guard: periodically prune long-lived in-memory Maps/Sets so worker RAM stays flat
+setInterval(() => {
+  try {
+    if (sentAdminSlipNoticeKeys.size > 500) {
+      const keep = Array.from(sentAdminSlipNoticeKeys).slice(-250);
+      sentAdminSlipNoticeKeys.clear();
+      keep.forEach((k) => sentAdminSlipNoticeKeys.add(k));
+    }
+    if (lastStoreSyncUpdatedAtMap.size > 200) {
+      const keep = Array.from(lastStoreSyncUpdatedAtMap.entries()).slice(-100);
+      lastStoreSyncUpdatedAtMap.clear();
+      keep.forEach(([k, v]) => lastStoreSyncUpdatedAtMap.set(k, v));
+    }
+    for (const [cid, msgs] of chatHistoryByGroup.entries()) {
+      if (Array.isArray(msgs) && msgs.length > 25) {
+        chatHistoryByGroup.set(cid, msgs.slice(-18));
+      }
+    }
+    if (chatHistoryByGroup.size > 40) {
+      const dropKeys = Array.from(chatHistoryByGroup.keys()).slice(0, chatHistoryByGroup.size - 40);
+      dropKeys.forEach((k) => chatHistoryByGroup.delete(k));
+    }
+    for (const pMap of customerProfilesByStore.values()) {
+      if (pMap && pMap.size > 100) {
+        const dropKeys = Array.from(pMap.keys()).slice(0, pMap.size - 80);
+        dropKeys.forEach((k) => pMap.delete(k));
+      }
+    }
+  } catch {}
+}, 15 * 60 * 1000);
+
 async function startBankUserbotListener() {
   const apiId = Number(process.env.TG_API_ID || 0);
   const apiHash = String(process.env.TG_API_HASH || '').trim();

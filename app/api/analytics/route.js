@@ -10,12 +10,19 @@ import {
 } from '../../../lib/visitorAnalytics';
 
 // In-memory ring buffer fallback per store when SQL table is not yet created
+// Memory-capped: max 30 stores, max 300 events per store (prevents unbounded RAM growth)
+const MAX_BUFFER_STORES = 30;
+const MAX_BUFFER_EVENTS_PER_STORE = 300;
 const globalStoreBuffer = globalThis.__sabayAnalyticsMemoryBuffer || (globalThis.__sabayAnalyticsMemoryBuffer = new Map());
 
 function pushToMemoryBuffer(storeId, row) {
+  if (!globalStoreBuffer.has(storeId) && globalStoreBuffer.size >= MAX_BUFFER_STORES) {
+    const oldestKey = globalStoreBuffer.keys().next().value;
+    if (oldestKey !== undefined) globalStoreBuffer.delete(oldestKey);
+  }
   const list = globalStoreBuffer.get(storeId) || [];
   list.unshift({ ...row, id: Date.now() + Math.random() });
-  if (list.length > 1000) list.length = 1000;
+  if (list.length > MAX_BUFFER_EVENTS_PER_STORE) list.length = MAX_BUFFER_EVENTS_PER_STORE;
   globalStoreBuffer.set(storeId, list);
 }
 
