@@ -4911,6 +4911,7 @@ export default function UnifiedAdminDashboard() {
     if (!isAwaiting) return;
 
     const timer = setInterval(async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const synced = await fetchSingleStoreStrict(sid);
         const fresh = Array.isArray(synced) ? synced.find(s => s.id === sid) : null;
@@ -4924,7 +4925,7 @@ export default function UnifiedAdminDashboard() {
           }
         }
       } catch (_) {}
-    }, 20000);
+    }, 45000);
     return () => clearInterval(timer);
   }, [activeStore?.id, activeStore?.status, activeStore?.settings?.pending_payment]);
 

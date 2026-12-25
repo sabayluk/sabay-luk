@@ -1643,9 +1643,24 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     }
   }, [brandColor]);
 
-  // Scoped product & category fetchers (Strict SQL-Level Multi-Tenancy Isolation)
-  const fetchProductsForStore = async (storeId) => {
+  // Scoped product & category fetchers (Strict SQL-Level Multi-Tenancy Isolation + 3-min localStorage cache)
+  const STOREFRONT_CACHE_TTL_MS = 3 * 60 * 1000;
+
+  const fetchProductsForStore = async (storeId, forceRefresh = false) => {
     const targetStoreId = storeId || currentStore?.id || 'store_default_sabayluk';
+    const cacheKey = `sabay_sf_products_${targetStoreId}`;
+    if (!forceRefresh && typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(cacheKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.data) && Date.now() - (parsed.ts || 0) < STOREFRONT_CACHE_TTL_MS) {
+            setProducts(parsed.data);
+            return;
+          }
+        }
+      } catch (_) {}
+    }
     try {
       let query = supabase.from('products').select('*');
       if (targetStoreId === 'store_default_sabayluk') {
@@ -1660,6 +1675,11 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
           .map(parseProductMeta)
           .filter(p => p.is_active !== false);
         setProducts(scoped);
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: scoped }));
+          } catch (_) {}
+        }
       } else {
         setProducts([]);
       }
@@ -1694,9 +1714,22 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     });
   };
 
-  const fetchCategoriesForStore = async (storeId, storeObj = null) => {
+  const fetchCategoriesForStore = async (storeId, storeObj = null, forceRefresh = false) => {
     const targetStoreObj = storeObj || currentStore;
     const targetStoreId = storeId || targetStoreObj?.id || 'store_default_sabayluk';
+    const cacheKey = `sabay_sf_categories_${targetStoreId}`;
+    if (!forceRefresh && typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(cacheKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.data) && Date.now() - (parsed.ts || 0) < STOREFRONT_CACHE_TTL_MS) {
+            setCategories(applyCategoryPrefsForStore(parsed.data, targetStoreId, targetStoreObj));
+            return;
+          }
+        }
+      } catch (_) {}
+    }
     try {
       let query = supabase.from('categories').select('*');
       if (targetStoreId === 'store_default_sabayluk') {
@@ -1709,6 +1742,11 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
         const scoped = catData.filter(c => isItemBelongsToStore(c, targetStoreId));
         const finalCats = scoped.length > 0 ? scoped : (targetStoreId === 'store_default_sabayluk' ? catData : []);
         setCategories(applyCategoryPrefsForStore(finalCats, targetStoreId, targetStoreObj));
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: finalCats }));
+          } catch (_) {}
+        }
       } else {
         if (targetStoreId === 'store_default_sabayluk') {
           setCategories(applyCategoryPrefsForStore([
@@ -1905,8 +1943,8 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       if (document.hidden) return;
       if (Date.now() - lastRefreshAt < STALE_MS) return;
       lastRefreshAt = Date.now();
-      fetchProductsForStore(sid);
-      fetchCategoriesForStore(sid);
+      fetchProductsForStore(sid, true);
+      fetchCategoriesForStore(sid, null, true);
     };
 
     document.addEventListener('visibilitychange', handleVisibilityRefresh);

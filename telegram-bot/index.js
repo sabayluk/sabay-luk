@@ -3107,7 +3107,8 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           .eq('store_id', storeId)
           .like('order_id', `TG-${Math.abs(chatId)}-%`)
           .neq('status', 'Cancelled')
-          .order('created_at', { ascending: false });
+          .order('created_at', { ascending: false })
+          .limit(50);
 
         if (targetOrderIdFromMap) {
           query = query.eq('order_id', targetOrderIdFromMap);
@@ -3822,7 +3823,8 @@ async function buildDetailedGroupDailySummary(storeId, chatId, chatTitle, todayK
         .gte('created_at', startIso)
         .lt('created_at', endIso)
         .neq('status', 'Cancelled')
-        .order('created_at', { ascending: true }),
+        .order('created_at', { ascending: true })
+        .limit(100),
       supabase.from('stores').select('settings').eq('id', storeId).maybeSingle(),
     ]);
 
