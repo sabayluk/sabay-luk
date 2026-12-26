@@ -212,11 +212,26 @@ function loadOrders() {
   if (!fs.existsSync(ORDERS_FILE)) {
     return { counters: {}, orders: [] };
   }
-  return JSON.parse(fs.readFileSync(ORDERS_FILE, 'utf8'));
+  try {
+    return JSON.parse(fs.readFileSync(ORDERS_FILE, 'utf8'));
+  } catch (err) {
+    console.warn(`⚠️ Failed to parse ${ORDERS_FILE} (${err.message}), returning empty state`);
+    return { counters: {}, orders: [] };
+  }
 }
 
 function saveOrders(data) {
-  fs.writeFileSync(ORDERS_FILE, JSON.stringify(data, null, 2), 'utf8');
+  const tmpFile = `${ORDERS_FILE}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf8');
+  fs.renameSync(tmpFile, ORDERS_FILE);
+}
+
+// Re-read latest orders.json, apply a synchronous mutation, and write atomically (zero lost updates across concurrent groups)
+function updateOrders(mutator) {
+  const fresh = loadOrders();
+  const result = mutator(fresh);
+  saveOrders(fresh);
+  return { db: fresh, result };
 }
 
 async function urlToBase64(url) {
@@ -1209,36 +1224,62 @@ ${
   const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
   let parsedResult = null;
   let lastErr;
-  const tryModel = async (modelName) => {
-    const resp = await aiClient.models.generateContent({
-      model: modelName,
-      contents,
+  const tryModel = (modelName) =>
+    runWithGeminiSlot(async () => {
+      const resp = await aiClient.models.generateContent({
+        model: modelName,
+        contents,
+      });
+      const raw = String(resp?.text || '').trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+      return JSON.parse(raw);
     });
-    const raw = String(resp?.text || '').trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
-    return JSON.parse(raw);
+
+  const isTransientGeminiErr = (err) => {
+    const msg = String(err?.message || err || '');
+    return /\b(429|500|502|503|504)\b|RESOURCE_EXHAUSTED|overloaded|quota|rate|timeout|fetch failed|ECONNRESET/i.test(msg);
   };
 
-  for (const modelName of modelsToTry) {
-    try {
-      parsedResult = await tryModel(modelName);
-      break;
-    } catch (err) {
-      lastErr = err;
-      const msg = err?.message || '';
-      console.warn(`⚠️ Model ${modelName} failed (${msg.slice(0, 70)}), trying next model...`);
+  // Round 0 immediately across modelsToTry, then 3 backoff rounds (1.5s -> 3s -> 6s) on transient 429/503 spikes
+  const backoffDelays = [0, 1500, 3000, 6000];
+  for (let round = 0; round < backoffDelays.length && !parsedResult; round++) {
+    if (backoffDelays[round] > 0) {
+      const jitter = Math.floor(Math.random() * 400);
+      await new Promise((r) => setTimeout(r, backoffDelays[round] + jitter));
     }
-  }
-  if (!parsedResult) {
-    // Brief backoff retry once on primary model in case of transient 503/429 spike
-    await new Promise((r) => setTimeout(r, 1500));
-    try {
-      parsedResult = await tryModel('gemini-3.5-flash-lite');
-    } catch (err) {
-      lastErr = err;
+    let sawTransient = false;
+    for (const modelName of modelsToTry) {
+      try {
+        parsedResult = await tryModel(modelName);
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (isTransientGeminiErr(err)) sawTransient = true;
+        const msg = err?.message || '';
+        console.warn(`⚠️ [round ${round + 1}] Model ${modelName} failed (${msg.slice(0, 70)})`);
+      }
     }
+    if (!parsedResult && !sawTransient) break;
   }
   if (!parsedResult) throw lastErr;
   return parsedResult;
+}
+
+const MAX_CONCURRENT_GEMINI = 3;
+let activeGeminiCalls = 0;
+const geminiWaitQueue = [];
+
+async function runWithGeminiSlot(taskFn) {
+  if (activeGeminiCalls >= MAX_CONCURRENT_GEMINI) {
+    await new Promise((resolve) => geminiWaitQueue.push(resolve));
+  }
+  activeGeminiCalls++;
+  try {
+    return await taskFn();
+  } finally {
+    activeGeminiCalls--;
+    const next = geminiWaitQueue.shift();
+    if (next) next();
+  }
 }
 
 const adminStatusCache = new Map(); // `${chatId}:${userId}` -> { isAdmin, expiresAt }
@@ -1492,44 +1533,65 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
       supaDailyCount = Number(count || 0);
     } catch {}
   }
-  const prevCount = Math.max(localDailyCount, supaDailyCount);
-  const nextNum = prevCount + 1;
-  db.counters[dailyCounterKey] = nextNum;
-
   const orderAccessories = parseAccessoryInfo(pending.rawOrderText || pending.customerOrderNote || '', productName);
-  const orderId = `TG-${Math.abs(chatId)}-${nextNum}-${Date.now().toString().slice(-4)}`;
+  let nextNum = 1;
+  let orderId = '';
+  let duplicateDetected = false;
 
-  db.orders.push({
-    orderId,
-    storeId,
-    orderNumber: nextNum,
-    chatId,
-    chatTitle,
-    senderName,
-    sku: result.sku,
-    productName,
-    price: totalPrice,
-    codPrice,
-    phone: result.phone,
-    size: result.size,
-    color: result.color,
-    qty,
-    accessories: orderAccessories,
-    location: result.location,
-    status: 'Pending',
-    createdAt: new Date().toISOString(),
-  });
-  if (replyToMessageId) {
-    const mKey = `${chatId}:${replyToMessageId}`;
-    processedOrderMsgKeys.add(mKey);
-    db.processedMsgKeys = db.processedMsgKeys && typeof db.processedMsgKeys === 'object' ? db.processedMsgKeys : {};
-    db.processedMsgKeys[mKey] = Date.now();
-    const pKeys = Object.keys(db.processedMsgKeys);
-    if (pKeys.length > 500) {
-      for (const oldK of pKeys.slice(0, pKeys.length - 500)) delete db.processedMsgKeys[oldK];
+  // Atomic re-read -> mutate -> write AFTER the Supabase await so concurrent groups never overwrite each other!
+  const { db: freshDb } = updateOrders((latestDb) => {
+    latestDb.counters = latestDb.counters && typeof latestDb.counters === 'object' ? latestDb.counters : {};
+    latestDb.orders = Array.isArray(latestDb.orders) ? latestDb.orders : [];
+    if (replyToMessageId) {
+      const mKey = `${chatId}:${replyToMessageId}`;
+      if (latestDb.processedMsgKeys?.[mKey] || latestDb.orderByTgMsg?.[mKey] || processedOrderMsgKeys.has(mKey)) {
+        duplicateDetected = true;
+        return;
+      }
     }
+    const latestLocalCount = Number(latestDb.counters[dailyCounterKey] || 0);
+    const prevCount = Math.max(latestLocalCount, supaDailyCount);
+    nextNum = prevCount + 1;
+    latestDb.counters[dailyCounterKey] = nextNum;
+
+    orderId = `TG-${Math.abs(chatId)}-${nextNum}-${Date.now().toString().slice(-4)}`;
+    latestDb.orders.push({
+      orderId,
+      storeId,
+      orderNumber: nextNum,
+      chatId,
+      chatTitle,
+      senderName,
+      sku: result.sku,
+      productName,
+      price: totalPrice,
+      codPrice,
+      phone: result.phone,
+      size: result.size,
+      color: result.color,
+      qty,
+      accessories: orderAccessories,
+      location: result.location,
+      status: 'Pending',
+      createdAt: new Date().toISOString(),
+    });
+    if (replyToMessageId) {
+      const mKey = `${chatId}:${replyToMessageId}`;
+      processedOrderMsgKeys.add(mKey);
+      latestDb.processedMsgKeys =
+        latestDb.processedMsgKeys && typeof latestDb.processedMsgKeys === 'object' ? latestDb.processedMsgKeys : {};
+      latestDb.processedMsgKeys[mKey] = Date.now();
+      const pKeys = Object.keys(latestDb.processedMsgKeys);
+      if (pKeys.length > 500) {
+        for (const oldK of pKeys.slice(0, pKeys.length - 500)) delete latestDb.processedMsgKeys[oldK];
+      }
+    }
+  });
+  if (duplicateDetected) {
+    console.log(`⏭️ Skipping duplicate order for already-processed message ${chatId}:${replyToMessageId}`);
+    return;
   }
-  saveOrders(db);
+  const dbRef = freshDb;
   // Mark cached photo as already used for an order so a follow-up confirmation voice won't create a duplicate order
   const orderPhotoKey = `${storeId}:${chatId}`;
   const cachedOrderPhoto = lastPhotoByChat.get(orderPhotoKey);
@@ -1668,12 +1730,12 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
     }
 
     if (!queriedFromSupa) {
-      const localGrp = db.orders.filter(
+      const localGrp = dbRef.orders.filter(
         (o) =>
           (o.storeId || DEFAULT_STORE_ID) === storeId &&
           String(o.chatId) === String(chatId) &&
           String(o.status || 'Pending').toLowerCase() !== 'cancelled' &&
-          toPhnomPenhDateKey(new Date(o.created_at || o.timestamp || Date.now())) === todayKeyPP
+          toPhnomPenhDateKey(new Date(o.createdAt || o.created_at || o.timestamp || Date.now())) === todayKeyPP
       );
       groupTotalItems = localGrp.reduce((s, o) => s + (Number(o.qty) || 1), 0);
       groupUnpaidTotal = localGrp
@@ -1681,7 +1743,7 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
         .reduce((s, o) => s + (Number(o.price) || 0), 0);
     }
 
-    const todayLocalGrp = (Array.isArray(db.orders) ? db.orders : []).filter(
+    const todayLocalGrp = (Array.isArray(dbRef.orders) ? dbRef.orders : []).filter(
       (o) =>
         (o.storeId || DEFAULT_STORE_ID) === storeId &&
         String(o.chatId) === String(chatId) &&
