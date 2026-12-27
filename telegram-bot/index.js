@@ -1971,7 +1971,7 @@ async function processIncomingBankNotification({ botInst, storeId, text, msgDate
     }
     const settledIds = toSettle.map((o) => o.orderId).filter(Boolean);
     if (supabase && settledIds.length > 0) {
-      await supabase.from('orders').update({ status: 'Completed' }).in('order_id', settledIds).catch(() => {});
+      try { await supabase.from('orders').update({ status: 'Completed' }).in('order_id', settledIds); } catch {}
     }
     if (supabase && ps.refRaw) {
       try {
@@ -3104,7 +3104,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
           saveOrders(db);
           settledOrderIds = settledOrders.map((o) => o.orderId).filter(Boolean);
           if (supabase && settledOrderIds.length > 0) {
-            await supabase.from('orders').update({ status: 'Completed' }).in('order_id', settledOrderIds).catch(() => {});
+            try { await supabase.from('orders').update({ status: 'Completed' }).in('order_id', settledOrderIds); } catch {}
           }
           const numList = settledOrders.map((o) => `#${o.orderNumber}`).join(', ');
           reply += `🟢 **ជោគជ័យ (Delivered)** — កាត់បញ្ជីកុម្ម៉ង់ ${numList} រួចរាល់!\n`;
@@ -3822,7 +3822,7 @@ function enqueueChatTask(chatId, fn) {
           }
           const settledIds = toSettle.map((o) => o.orderId).filter(Boolean);
           if (supabase && settledIds.length > 0) {
-            await supabase.from('orders').update({ status: 'Completed' }).in('order_id', settledIds).catch(() => {});
+            try { await supabase.from('orders').update({ status: 'Completed' }).in('order_id', settledIds); } catch {}
           }
           if (supabase && ps.refRaw) {
             try {
@@ -4887,7 +4887,7 @@ async function startBankUserbotListener() {
           if (['completed', 'paid', 'delivered', 'cancelled'].includes(currentStatus)) continue;
 
           if (supabase) {
-            await supabase.from('orders').update({ status: 'Cancelled' }).eq('order_id', info.orderId).catch(() => {});
+            try { await supabase.from('orders').update({ status: 'Cancelled' }).eq('order_id', info.orderId); } catch {}
           }
           const locIdx = (db.orders || []).findIndex((o) => o.orderId === info.orderId);
           if (locIdx >= 0) db.orders[locIdx].status = 'Cancelled';
