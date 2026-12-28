@@ -1221,7 +1221,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       : 'https://sabayluk.com';
 
     const storeSlug = currentStore?.slug || 'sabay-luk';
-    const directProductUrl = `${origin}${storeSlug !== 'sabay-luk' ? `/store/${storeSlug}` : ''}?product=${product.id}`;
+    const directProductUrl = `${origin}/store/${storeSlug}?product=${product.id}`;
     // Dynamic OpenGraph Link ដែលផ្ទុករូបភាពទំនិញ og:image សម្រាប់ Telegram, Facebook, WhatsApp...
     const richShareUrl = `${origin}/api/share?id=${product.id}&store=${storeSlug}`;
 
@@ -1249,7 +1249,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
     } else if (platform === 'copy') {
       // 📋 ចម្លង Link និងព័ត៌មានទំនិញ
       if (navigator.clipboard) {
-        await navigator.clipboard.writeText(`${shareText}\n${directProductUrl}`);
+        await navigator.clipboard.writeText(shareText);
         setShareToast('✅ បានចម្លង Link និងព័ត៌មានទំនិញជោគជ័យ!');
         setTimeout(() => setShareToast(''), 3000);
       }
@@ -1284,7 +1284,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
           url: richShareUrl
         }).catch(() => {});
       } else if (navigator.clipboard) {
-        await navigator.clipboard.writeText(`${shareText}\n${directProductUrl}`);
+        await navigator.clipboard.writeText(shareText);
         setShareToast('✅ បានចម្លង Link និងព័ត៌មានទំនិញជោគជ័យ!');
         setTimeout(() => setShareToast(''), 3000);
       }

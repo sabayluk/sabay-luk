@@ -15,7 +15,7 @@ export async function GET(request) {
           ? `${request.headers.get('x-forwarded-proto') || 'http'}://${request.headers.get('host')}` 
           : 'https://sabayluk.com');
 
-    const redirectUrl = `${origin}${storeSlug && storeSlug !== 'sabay-luk' ? `/store/${storeSlug}` : ''}?product=${productId || ''}`;
+    const redirectUrl = `${origin}/store/${storeSlug || 'sabay-luk'}${productId ? `?product=${productId}` : ''}`;
 
     if (!productId) {
       return NextResponse.redirect(redirectUrl);
