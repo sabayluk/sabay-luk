@@ -1234,7 +1234,7 @@ export default function CustomerStorefront({ storeSlug: propStoreSlug } = {}) {
       : `$${finalPrice}`;
 
     const shareTitle = `✨ ${product.name} - SABAY LUK`;
-    const shareText = `🔥 មើលទំនិញនេះ៖ ${product.name}\n💰 តម្លៃត្រឹមតែ៖ ${priceText}\n📦 ដឹកជញ្ជូនរហ័ស ២៥ ខេត្ត/ក្រុង!\n🔗 មើលលម្អិត & កុម្ម៉ង់ទិញ៖ ${directProductUrl}`;
+    const shareText = `🔥 មើលទំនិញនេះ៖ ${product.name}\n💰 តម្លៃត្រឹមតែ៖ ${priceText}\n📦 ដឹកជញ្ជូនរហ័ស ២៥ ខេត្ត/ក្រុង!\n🔗 មើលលម្អិត & កុម្ម៉ង់ទិញ៖ ${richShareUrl}`;
     const isMobile = typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
 
     if (platform === 'telegram') {
