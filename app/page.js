@@ -14,6 +14,15 @@ export default function SaaSPlatformLandingPage() {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const rawProduct = params.get('product');
+      if (rawProduct) {
+        const cleanProduct = rawProduct.split(/https?:\/\//i)[0].trim();
+        if (cleanProduct) {
+          window.location.replace(`/store/sabay-luk?product=${encodeURIComponent(cleanProduct)}`);
+          return;
+        }
+      }
       const savedLang = localStorage.getItem('sabay_site_lang');
       if (savedLang === 'en' || savedLang === 'km') {
         setLang(savedLang);
