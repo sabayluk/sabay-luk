@@ -26,7 +26,7 @@ export async function GET(request) {
     try {
       const { data, error } = await supabase
         .from('products')
-        .select('id, name, price, retail_discount, image_url, description, category')
+        .select('id, name, price, retail_discount, image_url, category')
         .eq('id', productId)
         .maybeSingle();
 
