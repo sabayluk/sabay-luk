@@ -47,6 +47,38 @@ const groupToStoreIdMap = new Map();     // chatId string -> storeId
 const activeBotInstances = new Map();    // botToken -> { bot, storeId, isCentral }
 const recentMsgsForLearning = new Map(); // storeId -> string[]
 const lastLearnAtByStore = new Map();    // storeId -> timestamp ms
+const pendingUnknownByBossMsgId = new Map(); // `${storeId}:${bossMsgId}` -> unkId
+const pendingDigestByBossMsgId = new Map();  // `${storeId}:${bossMsgId}` -> [unkId1, unkId2, ...]
+const recentUnknownTermKeys = new Map();     // `${storeId}:${normTerm}` -> timestamp ms
+
+// 🌐 Built-in shared Khmer abbreviation knowledge (available to ALL stores; extended via DEFAULT_STORE_ID.settings.jeny_global_knowledge)
+const DEFAULT_GLOBAL_KHMER_TERMS = [
+  'បត / បាត់ដំបង / BTB = ខេត្តបាត់ដំបង',
+  'សរ / សៀមរាប / SR = ខេត្តសៀមរាប',
+  'ភព / ភ្នំពេញ / PP = រាជធានីភ្នំពេញ',
+  'កពច / KC = ខេត្តកំពង់ចាម',
+  'កពស / KS = ខេត្តកំពង់ស្ពឺ',
+  'កពធ / KT = ខេត្តកំពង់ធំ',
+  'កពឆ = ខេត្តកំពង់ឆ្នាំង',
+  'កដ = ខេត្តកណ្តាល',
+  'កត / KP = ខេត្តកំពត',
+  'សហន / កំពង់សោម / SHV = ខេត្តព្រះសីហនុ',
+  'ពស = ខេត្តពោធិ៍សាត់',
+  'បមជ / បន្ទាយមានជ័យ / BMC = ខេត្តបន្ទាយមានជ័យ',
+  'បយ = ខេត្តប៉ៃលិន',
+  'តក = ខេត្តតាកែវ',
+  'សរៀង / SVR = ខេត្តស្វាយរៀង',
+  'ពវ / PVG = ខេត្តព្រៃវែង',
+  'កច = ខេត្តក្រចេះ',
+  'សទ = ខេត្តស្ទឹងត្រែង',
+  'រតន / RTK = ខេត្តរតនគិរី',
+  'មគ / MDK = ខេត្តមណ្ឌលគិរី',
+  'ពវហ / PVH = ខេត្តព្រះវិហារ',
+  'ឧមជ = ខេត្តឧត្តរមានជ័យ',
+  'កកុង = ខេត្តកោះកុង',
+  'តត = ខេត្តត្បូងឃ្មុំ',
+];
+let globalKhmerKnowledge = []; // synced from DEFAULT_STORE_ID.settings.jeny_global_knowledge
 const chatHistoryByGroup = new Map();    // chatId -> [{ sender, text }]
 const customerProfilesByStore = new Map(); // storeId -> Map<userKey, profile>
 const dailyEventsByStore = new Map();      // storeId -> Map<chatId, [{ date, summary }]>
@@ -203,6 +235,10 @@ function getDefaultConfig(storeId, storeName = 'ហាងរបស់យើង',
     dailySummaryTime: '18:00',
     enablePaymentReminder: true,
     paymentReminderHours: 2,
+    bossTelegramChatId: '',
+    enableUnknownTermAlerts: true,
+    unknownTermNotifyMode: 'digest', // 'digest' | 'instant'
+    unknownTermDigestTime: '20:00',  // HH:mm Phnom Penh time
     storePolicy: storeId === DEFAULT_STORE_ID ? loadLocalStorePolicy() : '',
     trainingExamples: [],
   };
@@ -833,13 +869,458 @@ async function getFileBase64(bot, fileId) {
   return Buffer.from(arrayBuffer).toString('base64');
 }
 
-async function recordAndMaybeLearnFromCustomer(storeId, text, botConfig) {
+function redactPhones(str) {
+  return String(str || '').replace(/\b0\d{7,9}\b/g, '[PHONE]').trim();
+}
+
+function resolveBossChatId(storeId, botConfig) {
+  const configured = String(botConfig?.bossTelegramChatId || '').trim();
+  if (configured) return configured;
+  try {
+    const bDb = loadOrders();
+    const captured = bDb?.bossUserIds?.[storeId];
+    if (captured) return String(captured).trim();
+  } catch {}
+  return '';
+}
+
+function isBossSender(msg, botConfig) {
+  const senderUsername = String(msg?.from?.username || '').toLowerCase();
+  const senderName = [msg?.from?.first_name, msg?.from?.last_name].filter(Boolean).join(' ').trim();
+  const senderId = String(msg?.from?.id || '').trim();
+  const configuredBossId = String(botConfig?.bossTelegramChatId || '').trim();
+  const isDefaultStore = (botConfig?.storeId || DEFAULT_STORE_ID) === DEFAULT_STORE_ID;
+  if (configuredBossId && senderId && senderId === configuredBossId) return true;
+  if (isDefaultStore) {
+    if (senderUsername === 'sengsoveasna') return true;
+    if (/mr\.?\s*sna|បង\s*sna/i.test(senderName)) return true;
+  }
+  return false;
+}
+
+function normalizeUnknownKey(term) {
+  return String(term || '')
+    .toLowerCase()
+    .replace(/[\s"'`“”‘’?!.,;:៖។…\-_/\\()]+/g, '')
+    .slice(0, 80);
+}
+
+function getMergedGlobalKnowledge() {
+  return Array.from(new Set([...globalKhmerKnowledge, ...DEFAULT_GLOBAL_KHMER_TERMS])).slice(0, 150);
+}
+
+async function addGlobalKhmerKnowledge(rawText) {
+  const clean = redactPhones(String(rawText || '').replace(/^(?:#?global|រួម)\s*[:៖]?\s*/i, '')).slice(0, 220);
+  if (!clean || clean.length < 3 || !supabase) return { ok: false, reason: 'Empty text' };
+  try {
+    const { data: storeRow } = await supabase
+      .from('stores')
+      .select('settings')
+      .eq('id', DEFAULT_STORE_ID)
+      .maybeSingle();
+    const curSettings = storeRow?.settings && typeof storeRow.settings === 'object' ? storeRow.settings : {};
+    const prevGlobal = Array.isArray(curSettings.jeny_global_knowledge) ? curSettings.jeny_global_knowledge : [];
+    const merged = Array.from(new Set([clean, ...prevGlobal])).slice(0, 150);
+    await supabase
+      .from('stores')
+      .update({
+        settings: { ...curSettings, jeny_global_knowledge: merged },
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', DEFAULT_STORE_ID);
+    globalKhmerKnowledge = merged;
+    console.log(`🌐 [GLOBAL] Saved shared Khmer knowledge for ALL stores: "${clean}"`);
+    return { ok: true, noteText: clean };
+  } catch (err) {
+    console.warn(`⚠️ [GLOBAL] addGlobalKhmerKnowledge failed:`, err?.message || err);
+    return { ok: false, reason: err?.message || 'Unknown error' };
+  }
+}
+
+async function recordUnknownTermAndNotifyBoss({
+  bot,
+  storeId,
+  botConfig,
+  term,
+  reason = '',
+  snippet = '',
+  chatId = '',
+  chatTitle = '',
+  senderName = '',
+}) {
+  const cleanTerm = redactPhones(term).slice(0, 120);
+  if (!cleanTerm || cleanTerm.length < 2 || !supabase || !storeId) return null;
+
+  const normKey = normalizeUnknownKey(cleanTerm);
+  if (!normKey) return null;
+
+  // Fast in-memory dedup to avoid hammering Supabase on repeated slang within 12 hours
+  const cacheKey = `${storeId}:${normKey}`;
+  const lastSeen = recentUnknownTermKeys.get(cacheKey) || 0;
+  if (Date.now() - lastSeen < 12 * 60 * 60 * 1000) return null;
+  recentUnknownTermKeys.set(cacheKey, Date.now());
+  if (recentUnknownTermKeys.size > 500) {
+    const oldestKey = recentUnknownTermKeys.keys().next().value;
+    if (oldestKey) recentUnknownTermKeys.delete(oldestKey);
+  }
+
+  try {
+    const { data: storeRow } = await supabase
+      .from('stores')
+      .select('settings')
+      .eq('id', storeId)
+      .maybeSingle();
+    const curSettings = storeRow?.settings && typeof storeRow.settings === 'object' ? storeRow.settings : {};
+    const prevTerms = Array.isArray(curSettings.jeny_unknown_terms) ? curSettings.jeny_unknown_terms : [];
+    const prevNotes = Array.isArray(curSettings.jeny_learned_notes) ? curSettings.jeny_learned_notes : [];
+
+    // Skip if already logged (pending or taught), already covered in learned notes, or already in global Khmer knowledge
+    if (prevTerms.some((it) => normalizeUnknownKey(it?.term) === normKey && it?.status !== 'dismissed')) {
+      return null;
+    }
+    if (prevNotes.some((n) => normalizeUnknownKey(n).includes(normKey))) {
+      return null;
+    }
+    if (getMergedGlobalKnowledge().some((n) => normalizeUnknownKey(n).includes(normKey))) {
+      return null;
+    }
+
+    const unkId = `UNK-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const safeSnippet = redactPhones(snippet).slice(0, 220);
+    const cleanReason = redactPhones(reason || 'ពាក្យ ឬសំណួរមិនទាន់មានក្នុងចំណេះដឹង').slice(0, 180);
+    const item = {
+      id: unkId,
+      term: cleanTerm,
+      reason: cleanReason,
+      snippet: safeSnippet,
+      chat_id: String(chatId || ''),
+      group_name: String(chatTitle || 'Telegram'),
+      sender_name: String(senderName || ''),
+      status: 'pending',
+      owner_answer: '',
+      source_reply_msg_id: null,
+      boss_chat_id: null,
+      created_at: new Date().toISOString(),
+      resolved_at: null,
+    };
+
+    const nextTerms = [item, ...prevTerms].slice(0, 80);
+
+    // Send instant Telegram DM to boss ONLY when notifyMode === 'instant' (default 'digest' batches daily at scheduled time)
+    const notifyMode = botConfig?.unknownTermNotifyMode === 'instant' ? 'instant' : 'digest';
+    const bossChatId = resolveBossChatId(storeId, botConfig);
+    if (
+      bot &&
+      botConfig?.enableUnknownTermAlerts !== false &&
+      notifyMode === 'instant' &&
+      bossChatId &&
+      bossChatId !== String(chatId)
+    ) {
+      try {
+        const botName = botConfig?.botName || 'Jeny';
+        const escMd = (v) => String(v || '').replace(/[*_`[\]()]/g, '');
+        const lines = [
+          `🤔 *មេអើយ! អូន ${escMd(botName)} អត់យល់ពាក្យ/សំណួរនេះទេ*`,
+          `━━━━━━━━━━━━━━━━━━`,
+          `❓ *ពាក្យ/ឃ្លា៖* "${escMd(cleanTerm)}"`,
+          `💡 *មូលហេតុ៖* ${escMd(cleanReason)}`,
+          safeSnippet && normalizeUnknownKey(safeSnippet) !== normKey ? `💬 *សារដើម៖* "${escMd(safeSnippet)}"` : '',
+          chatTitle ? `👥 *គ្រុប៖* ${escMd(chatTitle)}` : '',
+          `🆔 *កូដ៖* \`${unkId}\``,
+          ``,
+          `👉 សូម *Reply* សារនេះប្រាប់អត្ថន័យ/ចម្លើយត្រូវមកអូន (ឧ. \`${escMd(cleanTerm)} = ...\`) ដើម្បីឱ្យអូនរៀន & Upgrade ខ្លួនឯងភ្លាម!`,
+        ].filter(Boolean);
+        const sent = await bot.sendMessage(bossChatId, lines.join('\n'), {
+          parse_mode: 'Markdown',
+          reply_markup: {
+            inline_keyboard: [[{ text: '⏭️ រំលង (Skip)', callback_data: `unk_skip:${unkId}` }]],
+          },
+        });
+        if (sent?.message_id) {
+          item.source_reply_msg_id = sent.message_id;
+          item.boss_chat_id = String(bossChatId);
+          pendingUnknownByBossMsgId.set(`${storeId}:${sent.message_id}`, unkId);
+          if (pendingUnknownByBossMsgId.size > 300) {
+            const oldest = pendingUnknownByBossMsgId.keys().next().value;
+            if (oldest) pendingUnknownByBossMsgId.delete(oldest);
+          }
+        }
+      } catch (dmErr) {
+        console.warn(`⚠️ [${storeId}] Could not DM boss for unknown term:`, dmErr?.message || dmErr);
+      }
+    }
+
+    await supabase
+      .from('stores')
+      .update({
+        settings: { ...curSettings, jeny_unknown_terms: nextTerms },
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', storeId);
+
+    console.log(`❓ [${storeId}] Logged unknown term for owner upgrade: "${cleanTerm}" (${unkId})`);
+    return item;
+  } catch (err) {
+    console.warn(`⚠️ [${storeId}] recordUnknownTermAndNotifyBoss failed:`, err?.message || err);
+    return null;
+  }
+}
+
+async function applyOwnerTeaching({ storeId, unkId, replyMsgId = null, replyText, botConfig = {}, isMainBoss = false }) {
+  const rawReply = String(replyText || '').trim();
+  const wantsGlobal = /^(?:#?global|រួម)\s*[:៖]?\s*/i.test(rawReply);
+  const cleanedReply = wantsGlobal ? rawReply.replace(/^(?:#?global|រួម)\s*[:៖]?\s*/i, '').trim() : rawReply;
+  const answer = redactPhones(cleanedReply).slice(0, 260);
+  if (!answer || !supabase || !storeId) return { ok: false, reason: 'Empty answer' };
+  try {
+    const { data: storeRow } = await supabase
+      .from('stores')
+      .select('settings')
+      .eq('id', storeId)
+      .maybeSingle();
+    const curSettings = storeRow?.settings && typeof storeRow.settings === 'object' ? storeRow.settings : {};
+    const prevTerms = Array.isArray(curSettings.jeny_unknown_terms) ? [...curSettings.jeny_unknown_terms] : [];
+    const prevNotes = Array.isArray(curSettings.jeny_learned_notes) ? curSettings.jeny_learned_notes : [];
+
+    let idx = unkId ? prevTerms.findIndex((it) => it?.id === unkId) : -1;
+    if (idx < 0 && replyMsgId) {
+      idx = prevTerms.findIndex((it) => String(it?.source_reply_msg_id || '') === String(replyMsgId));
+    }
+    if (idx < 0) return { ok: false, reason: 'Item not found' };
+
+    const target = { ...prevTerms[idx] };
+    target.status = 'taught';
+    target.owner_answer = answer;
+    target.resolved_at = new Date().toISOString();
+    prevTerms[idx] = target;
+
+    const noteText =
+      answer.includes('=') || answer.includes('មានន័យថា')
+        ? answer
+        : `${target.term} = ${answer}`;
+    const mergedNotes = Array.from(new Set([noteText, ...prevNotes])).slice(0, 100);
+
+    await supabase
+      .from('stores')
+      .update({
+        settings: {
+          ...curSettings,
+          jeny_unknown_terms: prevTerms,
+          jeny_learned_notes: mergedNotes,
+        },
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', storeId);
+
+    const cfg = storeConfigsById.get(storeId);
+    if (cfg) {
+      storeConfigsById.set(storeId, { ...cfg, learnedNotes: mergedNotes });
+    }
+    if (target.source_reply_msg_id) {
+      pendingUnknownByBossMsgId.delete(`${storeId}:${target.source_reply_msg_id}`);
+    }
+    let sharedGlobally = false;
+    if (wantsGlobal && (isMainBoss || storeId === DEFAULT_STORE_ID)) {
+      const gRes = await addGlobalKhmerKnowledge(noteText);
+      sharedGlobally = Boolean(gRes.ok);
+    }
+    console.log(`🎓 [${storeId}] Owner taught Jeny${sharedGlobally ? ' (GLOBAL)' : ''}: "${noteText}"`);
+    return { ok: true, item: target, noteText, sharedGlobally };
+  } catch (err) {
+    console.warn(`⚠️ [${storeId}] applyOwnerTeaching failed:`, err?.message || err);
+    return { ok: false, reason: err?.message || 'Unknown error' };
+  }
+}
+
+async function sendUnknownTermsDigestToBoss({ bot, storeId, botConfig, bossChatId, isManual = false }) {
+  if (!bot || !supabase || !storeId || !bossChatId) return { ok: false, count: 0 };
+  try {
+    const { data: storeRow } = await supabase
+      .from('stores')
+      .select('settings')
+      .eq('id', storeId)
+      .maybeSingle();
+    const curSettings = storeRow?.settings && typeof storeRow.settings === 'object' ? storeRow.settings : {};
+    const prevTerms = Array.isArray(curSettings.jeny_unknown_terms) ? [...curSettings.jeny_unknown_terms] : [];
+    const pendingList = prevTerms.filter((it) => (it?.status || 'pending') === 'pending').slice(0, 15);
+
+    if (pendingList.length === 0) {
+      if (isManual) {
+        await bot
+          .sendMessage(
+            bossChatId,
+            `🎉 *ល្អណាស់មេ!* បច្ចុប្បន្នអត់មានពាក្យពិបាក ឬសំណួរមិនយល់រង់ចាំបង្រៀនទេចាស!`,
+            { parse_mode: 'Markdown' }
+          )
+          .catch(() => {});
+      }
+      return { ok: true, count: 0 };
+    }
+
+    const escMd = (v) => String(v || '').replace(/[*_`[\]()]/g, '');
+    const botName = escMd(botConfig?.botName || 'Jeny');
+    const todayPP = toPhnomPenhDateKey(new Date());
+    const lines = [
+      `📚 *របាយការណ៍សង្ខេបពាក្យមិនយល់ប្រចាំថ្ងៃ (${todayPP})*`,
+      `🤖 ជំនួយការ៖ ${botName} | ចំនួន៖ *${pendingList.length}* ពាក្យ`,
+      `━━━━━━━━━━━━━━━━━━`,
+    ];
+    pendingList.forEach((it, idx) => {
+      lines.push(`${idx + 1}. ❓ *"${escMd(it.term)}"* (\`${it.id}\`)`);
+      if (it.reason) lines.push(`   💡 ${escMd(it.reason)}`);
+      if (it.group_name) lines.push(`   👥 ${escMd(it.group_name)}`);
+    });
+    lines.push('');
+    lines.push(`👉 *Reply* សារនេះប្រាប់អត្ថន័យតាមលេខរៀង (អាច Reply ច្រើនបន្ទាត់ម្ដង)៖`);
+    lines.push(`\`1. អត្ថន័យទី១\``);
+    lines.push(`\`2. អត្ថន័យទី២\``);
+
+    const sent = await bot.sendMessage(bossChatId, lines.join('\n'), { parse_mode: 'Markdown' });
+    if (sent?.message_id) {
+      const idList = pendingList.map((it) => it.id);
+      pendingDigestByBossMsgId.set(`${storeId}:${sent.message_id}`, idList);
+      if (pendingDigestByBossMsgId.size > 120) {
+        const oldest = pendingDigestByBossMsgId.keys().next().value;
+        if (oldest) pendingDigestByBossMsgId.delete(oldest);
+      }
+      const idSet = new Set(idList);
+      const nextTerms = prevTerms.map((it) =>
+        idSet.has(it?.id)
+          ? { ...it, source_reply_msg_id: sent.message_id, boss_chat_id: String(bossChatId) }
+          : it
+      );
+      await supabase
+        .from('stores')
+        .update({
+          settings: { ...curSettings, jeny_unknown_terms: nextTerms },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', storeId);
+    }
+    console.log(`📚 [${storeId}] Sent unknown-terms daily digest (${pendingList.length} item(s)) to boss ${bossChatId}`);
+    return { ok: true, count: pendingList.length };
+  } catch (err) {
+    console.warn(`⚠️ [${storeId}] sendUnknownTermsDigestToBoss failed:`, err?.message || err);
+    return { ok: false, count: 0 };
+  }
+}
+
+async function applyBulkOwnerTeaching({ storeId, idList = [], replyText = '' }) {
+  const lines = String(replyText || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0 || !supabase || !storeId) return { ok: false, taught: [] };
+
+  const parsedEntries = [];
+  for (const line of lines) {
+    // Support "UNK-123-ABCD = meaning" or "UNK-123-ABCD: meaning"
+    const codeM = line.match(/^(UNK-\d+-[A-Z0-9]+)\s*[=:៖.\-]\s*(.+)$/i);
+    if (codeM) {
+      parsedEntries.push({ unkId: codeM[1].toUpperCase(), answer: redactPhones(codeM[2]).slice(0, 260) });
+      continue;
+    }
+    // Support "1. meaning", "1) meaning", "1: meaning", "1 - meaning"
+    const numM = line.match(/^(\d{1,2})\s*[.):៖\-]\s*(.+)$/);
+    if (numM) {
+      const idx = parseInt(numM[1], 10) - 1;
+      if (idx >= 0 && idx < idList.length) {
+        parsedEntries.push({ unkId: idList[idx], answer: redactPhones(numM[2]).slice(0, 260) });
+      }
+      continue;
+    }
+  }
+  // If single line without number and digest had 1 item, map it directly
+  if (parsedEntries.length === 0 && lines.length === 1 && idList.length === 1) {
+    parsedEntries.push({ unkId: idList[0], answer: redactPhones(lines[0]).slice(0, 260) });
+  }
+  if (parsedEntries.length === 0) return { ok: false, taught: [] };
+
+  try {
+    const { data: storeRow } = await supabase
+      .from('stores')
+      .select('settings')
+      .eq('id', storeId)
+      .maybeSingle();
+    const curSettings = storeRow?.settings && typeof storeRow.settings === 'object' ? storeRow.settings : {};
+    const prevTerms = Array.isArray(curSettings.jeny_unknown_terms) ? [...curSettings.jeny_unknown_terms] : [];
+    let prevNotes = Array.isArray(curSettings.jeny_learned_notes) ? [...curSettings.jeny_learned_notes] : [];
+    const taught = [];
+    const nowIso = new Date().toISOString();
+
+    for (const entry of parsedEntries) {
+      if (!entry.answer) continue;
+      const idx = prevTerms.findIndex((it) => it?.id === entry.unkId);
+      if (idx < 0) continue;
+      const target = { ...prevTerms[idx], status: 'taught', owner_answer: entry.answer, resolved_at: nowIso };
+      prevTerms[idx] = target;
+      const noteText =
+        entry.answer.includes('=') || entry.answer.includes('មានន័យថា')
+          ? entry.answer
+          : `${target.term} = ${entry.answer}`;
+      prevNotes = Array.from(new Set([noteText, ...prevNotes])).slice(0, 100);
+      taught.push(noteText);
+    }
+    if (taught.length === 0) return { ok: false, taught: [] };
+
+    await supabase
+      .from('stores')
+      .update({
+        settings: {
+          ...curSettings,
+          jeny_unknown_terms: prevTerms,
+          jeny_learned_notes: prevNotes,
+        },
+        updated_at: nowIso,
+      })
+      .eq('id', storeId);
+
+    const cfg = storeConfigsById.get(storeId);
+    if (cfg) storeConfigsById.set(storeId, { ...cfg, learnedNotes: prevNotes });
+    console.log(`🎓 [${storeId}] Bulk taught ${taught.length} term(s) from digest reply!`);
+    return { ok: true, taught };
+  } catch (err) {
+    console.warn(`⚠️ [${storeId}] applyBulkOwnerTeaching failed:`, err?.message || err);
+    return { ok: false, taught: [] };
+  }
+}
+
+async function dismissUnknownTerm({ storeId, unkId }) {
+  if (!supabase || !storeId || !unkId) return { ok: false };
+  try {
+    const { data: storeRow } = await supabase
+      .from('stores')
+      .select('settings')
+      .eq('id', storeId)
+      .maybeSingle();
+    const curSettings = storeRow?.settings && typeof storeRow.settings === 'object' ? storeRow.settings : {};
+    const prevTerms = Array.isArray(curSettings.jeny_unknown_terms) ? [...curSettings.jeny_unknown_terms] : [];
+    const idx = prevTerms.findIndex((it) => it?.id === unkId);
+    if (idx < 0) return { ok: false };
+    prevTerms[idx] = { ...prevTerms[idx], status: 'dismissed', resolved_at: new Date().toISOString() };
+    await supabase
+      .from('stores')
+      .update({
+        settings: { ...curSettings, jeny_unknown_terms: prevTerms },
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', storeId);
+    if (prevTerms[idx].source_reply_msg_id) {
+      pendingUnknownByBossMsgId.delete(`${storeId}:${prevTerms[idx].source_reply_msg_id}`);
+    }
+    return { ok: true, item: prevTerms[idx] };
+  } catch {
+    return { ok: false };
+  }
+}
+
+async function recordAndMaybeLearnFromCustomer(storeId, text, botConfig, meta = {}) {
   const clean = String(text || '').trim();
   if (!clean || clean.length < 4 || !supabase) return;
 
   const list = recentMsgsForLearning.get(storeId) || [];
   // Redact phone numbers before storing for reflection
-  const safeSnippet = clean.replace(/\b0\d{7,9}\b/g, '[PHONE]').slice(0, 180);
+  const safeSnippet = redactPhones(clean).slice(0, 180);
   list.push(safeSnippet);
   if (list.length > 20) list.shift();
   recentMsgsForLearning.set(storeId, list);
@@ -862,8 +1343,15 @@ ${batch.map((m, i) => `${i + 1}. ${m}`).join('\n')}
 ចំណេះដឹងដែលអូនចេះរួចហើយ៖
 ${existing.length > 0 ? existing.map((n) => `- ${n}`).join('\n') : '(មិនទាន់មាន)'}
 
-សូមសិក្សា និងសង្ខេបចំណុចថ្មីៗ (យ៉ាងច្រើន 3 ចំណុច) ដែលជួយឱ្យអូនយល់ពាក្យពេចន៍អតិថិជន ពាក្យកាត់ទីតាំង របៀបសរសេរ Order ឬចំណង់ចំណូលចិត្តភ្ញៀវបានឆ្លាតជាងមុន (ហាមដាក់លេខទូរស័ព្ទ ឬរឿងឥតប្រយោជន៍)។
-ឆ្លើយជា JSON Array នៃឃ្លាខ្មែរខ្លីៗតែប៉ុណ្ណោះ (ឧ. ["ពាក្យកាត់ បត = ខេត្តបាត់ដំបង", "ម៉ូយច្រើនសួររកស្បែកជើង Size 40-42"]) បើគ្មានអ្វីថ្មីទេ ឆ្លើយ []។`;
+សូមធ្វើការងារ ២ យ៉ាង (ហាមដាក់លេខទូរស័ព្ទ ឬរឿងជជែកលេងឥតប្រយោជន៍)៖
+1. "learned" : ចំណុចថ្មីៗ (យ៉ាងច្រើន 3 ចំណុច) ដែលអូនយល់ច្បាស់ហើយ (ពាក្យកាត់ទីតាំង, របៀបសរសេរ Order, ចំណង់ចំណូលចិត្តភ្ញៀវ)។
+2. "unknown" : ពាក្យពិបាក ពាក្យកាត់ ឈ្មោះហៅលេងទំនិញ ឬសំណួរអតិថិជន (យ៉ាងច្រើន 2 ចំណុច) ដែលអូន **មិនយល់ច្បាស់** និងចង់ផ្ញើសួរម្ចាស់ហាងឱ្យជួយបង្រៀន។ បើគ្មាន ដាក់ []។
+
+ឆ្លើយជា JSON Object តែប៉ុណ្ណោះ៖
+{
+  "learned": ["ពាក្យកាត់ បត = ខេត្តបាត់ដំបង"],
+  "unknown": [{ "term": "ពាក្យ/ឃ្លាដែលមិនយល់", "reason": "មូលហេតុខ្លីៗជាភាសាខ្មែរ", "snippet": "សារដើមពាក់ព័ន្ធ" }]
+}`;
 
     const resp = await ai.models.generateContent({
       model: 'gemini-3.5-flash-lite',
@@ -871,35 +1359,57 @@ ${existing.length > 0 ? existing.map((n) => `- ${n}`).join('\n') : '(មិន�
     });
     const raw = (resp.text || '').replace(/```json/gi, '').replace(/```/g, '').trim();
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) return;
+    const learnedArr = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.learned)
+      ? parsed.learned
+      : [];
+    const unknownArr = !Array.isArray(parsed) && Array.isArray(parsed?.unknown) ? parsed.unknown : [];
 
-    const { data: storeRow } = await supabase
-      .from('stores')
-      .select('settings')
-      .eq('id', storeId)
-      .maybeSingle();
-    const curSettings = storeRow?.settings && typeof storeRow.settings === 'object' ? storeRow.settings : {};
-    const prevNotes = Array.isArray(curSettings.jeny_learned_notes) ? curSettings.jeny_learned_notes : [];
-    const merged = Array.from(
-      new Set([
-        ...parsed.map((x) => String(x || '').trim()).filter((x) => x.length >= 6),
-        ...prevNotes,
-      ])
-    ).slice(0, 100);
+    if (learnedArr.length > 0) {
+      const { data: storeRow } = await supabase
+        .from('stores')
+        .select('settings')
+        .eq('id', storeId)
+        .maybeSingle();
+      const curSettings = storeRow?.settings && typeof storeRow.settings === 'object' ? storeRow.settings : {};
+      const prevNotes = Array.isArray(curSettings.jeny_learned_notes) ? curSettings.jeny_learned_notes : [];
+      const merged = Array.from(
+        new Set([
+          ...learnedArr.map((x) => String(x || '').trim()).filter((x) => x.length >= 6),
+          ...prevNotes,
+        ])
+      ).slice(0, 100);
 
-    await supabase
-      .from('stores')
-      .update({
-        settings: { ...curSettings, jeny_learned_notes: merged },
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', storeId);
+      await supabase
+        .from('stores')
+        .update({
+          settings: { ...curSettings, jeny_learned_notes: merged },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', storeId);
 
-    const cfg = storeConfigsById.get(storeId);
-    if (cfg) {
-      storeConfigsById.set(storeId, { ...cfg, learnedNotes: merged });
+      const cfg = storeConfigsById.get(storeId);
+      if (cfg) {
+        storeConfigsById.set(storeId, { ...cfg, learnedNotes: merged });
+      }
+      console.log(`🧠 [${storeId}] Jeny learned ${learnedArr.length} new customer insight(s)!`);
     }
-    console.log(`🧠 [${storeId}] Jeny learned ${parsed.length} new customer insight(s)!`);
+
+    for (const u of unknownArr.slice(0, 2)) {
+      if (!u || !u.term) continue;
+      await recordUnknownTermAndNotifyBoss({
+        bot: meta?.bot || null,
+        storeId,
+        botConfig,
+        term: u.term,
+        reason: u.reason || 'រកឃើញពីសារអតិថិជនក្នុងគ្រុប',
+        snippet: u.snippet || '',
+        chatId: meta?.chatId || '',
+        chatTitle: meta?.chatTitle || '',
+        senderName: meta?.senderName || '',
+      });
+    }
   } catch (err) {
     console.warn(`⚠️ [${storeId}] Self-learning skipped:`, err?.message || err);
   }
@@ -916,8 +1426,12 @@ async function analyzeWithGemini(
 ) {
   const contents = [];
 
+  const isDefaultStore = (botConfig?.storeId || DEFAULT_STORE_ID) === DEFAULT_STORE_ID;
   const bossPhotoPath = path.join(process.cwd(), 'boss-photo.jpg');
-  const bossPhotoBase64 = photoBase64 && fs.existsSync(bossPhotoPath) ? fs.readFileSync(bossPhotoPath).toString('base64') : null;
+  const bossPhotoBase64 =
+    isDefaultStore && photoBase64 && fs.existsSync(bossPhotoPath)
+      ? fs.readFileSync(bossPhotoPath).toString('base64')
+      : null;
   if (bossPhotoBase64) {
     contents.push({ text: `👑 នេះជារូបភាពមេរបស់អូន (${botConfig.ownerName || 'Mr. SNA'} / @sengsoveasna)។ បើរូបភាពដែលគេផ្ញើមកត្រូវនឹងមេរបស់អូន ត្រូវស្គាល់ភ្លាម ហើយនិយាយគោរព និងអោនលំទោនបំផុត!` });
     contents.push({ inlineData: { mimeType: 'image/jpeg', data: bossPhotoBase64 } });
@@ -999,6 +1513,11 @@ async function analyzeWithGemini(
           .filter((ex) => ex?.input && ex?.output)
           .map((ex) => `- បើម៉ូយសរសេរ៖ "${ex.input}"\n  ➡️ ត្រូវយល់/ឆ្លើយថា៖ "${ex.output}"`)
           .join('\n')
+      : '';
+  const globalList = getMergedGlobalKnowledge();
+  const globalBlock =
+    globalList.length > 0
+      ? globalList.map((n) => `- ${n}`).join('\n')
       : '';
   const learnedBlock =
     Array.isArray(botConfig.learnedNotes) && botConfig.learnedNotes.length > 0
@@ -1097,7 +1616,7 @@ async function analyzeWithGemini(
 ${botConfig.enableVoiceSupport !== false ? '- **សំខាន់៖ អូនចេះនិយាយ និងផ្ញើសារសំឡេង (Voice) ជាភាសាខ្មែររួចហើយ!** បើមានអ្នកសួរថាអូនចេះនិយាយជាសំឡេងអត់ ឬសុំឱ្យអូននិយាយជាសំឡេង ត្រូវឆ្លើយដោយរីករាយថា "ចាសបង! អូនចេះនិយាយជាសំឡេងហើយបង ចាំស្ដាប់សំឡេងអូនណា!" (ហាមនិយាយថាអូនអត់ចេះនិយាយសំឡេងដាច់ខាត!)។' : ''}
 - **ហាមសរសេរពាក្យដូចជា "emojiCute" ឬឈ្មោះ emoji ជាអក្សរអង់គ្លេស!** បើចង់ដាក់ emoji សូមដាក់រូប emoji ផ្ទាល់ (ដូចជា 😊, 🥰, 💖)។
 ម្ចាស់ហាង (មេរបស់អូន) ឈ្មោះ **"${ownerName}"**${botConfig.storeId === DEFAULT_STORE_ID ? ' (Mr. SNA, Telegram: @sengsoveasna, លេខ: 010 723 080)' : ''}។ បើមានអ្នកណាសួរថាមេរបស់អូនឈ្មោះអី ត្រូវឆ្លើយថា **"មេអូនឈ្មោះ ${ownerName}"**។
-${isBoss ? '👑 **សំខាន់បំផុត៖ អ្នកដែលកំពុងនិយាយជាមួយអូនពេលនេះ គឺ "មេរបស់អូន (Mr. SNA / បង SNA)" ផ្ទាល់ (@sengsoveasna)!** អូនត្រូវគោរព អោនលំទោន សុភាពរាបសារបំផុត ហៅថា "បងមេ" ឬ "បង SNA" ដោយក្ដីគោរព និងស្ដាប់បង្គាប់មេ ១០០%!' : ''}
+${isBoss ? (botConfig.storeId === DEFAULT_STORE_ID ? '👑 **សំខាន់បំផុត៖ អ្នកដែលកំពុងនិយាយជាមួយអូនពេលនេះ គឺ "មេរបស់អូន (Mr. SNA / បង SNA)" ផ្ទាល់ (@sengsoveasna)!** អូនត្រូវគោរព អោនលំទោន សុភាពរាបសារបំផុត ហៅថា "បងមេ" ឬ "បង SNA" ដោយក្ដីគោរព និងស្ដាប់បង្គាប់មេ ១០០%!' : `👑 **សំខាន់បំផុត៖ អ្នកដែលកំពុងនិយាយជាមួយអូនពេលនេះ គឺម្ចាស់ហាង (មេរបស់អូន "${ownerName}") ផ្ទាល់!** អូនត្រូវគោរព សុភាពរាបសារ ហៅថា "បងមេ" និងស្ដាប់បង្គាប់មេ ១០០%!`) : ''}
 បើមានអ្នកណាសួរថាអូនឈ្មោះអី ត្រូវឆ្លើយថា៖ **"${greetingReply}"** (តែបើគេនិយាយលេងឬសួរសុខទុក្ខធម្មតា សូមឆ្លើយលេងតាមស្ថានភាពឱ្យសប្បាយៗ និងធម្មជាតិ!)
 ${botConfig.prioritizeWholesale ? '- បើម៉ូយក្នុងគ្រុបសួរតម្លៃទំនិញ សូមប្រាប់ "តម្លៃបោះដុំ" ជាអាទិភាព (ឬប្រាប់ទាំងតម្លៃរាយ និងតម្លៃបោះដុំ)។' : ''}
 - **ស្តុកតាម Size & ពណ៌៖** ពេលម៉ូយសួរថា ម៉ូតណាមួយមាន Size ឬពណ៌ណាអត់ (ឧ. "B-189 មាន Size 42 អត់?") ត្រូវពិនិត្យ "ស្តុកតាម Size/ពណ៌" ក្នុងបញ្ជីទំនិញខាងក្រោមជាក់លាក់ ហើយប្រាប់ចំនួនពិតប្រាកដ (ឧ. "Size 42 នៅសល់ 3 គូបង!" ឬ "Size 42 អស់ហើយ នៅសល់តែ 40 និង 41 ចាស!")។
@@ -1106,6 +1625,7 @@ ${botConfig.prioritizeWholesale ? '- បើម៉ូយក្នុងគ្រ�
 គោលការណ៍ និងព័ត៌មានហាង (សៀវភៅគោលការណ៍ហាង)៖
 ${storePolicy || '(មិនទាន់មានគោលការណ៍)'}
 ${examplesBlock ? `\nឧទាហរណ៍បង្វឹកបន្ថែមពីម្ចាស់ហាង (Few-Shot Examples)៖\n${examplesBlock}` : ''}
+${globalBlock ? `\n🌐 ចំណេះដឹងពាក្យកាត់ខ្មែររួម (Shared Across All Stores)៖\n${globalBlock}` : ''}
 ${learnedBlock ? `\n🧠 ចំណេះដឹងដែលអូនបានសិក្សាពីពាក្យពេចន៍អតិថិជនក្នុងគ្រុប (Self-Learned Insights)៖\n${learnedBlock}` : ''}
 ${historyBlock ? `\n💬 ប្រវត្តិសន្ទនាថ្មីៗក្នុងគ្រុបនេះ (ប្រើដើម្បីយល់បរិបទបន្ត ដូចជា "យកអាហ្នឹង", "size ហ្នឹង", "មួយគូ")៖\n${historyBlock}` : ''}
 ${custProfileBlock ? `\n${custProfileBlock}` : ''}
@@ -1192,6 +1712,7 @@ ${
   "user_memory_note": "កំណត់ត្រាខ្លី ១ ប្រយោគជាភាសាខ្មែរ បើម៉ូយនិយាយរឿងផ្ទាល់ខ្លួន សុខភាព ចំណូលចិត្ត ឈ្មោះហៅក្រៅ ឬរឿងកំប្លែងគួរចងចាំទុកថ្ងៃក្រោយ (ឧ. 'ថាឈឺក្បាល', 'ចូលចិត្តពណ៌ខ្មៅ') ឬ null",
   "inside_joke": "ឃ្លាកំប្លែង ឬពាក្យញ៉ោះលេងខ្លី ១ ឃ្លាប្រចាំគ្រុបដែលអាចយកទៅលេងបន្តថ្ងៃក្រោយ (បើមាន) ឬ null",
   "escalate_to_boss": { "reason": "សង្ខេបមូលហេតុ/បញ្ហា", "phone": "លេខទូរស័ព្ទ ឬ null", "suggested_options": "ជម្រើសដំណោះស្រាយ ១-២ ចំណុចសម្រាប់មេ" }, // ដាក់ null បើមិនមែនជាករណីស្មុគស្មាញត្រូវជូនមេ
+  "unknown_term": { "term": "ពាក្យកាត់/ពាក្យស្លែង/ពាក្យពិបាក ឬសំណួរដែលអូនមិនយល់ច្បាស់", "reason": "មូលហេតុខ្លីៗជាភាសាខ្មែរ" }, // ដាក់ null បើយល់ច្បាស់ហើយ (ហាមដាក់លេខទូរស័ព្ទ ឬរឿងជជែកលេងទូទៅ)
   "reply_khmer": "សារឆ្លើយតបខ្លីៗជាភាសាខ្មែរសម្រាប់ប្រាប់ម៉ូយ"
 }
 
@@ -2040,7 +2561,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
 
   if (!text && !hasPhoto && !hasVoice && !isPdfSlip) return;
 
-  // Quick /groupid helper command so any store owner can get their Telegram Group ID
+  // Quick /groupid & /id helper commands so any store owner can get their Telegram Group/Personal Chat ID
   if (/^\/groupid\b/i.test(text.trim())) {
     await bot.sendMessage(
       chatId,
@@ -2049,9 +2570,26 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     );
     return;
   }
+  if (/^\/(?:id|myid)\b/i.test(text.trim())) {
+    await bot.sendMessage(
+      chatId,
+      `🆔 លេខ Chat ID ផ្ទាល់ខ្លួនរបស់បងគឺ៖ \`${msg.from?.id || chatId}\`\nសូម Copy លេខនេះទៅដាក់ក្នុងប្រអប់ **Boss Telegram Chat ID** លើ Dashboard ដើម្បីឱ្យ Jeny ផ្ញើពាក្យពិបាក/សំណួរមិនយល់មកបងបង្រៀនបាន!`,
+      { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }
+    );
+    return;
+  }
 
-  // Resolve storeId strictly: dedicated bot uses fixedStoreId; central bot checks allowedGroupIds map first
-  const storeId = fixedStoreId || groupToStoreIdMap.get(String(chatId)) || DEFAULT_STORE_ID;
+  // Resolve storeId strictly: dedicated bot uses fixedStoreId; central bot checks allowedGroupIds map first, then bossTelegramChatId (for DM Reply-to-Teach)
+  let storeId = fixedStoreId || groupToStoreIdMap.get(String(chatId)) || '';
+  if (!storeId && msg.chat?.type === 'private') {
+    for (const [sId, cfg] of storeConfigsById.entries()) {
+      if (String(cfg?.bossTelegramChatId || '').trim() === String(chatId)) {
+        storeId = sId;
+        break;
+      }
+    }
+  }
+  if (!storeId) storeId = DEFAULT_STORE_ID;
   let botConfig = storeConfigsById.get(storeId) || getDefaultConfig(storeId);
 
   if (/សាមាជិកបោះដុំ|សមាជិកបោះដុំ|បោះដុំ|ដុំ|wholesale/i.test(chatTitle)) {
@@ -2076,6 +2614,97 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
   if (isBankNotifyGroup) {
     await processIncomingBankNotification({ botInst: bot, storeId, text });
     return;
+  }
+
+  // 🌐 Main Boss command: /global បត = ខេត្តបាត់ដំបង (teaches shared Khmer abbreviation knowledge to ALL stores!)
+  if (
+    storeId === DEFAULT_STORE_ID &&
+    isBossSender(msg, botConfig) &&
+    /^(?:\/global|បង្រៀនរួម)\s+(.+)$/i.test(text.trim())
+  ) {
+    const gm = text.trim().match(/^(?:\/global|បង្រៀនរួម)\s+(.+)$/i);
+    const gPayload = gm ? gm[1].trim() : '';
+    const gRes = await addGlobalKhmerKnowledge(gPayload);
+    if (gRes.ok) {
+      await bot.sendMessage(
+        chatId,
+        `🌐 *បានបន្ថែមចំណេះដឹងរួមសម្រាប់គ្រប់ហាងទាំងអស់!* 🎉\n\n📚 "${gRes.noteText.replace(/[*_`[\]()]/g, '')}"\n\nចាប់ពីពេលនេះទៅ Jeny គ្រប់ហាងទាំងអស់នឹងយល់ពាក្យនេះដូចគ្នាចាស! 💖`,
+        { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }
+      );
+    } else {
+      await bot.sendMessage(
+        chatId,
+        `⚠️ សូមសរសេរតាមទម្រង់៖ \`/global បត = ខេត្តបាត់ដំបង\``,
+        { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }
+      );
+    }
+    return;
+  }
+
+  // On-demand boss command: /unknown or "Jeny ពាក្យមិនយល់" sends pending unknown-terms summary digest
+  if (isBossSender(msg, botConfig) && /^(?:\/unknown|jeny\s*ពាក្យមិនយល់|ពាក្យមិនយល់|សង្ខេបពាក្យមិនយល់)\s*$/i.test(text.trim())) {
+    const bossTarget = resolveBossChatId(storeId, botConfig) || String(chatId);
+    await sendUnknownTermsDigestToBoss({
+      bot,
+      storeId,
+      botConfig,
+      bossChatId: msg.chat?.type === 'private' ? String(chatId) : bossTarget,
+      isManual: true,
+    });
+    if (msg.chat?.type !== 'private' && bossTarget !== String(chatId)) {
+      await bot.sendMessage(chatId, `📩 អូនបានផ្ញើរបាយការណ៍សង្ខេបពាក្យមិនយល់ចូល DM មេរួចហើយចាស!`, {
+        reply_to_message_id: msg.message_id,
+      }).catch(() => {});
+    }
+    return;
+  }
+
+  // 🎓 Owner Reply-to-Teach: allow shop owner to reply directly to an unknown-term DM OR daily digest (no "Jeny" prefix required)
+  const repliedMsg = msg.reply_to_message;
+  if (repliedMsg?.message_id && text && !hasPhoto && !hasVoice && isBossSender(msg, botConfig)) {
+    const repliedText = String(repliedMsg.text || repliedMsg.caption || '');
+    const allUnkCodes = Array.from(
+      new Set((repliedText.match(/\bUNK-\d+-[A-Z0-9]+\b/gi) || []).map((c) => c.toUpperCase()))
+    );
+    const digestIds = pendingDigestByBossMsgId.get(`${storeId}:${repliedMsg.message_id}`) || (allUnkCodes.length > 1 ? allUnkCodes : null);
+    if (digestIds && digestIds.length > 0) {
+      const bulk = await applyBulkOwnerTeaching({ storeId, idList: digestIds, replyText: text.trim() });
+      if (bulk.ok && bulk.taught.length > 0) {
+        const cleanLines = bulk.taught.map((t, i) => `${i + 1}. "${t.replace(/[*_`[\]()]/g, '')}"`).join('\n');
+        await bot.sendMessage(
+          chatId,
+          `✅ *អរគុណមេ! អូនបានរៀន & Upgrade ${bulk.taught.length} ពាក្យរួចរាល់!* 🎓\n\n${cleanLines}\n\nលើកក្រោយអូននឹងយល់ភ្លាមៗចាស! 💖`,
+          { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }
+        );
+        return;
+      }
+    }
+    const mappedUnkId =
+      pendingUnknownByBossMsgId.get(`${storeId}:${repliedMsg.message_id}`) ||
+      (allUnkCodes.length === 1 ? allUnkCodes[0] : null);
+    if (mappedUnkId || (msg.chat?.type === 'private' && repliedMsg.from?.is_bot && /អត់យល់ពាក្យ|កូដ៖.*UNK-/i.test(repliedText))) {
+      const taught = await applyOwnerTeaching({
+        storeId,
+        unkId: mappedUnkId,
+        replyMsgId: repliedMsg.message_id,
+        replyText: text.trim(),
+        botConfig,
+        isMainBoss: storeId === DEFAULT_STORE_ID && isBossSender(msg, botConfig),
+      });
+      if (taught.ok) {
+        const extraLine = taught.sharedGlobally
+          ? `\n🌐 *បានចែករំលែកទៅគ្រប់ហាងទាំងអស់ផងដែរ!*`
+          : storeId === DEFAULT_STORE_ID
+          ? `\n💡 _ចង់ចែករំលែកពាក្យនេះទៅគ្រប់ហាង? វាយ \`/global ${taught.noteText.replace(/[*_`[\]()]/g, '')}\`_`
+          : '';
+        await bot.sendMessage(
+          chatId,
+          `✅ *អរគុណមេ! អូនបានរៀន & Upgrade ខ្លួនឯងរួចរាល់!* 🎓\n\n🧠 "${taught.noteText.replace(/[*_`[\]()]/g, '')}"${extraLine}\n\nលើកក្រោយបើមានភ្ញៀវនិយាយពាក្យនេះទៀត អូននឹងយល់ភ្លាមៗចាស! 💖`,
+          { reply_to_message_id: msg.message_id, parse_mode: 'Markdown' }
+        );
+        return;
+      }
+    }
   }
 
   // Only run Orders, Slips, or explicit Jeny mentions (/commands); stay silent on casual chat unless called by name
@@ -2453,8 +3082,8 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     const insideJokes = storeJokeMap.get(String(chatId)) || [];
     const currentMood = moodByGroup.get(String(chatId)) || null;
     lastActivityByGroup.set(String(chatId), { ts: Date.now(), storeId, title: chatTitle });
-    const isBoss = senderUsername === 'sengsoveasna' || /mr\.?\s*sna|បង\s*sna/i.test(senderName);
-    if (senderUsername === 'sengsoveasna' && msg.from?.id) {
+    const isBoss = isBossSender(msg, botConfig);
+    if (storeId === DEFAULT_STORE_ID && senderUsername === 'sengsoveasna' && msg.from?.id) {
       const bDb = loadOrders();
       bDb.bossUserIds = bDb.bossUserIds && typeof bDb.bossUserIds === 'object' ? bDb.bossUserIds : {};
       if (String(bDb.bossUserIds[storeId] || '') !== String(msg.from.id)) {
@@ -2587,7 +3216,27 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         storeProfMap.set(userKey, { ...prevP, lastSeenAt: new Date().toISOString() });
       }
     }
-    recordAndMaybeLearnFromCustomer(storeId, text, botConfig).catch(() => {});
+    recordAndMaybeLearnFromCustomer(storeId, text, botConfig, {
+      bot,
+      chatId,
+      chatTitle,
+      senderName,
+    }).catch(() => {});
+
+    // ❓ If Gemini flagged an unfamiliar slang/abbreviation/question, log it & DM boss to teach/upgrade Jeny
+    if (!isBoss && result?.unknown_term && typeof result.unknown_term === 'object' && result.unknown_term.term) {
+      recordUnknownTermAndNotifyBoss({
+        bot,
+        storeId,
+        botConfig,
+        term: result.unknown_term.term,
+        reason: result.unknown_term.reason || '',
+        snippet: text,
+        chatId,
+        chatTitle,
+        senderName,
+      }).catch(() => {});
+    }
 
     const allowedReactions = new Set(['❤️', '🥰', '😂', '🙏', '🔥', '🎉', '😍', '😢', '💔', '😮', '😱']);
     const pickOne = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -3761,13 +4410,51 @@ function enqueueChatTask(chatId, fn) {
     const msgId = query.message?.message_id;
     if (!cId) return;
 
+    if (data.startsWith('unk_skip:')) {
+      const unkId = data.slice('unk_skip:'.length).trim();
+      let targetSid = fixedStoreId || groupToStoreIdMap.get(String(cId)) || '';
+      if (!targetSid) {
+        for (const [sId, cfg] of storeConfigsById.entries()) {
+          if (String(cfg?.bossTelegramChatId || '').trim() === String(cId)) {
+            targetSid = sId;
+            break;
+          }
+        }
+      }
+      if (!targetSid) targetSid = DEFAULT_STORE_ID;
+      const targetCfg = storeConfigsById.get(targetSid) || getDefaultConfig(targetSid);
+      const fakeMsg = { from: query.from };
+      if (!isBossSender(fakeMsg, targetCfg)) {
+        await bot
+          .answerCallbackQuery(query.id, {
+            text: '⛔ ប៊ូតុងនេះសម្រាប់តែម្ចាស់ហាងប៉ុណ្ណោះ!',
+            show_alert: true,
+          })
+          .catch(() => {});
+        return;
+      }
+      await bot.answerCallbackQuery(query.id, { text: '⏭️ បានរំលងពាក្យនេះរួចរាល់!' }).catch(() => {});
+      await dismissUnknownTerm({ storeId: targetSid, unkId });
+      if (msgId) {
+        const prevTxt = String(query.message?.text || '');
+        await bot
+          .editMessageText(`${prevTxt}\n\n⏭️ *បានរំលងពាក្យនេះរួចរាល់*`, {
+            chat_id: cId,
+            message_id: msgId,
+            parse_mode: 'Markdown',
+          })
+          .catch(() => {});
+      }
+      return;
+    }
+
     if (data.startsWith('slip_ok:') || data.startsWith('slip_bad:')) {
       const clickUser = String(query.from?.username || '').toLowerCase();
-      const clickFirst = String(query.from?.first_name || '');
-      const isBossClicker = clickUser === 'sengsoveasna' || /mr\.?\s*sna|បង\s*sna/i.test(clickFirst);
-      if (clickUser === 'sengsoveasna' && query.from?.id) {
+      const bSid = fixedStoreId || groupToStoreIdMap.get(String(cId)) || DEFAULT_STORE_ID;
+      const bCfg = storeConfigsById.get(bSid) || getDefaultConfig(bSid);
+      const isBossClicker = isBossSender({ from: query.from }, bCfg);
+      if (bSid === DEFAULT_STORE_ID && clickUser === 'sengsoveasna' && query.from?.id) {
         const bDb = loadOrders();
-        const bSid = fixedStoreId || groupToStoreIdMap.get(String(cId)) || DEFAULT_STORE_ID;
         bDb.bossUserIds = bDb.bossUserIds && typeof bDb.bossUserIds === 'object' ? bDb.bossUserIds : {};
         if (String(bDb.bossUserIds[bSid] || '') !== String(query.from.id)) {
           bDb.bossUserIds[bSid] = query.from.id;
@@ -3777,7 +4464,10 @@ function enqueueChatTask(chatId, fn) {
       if (!isBossClicker) {
         await bot
           .answerCallbackQuery(query.id, {
-            text: '⛔ ប៊ូតុងនេះសម្រាប់តែមេ SNA (@sengsoveasna) ម្នាក់គត់ដែលអាចចុចបានចា៎!',
+            text:
+              bSid === DEFAULT_STORE_ID
+                ? '⛔ ប៊ូតុងនេះសម្រាប់តែមេ SNA (@sengsoveasna) ម្នាក់គត់ដែលអាចចុចបានចា៎!'
+                : '⛔ ប៊ូតុងនេះសម្រាប់តែម្ចាស់ហាងប៉ុណ្ណោះដែលអាចចុចបានចា៎!',
             show_alert: true,
           })
           .catch(() => {});
@@ -4220,7 +4910,7 @@ async function buildOwnerMidnightDigest(storeId, todayKey) {
 
     return (
       `🧾 **របាយការណ៍សរុបគ្រប់គ្រុបប្រចាំថ្ងៃ (${todayKey})**\n` +
-      `👑 ផ្ញើជូនមេ SNA (@sengsoveasna)\n` +
+      `👑 ផ្ញើជូន${storeId === DEFAULT_STORE_ID ? 'មេ SNA (@sengsoveasna)' : 'ម្ចាស់ហាង'}\n` +
       `━━━━━━━━━━━━━━━━━━\n` +
       `📦 កុម្ម៉ង់សរុប៖ **${orders.length} Order** (${paidCount} Paid ✅ | ${pendingCount} Pending ⏳)\n` +
       `👟 ទំនិញលក់បានសរុប៖ **${totalQty} គូ/មុខ**\n` +
@@ -4345,6 +5035,68 @@ async function runDailyGroupSummaryCheck() {
 
 setInterval(() => {
   runDailyGroupSummaryCheck().catch(() => {});
+}, 60 * 1000);
+
+let isUnknownDigestRunning = false;
+
+async function runUnknownTermsDigestCheck() {
+  if (!supabase || isUnknownDigestRunning) return;
+  isUnknownDigestRunning = true;
+  try {
+    const nowPP = new Date(Date.now() + 7 * 3600 * 1000);
+    const todayKey = nowPP.toISOString().slice(0, 10);
+    const curMin = nowPP.getUTCHours() * 60 + nowPP.getUTCMinutes();
+    const db = loadOrders();
+    db.unknownDigestSent = db.unknownDigestSent && typeof db.unknownDigestSent === 'object' ? db.unknownDigestSent : {};
+    let changed = false;
+
+    for (const [storeId, cfg] of storeConfigsById.entries()) {
+      if (cfg.enabled === false || cfg.enableUnknownTermAlerts === false) continue;
+      const mode = cfg.unknownTermNotifyMode === 'instant' ? 'instant' : 'digest';
+      if (mode !== 'digest') continue;
+
+      const digestTime = String(cfg.unknownTermDigestTime || '20:00').trim();
+      const tm = digestTime.match(/^(\d{1,2}):(\d{2})$/);
+      const targetMin = tm ? parseInt(tm[1], 10) * 60 + parseInt(tm[2], 10) : 20 * 60;
+      // Trigger within a 15-minute window after the configured Phnom Penh time
+      if (curMin < targetMin || curMin >= targetMin + 15) continue;
+
+      const sentKey = `${storeId}:${todayKey}`;
+      if (db.unknownDigestSent[sentKey]) continue;
+
+      const bossChatId = resolveBossChatId(storeId, cfg);
+      if (!bossChatId) continue;
+
+      let botInst = null;
+      for (const inst of activeBotInstances.values()) {
+        if (inst.storeId === storeId || inst.isCentral) {
+          botInst = inst.bot;
+          if (inst.storeId === storeId) break;
+        }
+      }
+      if (!botInst) continue;
+
+      const res = await sendUnknownTermsDigestToBoss({
+        bot: botInst,
+        storeId,
+        botConfig: cfg,
+        bossChatId,
+        isManual: false,
+      });
+      if (res.ok) {
+        db.unknownDigestSent[sentKey] = new Date().toISOString();
+        changed = true;
+        saveOrders(db);
+      }
+    }
+    if (changed) saveOrders(db);
+  } finally {
+    isUnknownDigestRunning = false;
+  }
+}
+
+setInterval(() => {
+  runUnknownTermsDigestCheck().catch(() => {});
 }, 60 * 1000);
 
 // Proactive Ice-Breaker when a group has been quiet for > 4 hours during daytime (08:30–20:30 PP)
@@ -4601,6 +5353,9 @@ async function syncAllStoresFromSupabase() {
         storeId: s.id,
         storeName: s.name || s.id,
       };
+      if (s.id === DEFAULT_STORE_ID && Array.isArray(s.settings?.jeny_global_knowledge)) {
+        globalKhmerKnowledge = s.settings.jeny_global_knowledge;
+      }
       storeConfigsById.set(s.id, cfg);
       // Primary: load chat memory from separate tables (keeps stores.settings small)
       if (useSeparateBotMemoryTables) {

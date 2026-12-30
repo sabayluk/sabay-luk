@@ -68,6 +68,10 @@ function createDefaultConfig(store) {
     dailySummaryTime: '18:00',
     enablePaymentReminder: true,
     paymentReminderHours: 2,
+    bossTelegramChatId: '',
+    enableUnknownTermAlerts: true,
+    unknownTermNotifyMode: 'digest',
+    unknownTermDigestTime: '20:00',
     storePolicy: DEFAULT_POLICY,
     trainingExamples: DEFAULT_EXAMPLES,
   };
@@ -96,6 +100,20 @@ export default function JenyBotManagerView({
   const [telegramSlips, setTelegramSlips] = useState([]);
   const [telegramOrders, setTelegramOrders] = useState([]);
   const [learnedNotes, setLearnedNotes] = useState([]);
+  const [newLearnedNote, setNewLearnedNote] = useState('');
+  const [savingLearnedNote, setSavingLearnedNote] = useState(false);
+  const [editingLearnedIdx, setEditingLearnedIdx] = useState(-1);
+  const [editingLearnedText, setEditingLearnedText] = useState('');
+  const [unknownTerms, setUnknownTerms] = useState([]);
+  const [unknownFilter, setUnknownFilter] = useState('pending');
+  const [teachDrafts, setTeachDrafts] = useState({});
+  const [teachAsExample, setTeachAsExample] = useState({});
+  const [teachAsGlobal, setTeachAsGlobal] = useState({});
+  const [globalKnowledge, setGlobalKnowledge] = useState([]);
+  const [newGlobalTerm, setNewGlobalTerm] = useState('');
+  const [savingGlobal, setSavingGlobal] = useState(false);
+  const [teachSavingId, setTeachSavingId] = useState('');
+  const isMainStore = storeId === 'store_default_sabayluk';
   const [loadingTgData, setLoadingTgData] = useState(false);
   const [botStatus, setBotStatus] = useState({
     checking: false,
@@ -266,9 +284,27 @@ export default function JenyBotManagerView({
         const notes = Array.isArray(data?.settings?.jeny_learned_notes)
           ? data.settings.jeny_learned_notes
           : [];
+        const unkTerms = Array.isArray(data?.settings?.jeny_unknown_terms)
+          ? data.settings.jeny_unknown_terms
+          : [];
+        let gList = Array.isArray(data?.settings?.jeny_global_knowledge)
+          ? data.settings.jeny_global_knowledge
+          : [];
+        if (storeId !== 'store_default_sabayluk') {
+          const { data: defStore } = await supabase
+            .from('stores')
+            .select('settings')
+            .eq('id', 'store_default_sabayluk')
+            .maybeSingle();
+          if (Array.isArray(defStore?.settings?.jeny_global_knowledge)) {
+            gList = defStore.settings.jeny_global_knowledge;
+          }
+        }
         if (active) {
           setTelegramSlips(slips);
           setLearnedNotes(notes);
+          setUnknownTerms(unkTerms);
+          setGlobalKnowledge(gList);
           if (saved) {
             const mergedCfg = {
               ...baseDefaults,
@@ -299,6 +335,12 @@ export default function JenyBotManagerView({
         (payload) => {
           const nextSlips = payload?.new?.settings?.telegram_slips;
           if (Array.isArray(nextSlips)) setTelegramSlips(nextSlips);
+          const nextNotes = payload?.new?.settings?.jeny_learned_notes;
+          if (Array.isArray(nextNotes)) setLearnedNotes(nextNotes);
+          const nextUnk = payload?.new?.settings?.jeny_unknown_terms;
+          if (Array.isArray(nextUnk)) setUnknownTerms(nextUnk);
+          const nextGlobal = payload?.new?.settings?.jeny_global_knowledge;
+          if (Array.isArray(nextGlobal)) setGlobalKnowledge(nextGlobal);
         }
       )
       .on(
@@ -408,6 +450,7 @@ export default function JenyBotManagerView({
           telegramBotToken: (config.telegramBotToken || '').trim(),
           telegramBotUsername: (config.telegramBotUsername || '').trim(),
           allowedGroupIds: (config.allowedGroupIds || '').trim(),
+          bossTelegramChatId: (config.bossTelegramChatId || '').trim(),
           geminiApiKey: (config.geminiApiKey || '').trim(),
           updatedAt: new Date().toISOString(),
         },
@@ -435,6 +478,268 @@ export default function JenyBotManagerView({
       ...prev,
       trainingExamples: [...prev.trainingExamples, { input: '', output: '' }],
     }));
+  };
+
+  const handleTeachUnknownTerm = async (item) => {
+    const answer = String(teachDrafts[item.id] || '').trim();
+    if (!answer) {
+      alert('សូមវាយអត្ថន័យ ឬចម្លើយដែលត្រឹមត្រូវជាមុនសិន!');
+      return;
+    }
+    setTeachSavingId(item.id);
+    try {
+      const { data: cur, error: fetchErr } = await supabase
+        .from('stores')
+        .select('settings')
+        .eq('id', storeId)
+        .maybeSingle();
+      if (fetchErr) throw fetchErr;
+
+      const curSettings = cur?.settings && typeof cur.settings === 'object' ? cur.settings : {};
+      const curTerms = Array.isArray(curSettings.jeny_unknown_terms) ? [...curSettings.jeny_unknown_terms] : [];
+      const curNotes = Array.isArray(curSettings.jeny_learned_notes) ? curSettings.jeny_learned_notes : [];
+      const curCfg = curSettings.jeny_bot_config && typeof curSettings.jeny_bot_config === 'object' ? curSettings.jeny_bot_config : {};
+
+      const nextTerms = curTerms.map((it) =>
+        it?.id === item.id
+          ? {
+              ...it,
+              status: 'taught',
+              owner_answer: answer,
+              resolved_at: new Date().toISOString(),
+            }
+          : it
+      );
+
+      const noteText =
+        answer.includes('=') || answer.includes('មានន័យថា')
+          ? answer
+          : `${item.term} = ${answer}`;
+      const nextNotes = Array.from(new Set([noteText, ...curNotes])).slice(0, 100);
+
+      let nextCfg = curCfg;
+      if (teachAsExample[item.id]) {
+        const prevExamples = Array.isArray(curCfg.trainingExamples)
+          ? curCfg.trainingExamples
+          : Array.isArray(config.trainingExamples)
+          ? config.trainingExamples
+          : [];
+        const newEx = { input: item.snippet || item.term, output: answer };
+        const nextExamples = [newEx, ...prevExamples].slice(0, 60);
+        nextCfg = { ...curCfg, trainingExamples: nextExamples };
+        setConfig((p) => ({ ...p, trainingExamples: nextExamples }));
+      }
+
+      const { error: upErr } = await supabase
+        .from('stores')
+        .update({
+          settings: {
+            ...curSettings,
+            jeny_unknown_terms: nextTerms,
+            jeny_learned_notes: nextNotes,
+            ...(teachAsExample[item.id] ? { jeny_bot_config: nextCfg } : {}),
+          },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', storeId);
+      if (upErr) throw upErr;
+
+      setUnknownTerms(nextTerms);
+      setLearnedNotes(nextNotes);
+      if (isMainStore && teachAsGlobal[item.id]) {
+        const nextGlobal = Array.from(new Set([noteText, ...globalKnowledge])).slice(0, 150);
+        const { data: defCur } = await supabase
+          .from('stores')
+          .select('settings')
+          .eq('id', 'store_default_sabayluk')
+          .maybeSingle();
+        await supabase
+          .from('stores')
+          .update({
+            settings: { ...(defCur?.settings || {}), jeny_global_knowledge: nextGlobal },
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', 'store_default_sabayluk');
+        setGlobalKnowledge(nextGlobal);
+      }
+      setTeachDrafts((p) => ({ ...p, [item.id]: '' }));
+      if (onNotify) {
+        onNotify(
+          `🎓 បានបង្រៀន & Upgrade ${config.botName || 'Jeny'} រួចរាល់${isMainStore && teachAsGlobal[item.id] ? ' (🌐 ចែករំលែកគ្រប់ហាង!)' : ''}: "${noteText}"`
+        );
+      }
+    } catch (err) {
+      alert('❌ មិនអាចរក្សាទុកចំណេះដឹងបានទេ៖ ' + (err?.message || 'Unknown error'));
+    } finally {
+      setTeachSavingId('');
+    }
+  };
+
+  const handleDismissUnknownTerm = async (unkId) => {
+    try {
+      const { data: cur } = await supabase
+        .from('stores')
+        .select('settings')
+        .eq('id', storeId)
+        .maybeSingle();
+      const curSettings = cur?.settings && typeof cur.settings === 'object' ? cur.settings : {};
+      const curTerms = Array.isArray(curSettings.jeny_unknown_terms) ? curSettings.jeny_unknown_terms : [];
+      const nextTerms = curTerms.map((it) =>
+        it?.id === unkId ? { ...it, status: 'dismissed', resolved_at: new Date().toISOString() } : it
+      );
+      await supabase
+        .from('stores')
+        .update({
+          settings: { ...curSettings, jeny_unknown_terms: nextTerms },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', storeId);
+      setUnknownTerms(nextTerms);
+      if (onNotify) onNotify('⏭️ បានរំលងពាក្យនេះរួចរាល់');
+    } catch {}
+  };
+
+  const handleDeleteUnknownTerm = async (unkId) => {
+    try {
+      const { data: cur } = await supabase
+        .from('stores')
+        .select('settings')
+        .eq('id', storeId)
+        .maybeSingle();
+      const curSettings = cur?.settings && typeof cur.settings === 'object' ? cur.settings : {};
+      const curTerms = Array.isArray(curSettings.jeny_unknown_terms) ? curSettings.jeny_unknown_terms : [];
+      const nextTerms = curTerms.filter((it) => it?.id !== unkId);
+      await supabase
+        .from('stores')
+        .update({
+          settings: { ...curSettings, jeny_unknown_terms: nextTerms },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', storeId);
+      setUnknownTerms(nextTerms);
+      if (onNotify) onNotify('🗑️ បានលុបចេញពីបញ្ជីរួចរាល់');
+    } catch {}
+  };
+
+  const LEARNED_NOTE_TEMPLATES = [
+    'កែ46 = ប្ដូរទំហំពីលេខចាស់ទៅ 46',
+    '15$+2$ដឹក = ទំនិញ $15 + សេវាដឹក $2',
+    'យកមួយដូរមួយ ថែម3$ = ប្ដូរទំនិញ ដោយបង់ថ្លៃបន្ថែម $3',
+    'បត = ខេត្តបាត់ដំបង, កដ = ខេត្តកណ្តាល',
+    'យកម៉ោង11.30 = ម៉ោងដឹកជញ្ជូន/ទទួលទំនិញ 11:30',
+  ];
+
+  const saveLearnedNotesToStore = async (nextNotes, notifyMsg) => {
+    const cleanList = Array.from(
+      new Set((nextNotes || []).map((n) => String(n || '').trim()).filter(Boolean))
+    ).slice(0, 100);
+    setLearnedNotes(cleanList);
+    const { data: cur } = await supabase
+      .from('stores')
+      .select('settings')
+      .eq('id', storeId)
+      .maybeSingle();
+    const curSettings = cur?.settings && typeof cur.settings === 'object' ? cur.settings : {};
+    await supabase
+      .from('stores')
+      .update({
+        settings: { ...curSettings, jeny_learned_notes: cleanList },
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', storeId);
+    if (onNotify && notifyMsg) onNotify(notifyMsg);
+  };
+
+  const handleAddLearnedNote = async () => {
+    const clean = String(newLearnedNote || '').trim();
+    if (!clean) return;
+    setSavingLearnedNote(true);
+    try {
+      const nextNotes = [clean, ...learnedNotes];
+      await saveLearnedNotesToStore(nextNotes, `🧠 បានបន្ថែមច្បាប់ថ្មីសម្រាប់ហាងនេះ៖ "${clean}"`);
+      setNewLearnedNote('');
+    } catch (err) {
+      alert('❌ មិនអាចរក្សាទុកចំណេះដឹងបានទេ៖ ' + (err?.message || 'Unknown error'));
+    } finally {
+      setSavingLearnedNote(false);
+    }
+  };
+
+  const handleSaveEditLearnedNote = async (idx) => {
+    const clean = String(editingLearnedText || '').trim();
+    if (!clean) return;
+    setSavingLearnedNote(true);
+    try {
+      const nextNotes = learnedNotes.map((n, i) => (i === idx ? clean : n));
+      await saveLearnedNotesToStore(nextNotes, '✅ បានកែប្រែចំណេះដឹងរួចរាល់');
+      setEditingLearnedIdx(-1);
+      setEditingLearnedText('');
+    } catch (err) {
+      alert('❌ មិនអាចកែប្រែចំណេះដឹងបានទេ៖ ' + (err?.message || 'Unknown error'));
+    } finally {
+      setSavingLearnedNote(false);
+    }
+  };
+
+  const handleDeleteLearnedNote = async (idx) => {
+    const nextNotes = learnedNotes.filter((_, i) => i !== idx);
+    if (editingLearnedIdx === idx) {
+      setEditingLearnedIdx(-1);
+      setEditingLearnedText('');
+    }
+    try {
+      await saveLearnedNotesToStore(nextNotes, '🗑️ បានលុបចំណេះដឹងចេញរួចរាល់');
+    } catch {}
+  };
+
+  const handleAddGlobalKnowledge = async () => {
+    const clean = String(newGlobalTerm || '').trim();
+    if (!clean) return;
+    setSavingGlobal(true);
+    try {
+      const { data: cur } = await supabase
+        .from('stores')
+        .select('settings')
+        .eq('id', 'store_default_sabayluk')
+        .maybeSingle();
+      const curSettings = cur?.settings && typeof cur.settings === 'object' ? cur.settings : {};
+      const prevGlobal = Array.isArray(curSettings.jeny_global_knowledge) ? curSettings.jeny_global_knowledge : [];
+      const nextGlobal = Array.from(new Set([clean, ...prevGlobal])).slice(0, 150);
+      await supabase
+        .from('stores')
+        .update({
+          settings: { ...curSettings, jeny_global_knowledge: nextGlobal },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', 'store_default_sabayluk');
+      setGlobalKnowledge(nextGlobal);
+      setNewGlobalTerm('');
+      if (onNotify) onNotify(`🌐 បានបន្ថែមចំណេះដឹងរួមគ្រប់ហាង: "${clean}"`);
+    } catch (err) {
+      alert('❌ មិនអាចរក្សាទុកចំណេះដឹងរួមបានទេ៖ ' + (err?.message || 'Unknown error'));
+    } finally {
+      setSavingGlobal(false);
+    }
+  };
+
+  const handleDeleteGlobalKnowledge = async (idx) => {
+    const nextGlobal = globalKnowledge.filter((_, i) => i !== idx);
+    setGlobalKnowledge(nextGlobal);
+    try {
+      const { data: cur } = await supabase
+        .from('stores')
+        .select('settings')
+        .eq('id', 'store_default_sabayluk')
+        .maybeSingle();
+      await supabase
+        .from('stores')
+        .update({
+          settings: { ...(cur?.settings || {}), jeny_global_knowledge: nextGlobal },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', 'store_default_sabayluk');
+      if (onNotify) onNotify('🗑️ បានលុបចំណេះដឹងរួមរួចរាល់');
+    } catch {}
   };
 
   const updateExample = (idx, field, val) => {
@@ -635,7 +940,12 @@ export default function JenyBotManagerView({
             }`}
           >
             <span>⚙️</span>
-            <span>កំណត់ Bot & បង្វឹក Jeny</span>
+            <span>កំណត់ Bot &amp; បង្វឹក Jeny</span>
+            {unknownTerms.filter((u) => (u?.status || 'pending') === 'pending').length > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black leading-none">
+                {unknownTerms.filter((u) => (u?.status || 'pending') === 'pending').length}
+              </span>
+            )}
           </button>
         </div>
 
@@ -1812,6 +2122,11 @@ export default function JenyBotManagerView({
               title: '⏰ រំលឹកម៉ូយភ្លេចវេរលុយស្វ័យប្រវត្តិ (Auto Payment Reminder)',
               desc: 'បើ Order នៅ Pending លើសម៉ោងកំណត់មិនទាន់មាន Slip Jeny នឹងរំលឹកដោយសុភាពក្នុងគ្រុប',
             },
+            {
+              key: 'enableUnknownTermAlerts',
+              title: '🤔 ផ្ញើពាក្យពិបាក / មិនយល់មក Telegram ម្ចាស់ហាង (Reply-to-Teach)',
+              desc: 'ពេល Jeny ជួបពាក្យកាត់/ពាក្យថ្មីមិនយល់ នឹង DM សួរម្ចាស់ហាង — គ្រាន់តែ Reply សារដើម្បី Upgrade Jeny ភ្លាម',
+            },
           ].map((item) => (
             <label
               key={item.key}
@@ -1863,6 +2178,51 @@ export default function JenyBotManagerView({
                 <option value={3}>3 ម៉ោង</option>
                 <option value={4}>4 ម៉ោង</option>
               </select>
+            </div>
+          )}
+          {config.enableUnknownTermAlerts !== false && (
+            <div className="md:col-span-2 bg-fuchsia-50/70 p-3 rounded-xl border border-fuchsia-200 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex-1 min-w-[220px]">
+                  <div className="text-xs font-black text-fuchsia-950">👑 Boss Telegram Chat ID (សម្រាប់ទទួល DM ពាក្យពិបាក)</div>
+                  <div className="text-[11px] text-fuchsia-800">
+                    បើក Chat ផ្ទាល់ជាមួយ Bot ហើយផ្ញើ <code>/id</code> ដើម្បីទទួលលេខ Chat ID ផ្ទាល់ខ្លួនរបស់បង (ទុកទំនេរក៏បានសម្រាប់ហាង @sengsoveasna)។
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={config.bossTelegramChatId || ''}
+                  onChange={(e) => setConfig((p) => ({ ...p, bossTelegramChatId: e.target.value }))}
+                  placeholder="ឧ. 123456789"
+                  className="w-48 px-3 py-1.5 rounded-lg border border-fuchsia-300 bg-white text-xs font-mono font-bold"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-fuchsia-200/70 pt-2.5">
+                <div className="flex-1 min-w-[220px]">
+                  <div className="text-xs font-black text-fuchsia-950">📬 របៀបផ្ញើពាក្យមិនយល់មក Telegram</div>
+                  <div className="text-[11px] text-fuchsia-800">
+                    ជ្រើសរវាង <b>សង្ខេបប្រចាំថ្ងៃតាមម៉ោងកំណត់</b> (កុំរំខានពេញមួយថ្ងៃ — ផ្ញើ <code>/unknown</code> ដើម្បីទាញមើលភ្លាមៗបាន) ឬ <b>DM ភ្លាមៗ</b>។
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={config.unknownTermNotifyMode === 'instant' ? 'instant' : 'digest'}
+                    onChange={(e) => setConfig((p) => ({ ...p, unknownTermNotifyMode: e.target.value }))}
+                    className="px-3 py-1.5 rounded-lg border border-fuchsia-300 bg-white text-xs font-black"
+                  >
+                    <option value="digest">📚 សង្ខេបប្រចាំថ្ងៃ (Recommended)</option>
+                    <option value="instant">⚡ DM ភ្លាមៗ</option>
+                  </select>
+                  {config.unknownTermNotifyMode !== 'instant' && (
+                    <input
+                      type="time"
+                      value={config.unknownTermDigestTime || '20:00'}
+                      onChange={(e) => setConfig((p) => ({ ...p, unknownTermDigestTime: e.target.value }))}
+                      className="px-3 py-1.5 rounded-lg border border-fuchsia-300 bg-white text-xs font-black"
+                    />
+                  )}
+                </div>
+              </div>
             </div>
           )}
           <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3 bg-purple-50/70 p-3 rounded-xl border border-purple-200">
@@ -2192,6 +2552,198 @@ export default function JenyBotManagerView({
         </div>
       </div>
 
+      {/* ❓ Unknown Terms / Owner Upgrade Queue Card */}
+      <div className="bg-white rounded-2xl border border-amber-200 p-5 shadow-xs space-y-3">
+        {(() => {
+          const pendingCount = unknownTerms.filter((u) => (u?.status || 'pending') === 'pending').length;
+          const taughtCount = unknownTerms.filter((u) => u?.status === 'taught').length;
+          const dismissedCount = unknownTerms.filter((u) => u?.status === 'dismissed').length;
+          const visibleTerms = unknownTerms.filter((u) => {
+            const st = u?.status || 'pending';
+            if (unknownFilter === 'all') return true;
+            return st === unknownFilter;
+          });
+          return (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-100 pb-2.5">
+                <div>
+                  <h3 className="text-sm font-black text-amber-950 flex items-center gap-2">
+                    <span>❓ ពាក្យពិបាក &amp; សំណួរដែល {config.botName || 'Jeny'} មិនទាន់យល់</span>
+                    {pendingCount > 0 && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-600 text-white">
+                        {pendingCount} រង់ចាំ
+                      </span>
+                    )}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Jeny នឹងប្រមូលពាក្យកាត់ ពាក្យស្លែង ឬសំណួរមិនច្បាស់ដាក់ទីនេះ (និង DM ទៅ Telegram ម្ចាស់ហាង) — បងអាចវាយអត្ថន័យបង្រៀននៅទីនេះ ឬ Reply លើ Telegram ផ្ទាល់ដើម្បី Upgrade Jeny ភ្លាមៗ!
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+                  {[
+                    { key: 'pending', label: `រង់ចាំ (${pendingCount})` },
+                    { key: 'taught', label: `បានបង្រៀន (${taughtCount})` },
+                    { key: 'dismissed', label: `បានរំលង (${dismissedCount})` },
+                    { key: 'all', label: `ទាំងអស់ (${unknownTerms.length})` },
+                  ].map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setUnknownFilter(tab.key)}
+                      className={`px-2.5 py-1 rounded-lg border cursor-pointer transition ${
+                        unknownFilter === tab.key
+                          ? 'bg-amber-600 text-white border-amber-600'
+                          : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {visibleTerms.length === 0 ? (
+                <div className="text-xs text-slate-500 italic py-2">
+                  {unknownFilter === 'pending'
+                    ? '🎉 អត់មានពាក្យពិបាករង់ចាំទេ! Jeny យល់សារភ្ញៀវបានល្អណាស់ — ពេលជួបពាក្យថ្មីមិនយល់ វានឹងបង្ហាញនៅទីនេះដោយស្វ័យប្រវត្តិ។'
+                    : 'មិនទាន់មានទិន្នន័យក្នុងប្រភេទនេះនៅឡើយទេ។'}
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {visibleTerms.map((item) => {
+                    const st = item?.status || 'pending';
+                    const isSaving = teachSavingId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        className={`rounded-xl border p-3 space-y-2 ${
+                          st === 'taught'
+                            ? 'bg-emerald-50/60 border-emerald-200'
+                            : st === 'dismissed'
+                            ? 'bg-slate-50 border-slate-200 opacity-75'
+                            : 'bg-amber-50/60 border-amber-200'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-0.5 min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-black text-slate-900">“{item.term}”</span>
+                              <span
+                                className={`text-[10px] font-black px-1.5 py-0.5 rounded-md ${
+                                  st === 'taught'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : st === 'dismissed'
+                                    ? 'bg-slate-200 text-slate-700'
+                                    : 'bg-amber-200 text-amber-900'
+                                }`}
+                              >
+                                {st === 'taught' ? '✅ បានបង្រៀន' : st === 'dismissed' ? '⏭️ បានរំលង' : '⏳ រង់ចាំបង្រៀន'}
+                              </span>
+                              {item.group_name && (
+                                <span className="text-[10px] text-slate-500">👥 {item.group_name}</span>
+                              )}
+                              {item.created_at && (
+                                <span className="text-[10px] text-slate-400">
+                                  {new Date(item.created_at).toLocaleString('km-KH', {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              )}
+                            </div>
+                            {item.reason && (
+                              <div className="text-[11px] text-amber-900">💡 {item.reason}</div>
+                            )}
+                            {item.snippet && item.snippet !== item.term && (
+                              <div className="text-[11px] text-slate-600">💬 សារដើម៖ “{item.snippet}”</div>
+                            )}
+                            {st === 'taught' && item.owner_answer && (
+                              <div className="text-[11px] font-bold text-emerald-800 pt-0.5">
+                                🎓 ចម្លើយម្ចាស់ហាង៖ {item.owner_answer}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUnknownTerm(item.id)}
+                            className="text-rose-600 hover:bg-rose-100 px-2 py-1 rounded-lg text-xs cursor-pointer shrink-0"
+                            title="លុបចេញ"
+                          >
+                            🗑️
+                          </button>
+                        </div>
+
+                        {st !== 'taught' && (
+                          <div className="space-y-1.5 pt-1">
+                            <div className="flex flex-wrap gap-2">
+                              <input
+                                type="text"
+                                value={teachDrafts[item.id] || ''}
+                                onChange={(e) => setTeachDrafts((p) => ({ ...p, [item.id]: e.target.value }))}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' && !isSaving) handleTeachUnknownTerm(item);
+                                }}
+                                placeholder={`វាយអត្ថន័យ ឬចម្លើយត្រូវសម្រាប់ "${item.term}"...`}
+                                className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-medium"
+                              />
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() => handleTeachUnknownTerm(item)}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-black cursor-pointer"
+                              >
+                                {isSaving ? '⏳ កំពុងរក្សាទុក...' : `💾 បង្រៀន & Upgrade ${config.botName || 'Jeny'}`}
+                              </button>
+                              {st === 'pending' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDismissUnknownTerm(item.id)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold cursor-pointer"
+                                >
+                                  ⏭️ រំលង
+                                </button>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-4">
+                              <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(teachAsExample[item.id])}
+                                  onChange={(e) =>
+                                    setTeachAsExample((p) => ({ ...p, [item.id]: e.target.checked }))
+                                  }
+                                  className="accent-emerald-600"
+                                />
+                                <span>បន្ថែមជា Example Q&amp;A ក្នុង Training Examples ផង</span>
+                              </label>
+                              {isMainStore && (
+                                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-sky-700 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(teachAsGlobal[item.id])}
+                                    onChange={(e) =>
+                                      setTeachAsGlobal((p) => ({ ...p, [item.id]: e.target.checked }))
+                                    }
+                                    className="accent-sky-600"
+                                  />
+                                  <span>🌐 ចែករំលែកគ្រប់ហាងផង (Global)</span>
+                                </label>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          );
+        })()}
+      </div>
+
       {/* 🧠 Self-Learned Insights Card */}
       <div className="bg-white rounded-2xl border border-purple-200 p-5 shadow-xs space-y-3">
         <div className="flex items-center justify-between gap-2 border-b border-purple-100 pb-2.5">
@@ -2200,13 +2752,52 @@ export default function JenyBotManagerView({
               🧠 ចំណេះដឹងដែល {config.botName || 'Jeny'} បានសិក្សាដោយខ្លួនឯង ({learnedNotes.length})
             </h3>
             <p className="text-[11px] text-slate-500">
-              Jeny សង្កេត និងសិក្សាពាក្យពេចន៍ ពាក្យកាត់ទីតាំង និងទម្លាប់របស់អតិថិជនក្នុងគ្រុបដោយស្វ័យប្រវត្តិ ដើម្បីកែលម្អខ្លួនឯងឱ្យកាន់តែឆ្លាត។
+              ម្ចាស់ហាងអាច <b>បន្ថែម / កែប្រែ / លុប</b> ពាក្យកាត់ និងក្បួនប្រចាំហាងខ្លួនឯងបានភ្លាមៗនៅទីនេះ — {config.botName || 'Jeny'} នឹងចងចាំ និងប្រើសម្រាប់តែហាងនេះប៉ុណ្ណោះ!
             </p>
           </div>
         </div>
+
+        {/* ➕ Add Custom Rule / Word for This Store */}
+        <div className="space-y-2 bg-purple-50/40 border border-purple-100 rounded-xl p-3">
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="text"
+              value={newLearnedNote}
+              onChange={(e) => setNewLearnedNote(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !savingLearnedNote) handleAddLearnedNote();
+              }}
+              placeholder="ឧ. កែ46 = ប្ដូរទំហំពីលេខចាស់ទៅ 46 ឬ 15$+2$ដឹក = ទំនិញ $15 + សេវាដឹក $2"
+              className="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg border border-purple-300 bg-white text-xs font-medium"
+            />
+            <button
+              type="button"
+              disabled={savingLearnedNote || !String(newLearnedNote || '').trim()}
+              onClick={handleAddLearnedNote}
+              className="px-3.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white text-xs font-black cursor-pointer"
+            >
+              {savingLearnedNote ? '⏳ កំពុងរក្សាទុក...' : '➕ បន្ថែមពាក្យ/ច្បាប់'}
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-purple-800">✨ គំរូរហ័ស៖</span>
+            {LEARNED_NOTE_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl}
+                type="button"
+                onClick={() => setNewLearnedNote(tpl)}
+                className="text-[11px] font-bold text-purple-900 bg-white hover:bg-purple-100 border border-purple-200 rounded-lg px-2 py-0.5 cursor-pointer transition"
+                title="ចុចដើម្បីដាក់ចូលប្រអប់ខាងលើ រួចកែតាមហាងរបស់បង"
+              >
+                + {tpl}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {learnedNotes.length === 0 ? (
           <div className="text-xs text-slate-500 italic py-2">
-            មិនទាន់មានចំណេះដឹងថ្មីនៅឡើយទេ — Jeny នឹងសិក្សាសន្សំដោយស្វ័យប្រវត្តិពេលមានសារអតិថិជនចូលក្នុងគ្រុប។
+            មិនទាន់មានចំណេះដឹងថ្មីនៅឡើយទេ — បងអាចវាយបន្ថែមខាងលើ ឬចាំ Jeny សិក្សាដោយស្វ័យប្រវត្តិពេលមានសារអតិថិជនចូលក្នុងគ្រុប។
           </div>
         ) : (
           <div className="space-y-1.5">
@@ -2215,33 +2806,128 @@ export default function JenyBotManagerView({
                 key={idx}
                 className="flex items-center justify-between gap-2 bg-purple-50/70 border border-purple-100 rounded-xl px-3 py-2 text-xs font-bold text-slate-800"
               >
-                <span>• {note}</span>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const nextNotes = learnedNotes.filter((_, i) => i !== idx);
-                    setLearnedNotes(nextNotes);
-                    try {
-                      const { data: cur } = await supabase
-                        .from('stores')
-                        .select('settings')
-                        .eq('id', storeId)
-                        .maybeSingle();
-                      await supabase
-                        .from('stores')
-                        .update({
-                          settings: { ...(cur?.settings || {}), jeny_learned_notes: nextNotes },
-                          updated_at: new Date().toISOString(),
-                        })
-                        .eq('id', storeId);
-                      if (onNotify) onNotify('🗑️ បានលុបចំណេះដឹងចេញរួចរាល់');
-                    } catch {}
-                  }}
-                  className="text-rose-600 hover:bg-rose-100 px-2 py-1 rounded-lg text-xs cursor-pointer shrink-0"
-                  title="លុបចំណុចនេះ"
-                >
-                  🗑️
-                </button>
+                {editingLearnedIdx === idx ? (
+                  <div className="flex-1 flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={editingLearnedText}
+                      onChange={(e) => setEditingLearnedText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !savingLearnedNote) handleSaveEditLearnedNote(idx);
+                        if (e.key === 'Escape') {
+                          setEditingLearnedIdx(-1);
+                          setEditingLearnedText('');
+                        }
+                      }}
+                      className="flex-1 min-w-[200px] px-2.5 py-1 rounded-lg border border-purple-400 bg-white text-xs font-medium"
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      disabled={savingLearnedNote || !String(editingLearnedText || '').trim()}
+                      onClick={() => handleSaveEditLearnedNote(idx)}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-black cursor-pointer shrink-0"
+                    >
+                      💾 រក្សាទុក
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingLearnedIdx(-1);
+                        setEditingLearnedText('');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold cursor-pointer shrink-0"
+                    >
+                      បោះបង់
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <span className="flex-1 break-words">• {note}</span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingLearnedIdx(idx);
+                          setEditingLearnedText(note);
+                        }}
+                        className="text-purple-700 hover:bg-purple-100 px-2 py-1 rounded-lg text-xs cursor-pointer"
+                        title="កែប្រែចំណុចនេះ"
+                      >
+                        ✏️
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteLearnedNote(idx)}
+                        className="text-rose-600 hover:bg-rose-100 px-2 py-1 rounded-lg text-xs cursor-pointer"
+                        title="លុបចំណុចនេះ"
+                      >
+                        🗑️
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      {/* 🌐 Shared Global Khmer Knowledge Card */}
+      <div className="bg-white rounded-2xl border border-sky-200 p-5 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2.5">
+          <div>
+            <h3 className="text-sm font-black text-sky-950">
+              🌐 ចំណេះដឹងពាក្យកាត់ខ្មែររួម (ចែករំលែកគ្រប់ហាងទាំងអស់) ({globalKnowledge.length})
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              ពាក្យកាត់ខេត្ត ទីតាំង និងពាក្យស្លែងខ្មែរទូទៅដែលមេបង្រៀននៅទីនេះ (ឬផ្ញើ <code>/global បត = បាត់ដំបង</code> លើ Telegram) នឹងធ្វើឱ្យ Jeny <b>គ្រប់ហាងទាំងអស់</b> ឆ្លាតដូចគ្នាភ្លាម! (Jeny ក៏មានវចនានុក្រមខេត្ត-ក្រុងខ្មែរ 24 មុខជាស្រេច)
+            </p>
+          </div>
+        </div>
+        {isMainStore && (
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="text"
+              value={newGlobalTerm}
+              onChange={(e) => setNewGlobalTerm(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !savingGlobal) handleAddGlobalKnowledge();
+              }}
+              placeholder="ឧ. បត = ខេត្តបាត់ដំបង, កដ = ខេត្តកណ្តាល..."
+              className="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg border border-sky-300 bg-white text-xs font-medium"
+            />
+            <button
+              type="button"
+              disabled={savingGlobal}
+              onClick={handleAddGlobalKnowledge}
+              className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-xs font-black cursor-pointer"
+            >
+              {savingGlobal ? '⏳ កំពុងរក្សាទុក...' : '➕ បន្ថែមចំណេះដឹងរួម'}
+            </button>
+          </div>
+        )}
+        {globalKnowledge.length === 0 ? (
+          <div className="text-xs text-slate-500 italic py-1">
+            មិនទាន់មានពាក្យកាត់បន្ថែមពីមេនៅឡើយទេ — ប្រព័ន្ធកំពុងប្រើវចនានុក្រមខេត្ត-ក្រុងខ្មែរ 24 មុខដែលដាក់ស្រាប់!
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {globalKnowledge.map((g, idx) => (
+              <div
+                key={idx}
+                className="inline-flex items-center gap-1.5 bg-sky-50 border border-sky-200 rounded-xl px-2.5 py-1 text-xs font-bold text-sky-950"
+              >
+                <span>🌐 {g}</span>
+                {isMainStore && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteGlobalKnowledge(idx)}
+                    className="text-rose-500 hover:text-rose-700 cursor-pointer text-[11px] font-black"
+                    title="លុប"
+                  >
+                    ✕
+                  </button>
+                )}
               </div>
             ))}
           </div>
