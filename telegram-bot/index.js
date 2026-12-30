@@ -947,6 +947,7 @@ async function recordUnknownTermAndNotifyBoss({
   chatId = '',
   chatTitle = '',
   senderName = '',
+  forceInstant = false,
 }) {
   const cleanTerm = redactPhones(term).slice(0, 120);
   if (!cleanTerm || cleanTerm.length < 2 || !supabase || !storeId) return null;
@@ -1012,7 +1013,7 @@ async function recordUnknownTermAndNotifyBoss({
     if (
       bot &&
       botConfig?.enableUnknownTermAlerts !== false &&
-      notifyMode === 'instant' &&
+      (notifyMode === 'instant' || forceInstant) &&
       bossChatId &&
       bossChatId !== String(chatId)
     ) {
@@ -1678,10 +1679,12 @@ ${
 5. "cancel_order" : ពេលម៉ូយសុំ Cancel / លុប / បោះបង់ Order ច្បាស់លាស់ (ឧ. "សុំ Cancel #17", "បោះបង់កុម្ម៉ង់ #5", ឬ Reply លើសារ Order ហើយសុំលុប)។ **សំខាន់៖ បើគេគ្រាន់តែនិយាយពាក្យ "ដក", "return", "retunr", "ដកចេញ" ឬ "បង្វិល" ដោយមិនទាន់បញ្ជាក់ច្បាស់ថាម៉ូតណា ឬលេខ Order ណា ហាមចាត់ទុកជា cancel_order ដាច់ខាត! (ដាក់ "question" ដើម្បីសួរបញ្ជាក់ ឬ "ignore" បើជារឿងជជែកគ្នាឯង)**
 6. "profanity" : ពេលសមាជិកប្រើពាក្យជេរប្រមាថ ពាក្យអសុរោះ ឈ្លោះប្រកែកគ្នា ឬផុសសារ/រូបភាពអំពីការផឹកស៊ី/គ្រឿងស្រវឹង/ស្រាបៀរ ឬរូបភាពស៊ីចស៊ី/អាសអាភាស/មិនសមរម្យក្នុងគ្រុប (លើកលែងតែរូបភាពទំនិញរបស់ហាង)
 7. "ignore" : លុះត្រាតែជាសារជជែកគ្នាឯងច្បាស់លាស់ដែលមិនពាក់ព័ន្ធនឹងហាង/${botName} ឬជា Sticker/លេខរៀងទទេៗ
+- **🔇 Strict Silent Guard (សំខាន់ណាស់!)៖** បើសារមិនច្បាស់ថាជា Order / Slip / កែ-Cancel Order / ការហៅឈ្មោះ ${botName} ទេ (ឬអូនមិនសូវប្រាកដ) **ហាមស្មានហើយឆ្លើយខុសប្រធានបទដាច់ខាត!** ត្រូវដាក់ \`"confidence": "low"\` និង \`"type": "ignore"\` ហើយដាក់សង្ខេបខ្លីក្នុង \`"unknown_term"\` ដើម្បីឱ្យប្រព័ន្ធផ្ញើ DM សួរម្ចាស់ហាងសម្រេចចិត្តដោយស្ងាត់ៗ!
 
 ទម្រង់ JSON៖
 {
   "type": "order" | "payment" | "question" | "edit_order" | "cancel_order" | "profanity" | "ignore",
+  "confidence": "high" | "low", // ដាក់ "low" បើមិនសូវច្បាស់ថាពាក់ព័ន្ធហាង/Order ឬជាការជជែកគ្នាឯង
   "emotion": "happy" | "excited" | "surprised" | "sad" | "shy",
   "photo_quality": "clear" | "blurry" | "too_dark" | "cropped" | null, // វាយតម្លៃភាពច្បាស់នៃរូបភាពទំនិញ ឬ Slip (null បើគ្មានរូប)
   "is_chat_screenshot_slip": false, // true បើជា Screenshot Chat (Messenger/Telegram) ដែលមាន Slip តូចៗបង្កប់ក្នុង Chat ឬ Slip Crop/មិនពេញលេញមិនពេញអេក្រង់
@@ -2710,13 +2713,23 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
   // Only run Orders, Slips, or explicit Jeny mentions (/commands); stay silent on casual chat unless called by name
   const botNameEsc = String(botConfig.botName || 'Jeny').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const calledJeny = new RegExp(`(?:\\bjeny\\b|ជេនី|ជេននី|\\b${botNameEsc}\\b|^[!/])`, 'i').test(String(text || '').trim());
+  const repliedToBot = Boolean(msg.reply_to_message?.from?.is_bot);
+  const incEntryForGate = incompleteOrderByChat.get(String(chatId));
+  const hasActiveIncFromSender = Boolean(
+    incEntryForGate &&
+      incEntryForGate.expiresAt > Date.now() &&
+      (repliedToBot || !incEntryForGate.senderId || String(incEntryForGate.senderId) === String(msg.from?.id || ''))
+  );
+  const hasPendingDup = pendingDuplicateByChat.has(String(chatId));
+  const isConfirmWord = /^\s*(?:yes|no|បាទ|ចាស|ចា៎|ទេ|អត់)\s*$/i.test(text || '');
   const looksLikeOrderOrAction =
     hasPhoto ||
     hasVoice ||
     isPdfSlip ||
-    incompleteOrderByChat.has(String(chatId)) ||
-    pendingDuplicateByChat.has(String(chatId)) ||
-    /\b0\d{7,9}\b|\bsize\s*\d+|\bcod\b|#\d+|cancel|បោះបង់|ប្ដូរ|កែ|^\s*(?:yes|no|បាទ|ចាស|ចា៎|ទេ|អត់)\s*$/i.test(text || '');
+    repliedToBot ||
+    hasActiveIncFromSender ||
+    (isConfirmWord && (repliedToBot || hasActiveIncFromSender || hasPendingDup)) ||
+    /\b0\d{7,9}\b|\bsize\s*\d+|\bcod\b|#\d+|cancel|បោះបង់|ប្ដូរ\s*(?:\d+|size|ទំហំ|លេខ|ពណ៌|ម៉ូត)|កែ\s*(?:\d+|size|ទំហំ|លេខ|ទីតាំង|ពណ៌|តម្លៃ|order)/i.test(text || '');
   if (!calledJeny && !looksLikeOrderOrAction) return;
 
   // In groups, ignore admin messages unless they include an explicit command/signal for Jeny
@@ -3263,11 +3276,48 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       : emotionReactionFallback
       ? emotionReactionFallback
       : null;
-    if (chosenReaction && result.type !== 'profanity' && (calledJeny || result.type === 'order' || result.type === 'payment')) {
+    const isLowConfidence = String(result.confidence || 'high').toLowerCase() === 'low';
+    const isSilentEscalation =
+      result.type === 'ignore' ||
+      (isLowConfidence &&
+        !calledJeny &&
+        !repliedToBot &&
+        ['question', 'edit_order', 'cancel_order'].includes(result.type));
+
+    if (
+      !isSilentEscalation &&
+      chosenReaction &&
+      result.type !== 'profanity' &&
+      (calledJeny || result.type === 'order' || result.type === 'payment')
+    ) {
       reactToTelegramMessage(bot, chatId, msg.message_id, chosenReaction).catch(() => {});
     }
 
-    if (result.type === 'ignore') return;
+    if (isSilentEscalation) {
+      // Strict Silent Guard: stay 100% silent in the group, and silently DM the store owner to decide when unsure
+      if (isLowConfidence || (result.unknown_term && result.unknown_term.term)) {
+        const termText = String(result.unknown_term?.term || text || '').trim().slice(0, 120);
+        const reasonText = String(
+          result.unknown_term?.reason ||
+            'មិនសូវច្បាស់ថាសារនេះជា Order/Slip ឬពាក់ព័ន្ធហាងទេ — ឱ្យស្ងាត់ក្នុងគ្រុប ហើយផ្ញើមកម្ចាស់ហាងសម្រេចចិត្ត'
+        ).trim();
+        if (termText) {
+          recordUnknownTermAndNotifyBoss({
+            bot,
+            storeId,
+            botConfig,
+            term: termText,
+            reason: reasonText,
+            snippet: text || '',
+            chatId,
+            chatTitle,
+            senderName,
+            forceInstant: true,
+          }).catch(() => {});
+        }
+      }
+      return;
+    }
 
     const db = loadOrders();
 
