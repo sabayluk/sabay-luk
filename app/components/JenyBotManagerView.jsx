@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../supabase';
 
@@ -179,18 +179,77 @@ export default function JenyBotManagerView({
   const [simInput, setSimInput] = useState('');
   const [simLoading, setSimLoading] = useState(false);
   const [simHistory, setSimHistory] = useState([]);
+  const [simImages, setSimImages] = useState([]); // [{ previewUrl, mimeType, data }]
+  const [simDragOver, setSimDragOver] = useState(false);
+  const simFileInputRef = useRef(null);
+
+  const compressImageForSim = (file) =>
+    new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 1024;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            const scale = maxDim / Math.max(width, height);
+            width = Math.round(width * scale);
+            height = Math.round(height * scale);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+          const base64 = dataUrl.split(',')[1] || '';
+          resolve({ previewUrl: dataUrl, mimeType: 'image/jpeg', data: base64 });
+        };
+        img.onerror = () => resolve(null);
+        img.src = String(reader.result || '');
+      };
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
+    });
+
+  const addSimImageFiles = async (fileList) => {
+    const arr = Array.from(fileList || []).filter((f) => f && f.type?.startsWith('image/'));
+    if (arr.length === 0) return;
+    const slotsLeft = Math.max(0, 4 - simImages.length);
+    const toProcess = arr.slice(0, slotsLeft);
+    const compressed = (await Promise.all(toProcess.map(compressImageForSim))).filter(Boolean);
+    if (compressed.length > 0) {
+      setSimImages((prev) => [...prev, ...compressed].slice(0, 4));
+    }
+  };
 
   const runBotSimulation = async (overrideMsg = null) => {
     const textToTest = String(overrideMsg !== null ? overrideMsg : simInput).trim();
-    if (!textToTest || simLoading) return;
-    if (overrideMsg === null) setSimInput('');
-    setSimHistory((prev) => [...prev.slice(-8), { role: 'user', text: textToTest }]);
+    const imagesToSend = overrideMsg !== null ? [] : simImages;
+    if ((!textToTest && imagesToSend.length === 0) || simLoading) return;
+    if (overrideMsg === null) {
+      setSimInput('');
+      setSimImages([]);
+    }
+    setSimHistory((prev) => [
+      ...prev.slice(-8),
+      {
+        role: 'user',
+        text: textToTest,
+        images: imagesToSend.map((im) => im.previewUrl),
+      },
+    ]);
     setSimLoading(true);
     try {
       const res = await fetch('/api/telegram-bot/simulate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ storeId, message: textToTest, config }),
+        body: JSON.stringify({
+          storeId,
+          message: textToTest,
+          images: imagesToSend.map(({ mimeType, data }) => ({ mimeType, data })),
+          config,
+        }),
       });
       const rawRes = await res.text();
       let data = null;
@@ -2384,21 +2443,38 @@ export default function JenyBotManagerView({
         </div>
       </div>
 
-      {/* 🧪 Live Preview Chat Simulator (Dry-Run) */}
-      <div className="bg-white rounded-2xl border border-emerald-200 p-5 shadow-xs space-y-3">
+      {/* 🧪 Live Preview Chat Simulator (Dry-Run + Full Photo Support) */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!simDragOver) setSimDragOver(true);
+        }}
+        onDragLeave={() => setSimDragOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setSimDragOver(false);
+          if (e.dataTransfer?.files?.length) addSimImageFiles(e.dataTransfer.files);
+        }}
+        className={`bg-white rounded-2xl border p-5 shadow-xs space-y-3 transition ${
+          simDragOver ? 'border-emerald-500 ring-2 ring-emerald-200 bg-emerald-50/30' : 'border-emerald-200'
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-black text-slate-900">
               🧪 ប្រអប់តេស្តឆ្លើយតបរបស់ Bot មុនដាក់ប្រើពិត (Live Preview Chat)
             </h3>
             <p className="text-[11px] text-slate-500">
-              សាកវាយសំណួរ ឬ Order តេស្តមើលចម្លើយរបស់ AI លើ Dashboard ផ្ទាល់ (មិនកត់ចូលប្រព័ន្ធពិតទេ)
+              សាកវាយសំណួរ, Upload/Paste (`Ctrl+V`) ឬ Drag & Drop រូបស្បែកជើង, Screenshot Chat ឬ Slip ធនាគារ (មិនកត់ចូលប្រព័ន្ធពិតទេ)
             </p>
           </div>
-          {simHistory.length > 0 && (
+          {(simHistory.length > 0 || simImages.length > 0) && (
             <button
               type="button"
-              onClick={() => setSimHistory([])}
+              onClick={() => {
+                setSimHistory([]);
+                setSimImages([]);
+              }}
               className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold cursor-pointer"
             >
               🗑️ សម្អាត
@@ -2426,7 +2502,7 @@ export default function JenyBotManagerView({
         </div>
 
         {simHistory.length > 0 && (
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 max-h-64 overflow-y-auto">
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 max-h-80 overflow-y-auto">
             {simHistory.map((m, idx) => (
               <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div
@@ -2439,9 +2515,31 @@ export default function JenyBotManagerView({
                   {m.role === 'bot' && (
                     <div className="flex items-center gap-1.5 mb-1">
                       <span className="font-black text-[10px] text-emerald-700">🤖 {config.botName || 'Jeny'}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[9px] font-black uppercase">
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                          m.type === 'order'
+                            ? 'bg-blue-100 text-blue-700'
+                            : m.type === 'payment'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : m.type === 'error'
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
                         {m.type}
                       </span>
+                    </div>
+                  )}
+                  {Array.isArray(m.images) && m.images.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mb-1.5">
+                      {m.images.map((src, i) => (
+                        <img
+                          key={i}
+                          src={src}
+                          alt={`upload-${i + 1}`}
+                          className="w-20 h-20 object-cover rounded-lg border border-white/30 shadow-xs"
+                        />
+                      ))}
                     </div>
                   )}
                   {m.text}
@@ -2449,25 +2547,88 @@ export default function JenyBotManagerView({
               </div>
             ))}
             {simLoading && (
-              <div className="text-[11px] font-bold text-slate-400">⏳ {config.botName || 'Jeny'} កំពុងគិតចម្លើយ...</div>
+              <div className="text-[11px] font-bold text-slate-400">⏳ {config.botName || 'Jeny'} កំពុងពិនិត្យ & គិតចម្លើយ...</div>
             )}
           </div>
         )}
 
-        <div className="flex gap-2">
+        {simImages.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
+            {simImages.map((img, i) => (
+              <div key={i} className="relative group">
+                <img
+                  src={img.previewUrl}
+                  alt={`preview-${i + 1}`}
+                  className="w-16 h-16 object-cover rounded-lg border border-emerald-300 shadow-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => setSimImages((prev) => prev.filter((_, idx) => idx !== i))}
+                  className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-black flex items-center justify-center shadow cursor-pointer"
+                  title="លុបរូបនេះ"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            <span className="text-[11px] font-bold text-emerald-800 ml-1">
+              📸 {simImages.length}/4 រូប (អាចវាយសំណួរ ឬចុចតេស្តភ្លាមបាន!)
+            </span>
+          </div>
+        )}
+
+        <div className="flex gap-2 items-center">
+          <input
+            ref={simFileInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.length) addSimImageFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            disabled={simLoading || simImages.length >= 4}
+            onClick={() => simFileInputRef.current?.click()}
+            className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-emerald-50 border border-slate-300 hover:border-emerald-400 disabled:opacity-50 text-slate-700 text-xs font-black cursor-pointer transition shrink-0"
+            title="Upload រូបថត (អតិបរមា 4 រូប)"
+          >
+            📷 រូបថត{simImages.length > 0 ? ` (${simImages.length})` : ''}
+          </button>
           <input
             type="text"
             value={simInput}
             onChange={(e) => setSimInput(e.target.value)}
+            onPaste={(e) => {
+              const items = e.clipboardData?.items;
+              if (!items) return;
+              const imgFiles = [];
+              for (const it of items) {
+                if (it.kind === 'file' && it.type.startsWith('image/')) {
+                  const f = it.getAsFile();
+                  if (f) imgFiles.push(f);
+                }
+              }
+              if (imgFiles.length > 0) {
+                addSimImageFiles(imgFiles);
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') runBotSimulation();
             }}
-            placeholder="វាយសំណួរ ឬ Order សាកល្បងនៅទីនេះ (ឧ. B-189 មាន Size 42 អត់?)..."
+            placeholder={
+              simImages.length > 0
+                ? 'សរសេរសំណួរអំពីរូបនេះ ឬចុច តេស្តឆ្លើយ ភ្លាម...'
+                : 'វាយសំណួរ ឬ Ctrl+V / ទម្លាក់រូបថតនៅទីនេះ (ឧ. B-189 មាន Size 42 អត់?)...'
+            }
             className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:border-emerald-500 outline-none"
           />
           <button
             type="button"
-            disabled={simLoading || !simInput.trim()}
+            disabled={simLoading || (!simInput.trim() && simImages.length === 0)}
             onClick={() => runBotSimulation()}
             className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black cursor-pointer transition shrink-0"
           >

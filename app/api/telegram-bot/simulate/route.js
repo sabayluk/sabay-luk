@@ -19,10 +19,19 @@ export async function POST(request) {
     const body = await request.json().catch(() => ({}));
     const storeId = String(body?.storeId || 'store_default_sabayluk').trim();
     const message = String(body?.message || '').trim().slice(0, 600);
+    const rawImages = Array.isArray(body?.images) ? body.images.slice(0, 4) : [];
+    const images = rawImages
+      .filter((img) => img && typeof img.data === 'string' && img.data.length > 0 && img.data.length < 4_000_000)
+      .map((img) => ({
+        mimeType: /^image\/(jpeg|jpg|png|webp|gif)$/i.test(String(img.mimeType || ''))
+          ? String(img.mimeType)
+          : 'image/jpeg',
+        data: img.data,
+      }));
     const cfg = body?.config && typeof body.config === 'object' ? body.config : {};
 
-    if (!message) {
-      return NextResponse.json({ ok: false, error: 'សូមវាយសារសំណួរ ឬ Order ដើម្បីតេស្ត' }, { status: 400 });
+    if (!message && images.length === 0) {
+      return NextResponse.json({ ok: false, error: 'សូមវាយសារសំណួរ ឬ Upload រូបថតដើម្បីតេស្ត' }, { status: 400 });
     }
 
     const geminiKey = String(cfg.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
@@ -82,22 +91,31 @@ ${examples ? `ឧទាហរណ៍បង្វឹក៖\n${examples}\n` : ''}
 បញ្ជីទំនិញពិតរបស់ហាងនេះ៖
 ${catalogText}
 
-សូមសាកល្បងឆ្លើយតបសាររបស់អតិថិជនខាងក្រោមជា JSON តែប៉ុណ្ណោះ (កុំដាក់ markdown \`\`\`json)៖
+សូមសាកល្បងឆ្លើយតបសារ${images.length > 0 ? ` និងរូបភាព (${images.length} សន្លឹក)` : ''} របស់អតិថិជនខាងក្រោមជា JSON តែប៉ុណ្ណោះ (កុំដាក់ markdown \`\`\`json)៖
+- បើរូបភាពជា **ស្បែកជើង/ទំនិញ**៖ ប្រាប់ឈ្មោះ/SKU (បើស្គាល់), តម្លៃបោះដុំ/រាយ, Size, និងស្តុក!
+- បើរូបភាពជា **វិក្កយបត្រធនាគារ (ABA / ACLEDA / Wing)**៖ កំណត់ detected_type = "payment" ហើយសរុបចំនួនទឹកប្រាក់, អ្នកទទួល, ថ្ងៃខែ, និង Ref!
+- បើរូបភាពជា **Screenshot ការជជែក Chat**៖ ចាប់យកព័ត៌មាន Order ឬរូបស្បែកជើងខាងក្នុងប្រអប់សារ!
 {
-  "detected_type": "order" | "question" | "edit_order" | "cancel_order",
+  "detected_type": "order" | "payment" | "question" | "edit_order" | "cancel_order",
   "reply_khmer": "ចម្លើយជាភាសាខ្មែរធម្មជាតិរបស់ ${botName} (បើជា Order សូមបង្ហាញការកត់ត្រាសាកល្បង + ព័ត៌មានដែលទាញបាន)"
 }
 
-សារតេស្តពីអ្នកគ្រប់គ្រង៖ "${message}"`;
+សារតេស្តពីអ្នកគ្រប់គ្រង៖ "${message || '(ផ្ញើរូបភាពដើម្បីសួរ/តេស្ត)'}"`;
+
+    const contents = [{ text: prompt }];
+    for (const img of images) {
+      contents.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
+    }
 
     const ai = new GoogleGenAI({ apiKey: geminiKey });
     let resp = null;
     let lastErr = null;
+    const timeoutMs = images.length > 0 ? 12000 : 8000;
     for (const modelName of ['gemini-3.5-flash-lite', 'gemini-3.5-flash']) {
       try {
         resp = await Promise.race([
-          ai.models.generateContent({ model: modelName, contents: [{ text: prompt }] }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), 8000)),
+          ai.models.generateContent({ model: modelName, contents }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), timeoutMs)),
         ]);
         if (resp?.text) break;
       } catch (err) {
