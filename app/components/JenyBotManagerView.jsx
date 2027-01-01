@@ -93,6 +93,8 @@ export default function JenyBotManagerView({
   const [showBotToken, setShowBotToken] = useState(false);
 
   const [section, setSection] = useState(initialSection || 'settings');
+  const [settingsSubTab, setSettingsSubTab] = useState('connect'); // 'connect' | 'features' | 'train' | 'test'
+  const [trainSubTab, setTrainSubTab] = useState('pending'); // 'pending' | 'rules' | 'policy' | 'global'
   useEffect(() => {
     if (initialSection) setSection(initialSection);
   }, [initialSection]);
@@ -1983,9 +1985,52 @@ export default function JenyBotManagerView({
       })()}
 
       {/* ================= BOT SETTINGS TAB ================= */}
-      {section === 'settings' && (
-        <>
+      {section === 'settings' && (() => {
+        const pendingUnknownCount = unknownTerms.filter((u) => (u?.status || 'pending') === 'pending').length;
+        return (
+        <div className="space-y-4">
+          {/* Clean 4-Tab Navigation consolidating 9 overlapping cards */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-2 shadow-xs flex flex-wrap gap-2">
+            {[
+              { id: 'connect', label: '🔌 ភ្ជាប់ Bot & ធនាគារ', badge: null },
+              { id: 'features', label: '⚙️ មុខងារ & ចរិត Bot', badge: null },
+              {
+                id: 'train',
+                label: '🧠 បង្រៀន & ចំណេះដឹង',
+                badge: pendingUnknownCount > 0 ? `${pendingUnknownCount} រង់ចាំ` : `${learnedNotes.length}`,
+                badgeTone: pendingUnknownCount > 0 ? 'bg-rose-600 text-white' : 'bg-purple-100 text-purple-800',
+              },
+              { id: 'test', label: '🧪 តេស្តសួរ Jeny (Live)', badge: 'រូបថត ✓', badgeTone: 'bg-emerald-100 text-emerald-800' },
+            ].map((t) => {
+              const active = settingsSubTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setSettingsSubTab(t.id)}
+                  className={`flex-1 min-w-[155px] px-3.5 py-2.5 rounded-xl text-xs font-black transition cursor-pointer inline-flex items-center justify-center gap-2 ${
+                    active
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200'
+                  }`}
+                >
+                  <span>{t.label}</span>
+                  {t.badge && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                        active ? 'bg-white/25 text-white' : t.badgeTone
+                      }`}
+                    >
+                      {t.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
 
+      {settingsSubTab === 'connect' && (
+      <>
       {/* 0. Store-Specific Telegram Bot & Group Isolation */}
       <div className="bg-white rounded-2xl border-2 border-indigo-200 p-5 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-2.5">
@@ -2149,8 +2194,22 @@ export default function JenyBotManagerView({
             </p>
           </div>
         </div>
+        <div className="pt-2 flex justify-end border-t border-indigo-100">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={handleSave}
+            className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black shadow cursor-pointer"
+          >
+            {saving ? '⏳ កំពុងរក្សាទុក...' : `💾 រក្សាទុកការតភ្ជាប់ & ធនាគារ`}
+          </button>
+        </div>
       </div>
+      </>
+      )}
 
+      {settingsSubTab === 'features' && (
+      <>
       {/* 1. Bot Settings & Full-Option Switches */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
@@ -2442,7 +2501,21 @@ export default function JenyBotManagerView({
           </div>
         </div>
       </div>
+      <div className="flex justify-end">
+        <button
+          type="button"
+          disabled={saving}
+          onClick={handleSave}
+          className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black shadow cursor-pointer"
+        >
+          {saving ? '⏳ កំពុងរក្សាទុក...' : `💾 រក្សាទុកការកំណត់មុខងារ & ចរិត Bot`}
+        </button>
+      </div>
+      </>
+      )}
 
+      {settingsSubTab === 'test' && (
+      <>
       {/* 🧪 Live Preview Chat Simulator (Dry-Run + Full Photo Support) */}
       <div
         onDragOver={(e) => {
@@ -2636,7 +2709,62 @@ export default function JenyBotManagerView({
           </button>
         </div>
       </div>
+      </>
+      )}
 
+      {settingsSubTab === 'train' && (
+      <div className="space-y-4">
+        {/* Inner Pill Tabs grouping all 4 training/knowledge cards cleanly */}
+        <div className="bg-purple-50/70 rounded-2xl border border-purple-200 p-2 flex flex-wrap gap-2">
+          {[
+            {
+              id: 'pending',
+              label: `❓ រង់ចាំបង្រៀន`,
+              count: pendingUnknownCount,
+              tone: 'bg-rose-600 text-white',
+            },
+            {
+              id: 'rules',
+              label: `🧠 ច្បាប់ & ពាក្យកាត់ហាង`,
+              count: learnedNotes.length,
+              tone: 'bg-purple-600 text-white',
+            },
+            {
+              id: 'policy',
+              label: `📘 គោលការណ៍ & គំរូ Q&A`,
+              count: config.trainingExamples.length,
+              tone: 'bg-blue-600 text-white',
+            },
+            {
+              id: 'global',
+              label: `🌐 ពាក្យកាត់រួម (Global)`,
+              count: globalKnowledge.length,
+              tone: 'bg-sky-600 text-white',
+            },
+          ].map((pt) => {
+            const active = trainSubTab === pt.id;
+            return (
+              <button
+                key={pt.id}
+                type="button"
+                onClick={() => setTrainSubTab(pt.id)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer inline-flex items-center gap-1.5 ${
+                  active
+                    ? 'bg-white text-slate-900 border-2 border-purple-400 shadow-xs'
+                    : 'bg-white/60 hover:bg-white text-slate-600 border border-purple-100'
+                }`}
+              >
+                <span>{pt.label}</span>
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${active || pt.id === 'pending' && pt.count > 0 ? pt.tone : 'bg-slate-200 text-slate-700'}`}>
+                  {pt.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+      {trainSubTab === 'policy' && (
+      <div className="space-y-4">
       {/* 3. Store Policy Book */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
         <div>
@@ -2730,7 +2858,11 @@ export default function JenyBotManagerView({
           </button>
         </div>
       </div>
+      </div>
+      )}
 
+      {trainSubTab === 'pending' && (
+      <>
       {/* ❓ Unknown Terms / Owner Upgrade Queue Card */}
       <div className="bg-white rounded-2xl border border-amber-200 p-5 shadow-xs space-y-3">
         {(() => {
@@ -2922,7 +3054,11 @@ export default function JenyBotManagerView({
           );
         })()}
       </div>
+      </>
+      )}
 
+      {trainSubTab === 'rules' && (
+      <>
       {/* 🧠 Self-Learned Insights Card */}
       <div className="bg-white rounded-2xl border border-purple-200 p-5 shadow-xs space-y-3">
         <div className="flex items-center justify-between gap-2 border-b border-purple-100 pb-2.5">
@@ -3051,6 +3187,11 @@ export default function JenyBotManagerView({
           </div>
         )}
       </div>
+      </>
+      )}
+
+      {trainSubTab === 'global' && (
+      <>
       {/* 🌐 Shared Global Khmer Knowledge Card */}
       <div className="bg-white rounded-2xl border border-sky-200 p-5 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2.5">
@@ -3112,8 +3253,13 @@ export default function JenyBotManagerView({
           </div>
         )}
       </div>
-        </>
+      </>
       )}
+      </div>
+      )}
+        </div>
+        );
+      })()}
 
       {/* Group Detail Modal */}
       {selectedGroupDetail && (() => {
