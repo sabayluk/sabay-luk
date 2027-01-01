@@ -2097,17 +2097,64 @@ export default function JenyBotManagerView({
           </div>
         )}
 
+        {!isMainStore && (
+          <div className="rounded-xl bg-amber-50/80 border border-amber-200 p-3.5 space-y-2">
+            <div className="text-xs font-black text-amber-950">
+              🚀 ការណែនាំភ្ជាប់ Bot ដាច់ដោយឡែកសម្រាប់ហាង &quot;{storeName}&quot; (3 ជំហានងាយៗ)
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
+              <div
+                className={`rounded-lg border px-2.5 py-2 font-bold ${
+                  config.telegramBotToken?.trim()
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : 'bg-white border-amber-200 text-slate-700'
+                }`}
+              >
+                {config.telegramBotToken?.trim() ? '✅' : '1️⃣'} <b>ជំហាន 1៖</b> បង្កើត Bot ផ្ទាល់ខ្លួនពី <code>@BotFather</code> រួច Paste Bot Token ខាងក្រោម
+              </div>
+              <div
+                className={`rounded-lg border px-2.5 py-2 font-bold ${
+                  config.allowedGroupIds?.trim()
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : 'bg-white border-amber-200 text-slate-700'
+                }`}
+              >
+                {config.allowedGroupIds?.trim() ? '✅' : '2️⃣'} <b>ជំហាន 2៖</b> Add Bot ចូល Group → វាយ <code>/groupid</code> → Paste លេខ <code>-100...</code>
+              </div>
+              <div
+                className={`rounded-lg border px-2.5 py-2 font-bold ${
+                  config.bankRecipientName?.trim() && config.bankAccountNumbers?.trim()
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : 'bg-white border-amber-200 text-slate-700'
+                }`}
+              >
+                {config.bankRecipientName?.trim() && config.bankAccountNumbers?.trim() ? '✅' : '3️⃣'} <b>ជំហាន 3៖</b> បំពេញឈ្មោះ & លេខកុងធនាគារហាង រួចចុច <b>រក្សាទុក</b> & <b>តេស្ត</b>!
+              </div>
+            </div>
+            <p className="text-[10px] font-bold text-amber-800">
+              🔒 ទិន្នន័យ Order, Slip, ធនាគារ និងស្តុករបស់ហាង &quot;{storeName}&quot; ត្រូវបានញែកដាច់ 100% ពីហាងផ្សេងទាំងអស់!
+            </p>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="text-xs font-bold text-slate-700">
-              🤖 Telegram Bot Token ផ្ទាល់ខ្លួនរបស់ហាងនេះ (ពី @BotFather)
+              🤖 Telegram Bot Token ផ្ទាល់ខ្លួនរបស់ហាងនេះ{' '}
+              <span className={isMainStore ? 'text-slate-400 font-semibold' : 'text-rose-600 font-black'}>
+                {isMainStore ? '(Optional)' : '(ចាំបាច់)'}
+              </span>
             </label>
             <div className="flex gap-1.5 mt-1">
               <input
                 type={showBotToken ? 'text' : 'password'}
                 value={config.telegramBotToken}
                 onChange={(e) => setConfig((p) => ({ ...p, telegramBotToken: e.target.value }))}
-                placeholder="ឧ. 9256610902:AAH... (ទុកទទេបើប្រើ Bot រួមជាមួយ Group ID)"
+                placeholder={
+                  isMainStore
+                    ? 'ទុកទទេបើប្រើ Bot កណ្ដាលលើ Railway'
+                    : 'ឧ. 1234567890:AAH... (ពី @BotFather)'
+                }
                 className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
               />
               <button
@@ -2122,7 +2169,7 @@ export default function JenyBotManagerView({
 
           <div>
             <label className="text-xs font-bold text-slate-700">
-              ✈️ ឈ្មោះ Bot Username (Optional)
+              ✈️ ឈ្មោះ Bot Username <span className="text-slate-400 font-semibold">(Optional)</span>
             </label>
             <input
               type="text"
@@ -2135,13 +2182,16 @@ export default function JenyBotManagerView({
 
           <div>
             <label className="text-xs font-bold text-slate-700">
-              💬 Telegram Group IDs របស់ហាងនេះ (បំបែកដោយក្បៀស , )
+              💬 Telegram Group IDs របស់ហាងនេះ (បំបែកដោយក្បៀស , ){' '}
+              <span className={isMainStore ? 'text-slate-400 font-semibold' : 'text-rose-600 font-black'}>
+                {isMainStore ? '(Optional)' : '(ចាំបាច់)'}
+              </span>
             </label>
             <input
               type="text"
               value={config.allowedGroupIds}
               onChange={(e) => setConfig((p) => ({ ...p, allowedGroupIds: e.target.value }))}
-              placeholder="ឧ. -1001748416600, -1001617842574"
+              placeholder="ឧ. -1001234567890, -1009876543210"
               className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
             />
             <p className="text-[10px] text-slate-500 mt-1">
@@ -2151,47 +2201,59 @@ export default function JenyBotManagerView({
 
           <div>
             <label className="text-xs font-bold text-slate-700">
-              🔑 Gemini API Key ផ្ទាល់ខ្លួនរបស់ហាងនេះ (Optional)
+              🔑 Gemini API Key ផ្ទាល់ខ្លួនរបស់ហាងនេះ <span className="text-slate-400 font-semibold">(Optional)</span>
             </label>
             <input
               type="password"
               value={config.geminiApiKey}
               onChange={(e) => setConfig((p) => ({ ...p, geminiApiKey: e.target.value }))}
-              placeholder="ទុកទទេដើម្បីប្រើ Gemini Key កណ្ដាលរបស់ប្រព័ន្ធ"
+              placeholder={
+                isMainStore
+                  ? 'ទុកទទេដើម្បីប្រើ Gemini Key កណ្ដាលរបស់ប្រព័ន្ធ'
+                  : 'ដាក់ Key ផ្ទាល់ខ្លួន (ពី Google AI Studio) ឬទុកទទេបើប្រើកណ្ដាល'
+              }
               className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
             />
           </div>
+        </div>
 
-          <div>
-            <label className="text-xs font-bold text-slate-700">
-              🏦 ឈ្មោះគណនីធនាគារទទួលលុយរបស់ហាង (Recipient Name)
-            </label>
-            <input
-              type="text"
-              value={config.bankRecipientName || ''}
-              onChange={(e) => setConfig((p) => ({ ...p, bankRecipientName: e.target.value }))}
-              placeholder="ឧ. SENGSOVEASNA (ឈ្មោះម្ចាស់កុងលើ Slip)"
-              className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold uppercase"
-            />
-            <p className="text-[10px] text-slate-500 mt-1">
-              💡 Bot នឹងចាប់ផ្ទៀងផ្ទាត់ Slip ថាវេរចូលឈ្មោះគណនីនេះឬអត់ (ការពារ Slip ក្លែងក្លាយ ឬវេរខុសឈ្មោះ)។
-            </p>
+        <div className="pt-3 border-t border-slate-100 space-y-2">
+          <div className="text-xs font-black text-slate-800">
+            🏦 គណនីធនាគារទទួលលុយរបស់ហាង &quot;{storeName}&quot; (សម្រាប់ផ្ទៀងផ្ទាត់ Slip ផ្ទាល់ខ្លួន)
           </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-bold text-slate-700">
+                ឈ្មោះម្ចាស់គណនីធនាគារ (Recipient Name){' '}
+                <span className="text-rose-600 font-black">(ចាំបាច់)</span>
+              </label>
+              <input
+                type="text"
+                value={config.bankRecipientName || ''}
+                onChange={(e) => setConfig((p) => ({ ...p, bankRecipientName: e.target.value }))}
+                placeholder="ឧ. SOK DARA (ឈ្មោះលើ Slip ABA / ACLEDA / Wing)"
+                className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold uppercase"
+              />
+              <p className="text-[10px] text-slate-500 mt-1">
+                💡 Bot នឹងផ្ទៀងផ្ទាត់ Slip ថាវេរចូលឈ្មោះគណនីនេះឬអត់ (ការពារ Slip ក្លែងក្លាយ ឬវេរខុសឈ្មោះ)។
+              </p>
+            </div>
 
-          <div>
-            <label className="text-xs font-bold text-slate-700">
-              💳 លេខកុងធនាគារហាង ABA / ACLEDA / Wing (បំបែកដោយក្បៀស , )
-            </label>
-            <input
-              type="text"
-              value={config.bankAccountNumbers || ''}
-              onChange={(e) => setConfig((p) => ({ ...p, bankAccountNumbers: e.target.value }))}
-              placeholder="ឧ. 001410668, 010723080, 103632777"
-              className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
-            />
-            <p className="text-[10px] text-slate-500 mt-1">
-              💡 ប្រើសម្រាប់ផ្ទៀងលេខគណនីអ្នកទទួលលើ Slip ដោយស្វ័យប្រវត្តិ (ដាច់ដោយឡែកតាមហាង)។
-            </p>
+            <div>
+              <label className="text-xs font-bold text-slate-700">
+                💳 លេខកុងធនាគារហាង ABA / ACLEDA / Wing (បំបែកដោយក្បៀស , )
+              </label>
+              <input
+                type="text"
+                value={config.bankAccountNumbers || ''}
+                onChange={(e) => setConfig((p) => ({ ...p, bankAccountNumbers: e.target.value }))}
+                placeholder="ឧ. 001234567, 012345678"
+                className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
+              />
+              <p className="text-[10px] text-slate-500 mt-1">
+                💡 ប្រើសម្រាប់ផ្ទៀងលេខគណនីអ្នកទទួលលើ Slip ដោយស្វ័យប្រវត្តិ (ដាច់ដោយឡែកតាមហាង ១០០%)។
+              </p>
+            </div>
           </div>
         </div>
         <div className="pt-2 flex justify-end border-t border-indigo-100">
