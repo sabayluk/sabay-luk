@@ -34,8 +34,16 @@ export async function POST(request) {
       return NextResponse.json({ ok: false, error: 'សូមវាយសារសំណួរ ឬ Upload រូបថតដើម្បីតេស្ត' }, { status: 400 });
     }
 
-    const geminiKey = String(cfg.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
-    if (!geminiKey) {
+    const rawGeminiKeys = String(cfg.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
+    const geminiKeys = Array.from(
+      new Set(
+        rawGeminiKeys
+          .split(/[\s,;]+/)
+          .map((k) => k.trim())
+          .filter((k) => k.length >= 10)
+      )
+    );
+    if (geminiKeys.length === 0) {
       return NextResponse.json({ ok: false, error: 'មិនទាន់មាន Gemini API Key ទេ' }, { status: 400 });
     }
 
@@ -107,20 +115,23 @@ ${catalogText}
       contents.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
     }
 
-    const ai = new GoogleGenAI({ apiKey: geminiKey });
     let resp = null;
     let lastErr = null;
     const timeoutMs = images.length > 0 ? 12000 : 8000;
     for (const modelName of ['gemini-3.5-flash-lite', 'gemini-3.5-flash']) {
-      try {
-        resp = await Promise.race([
-          ai.models.generateContent({ model: modelName, contents }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), timeoutMs)),
-        ]);
-        if (resp?.text) break;
-      } catch (err) {
-        lastErr = err;
+      for (const apiKey of geminiKeys) {
+        try {
+          const ai = new GoogleGenAI({ apiKey });
+          resp = await Promise.race([
+            ai.models.generateContent({ model: modelName, contents }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), timeoutMs)),
+          ]);
+          if (resp?.text) break;
+        } catch (err) {
+          lastErr = err;
+        }
       }
+      if (resp?.text) break;
     }
 
     if (!resp?.text) {

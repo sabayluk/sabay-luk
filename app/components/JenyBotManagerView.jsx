@@ -91,6 +91,7 @@ export default function JenyBotManagerView({
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
   const [showBotToken, setShowBotToken] = useState(false);
+  const [showGeminiKeys, setShowGeminiKeys] = useState(false);
 
   const [section, setSection] = useState(initialSection || 'settings');
   const [settingsSubTab, setSettingsSubTab] = useState('connect'); // 'connect' | 'features' | 'train' | 'test'
@@ -2219,25 +2220,61 @@ export default function JenyBotManagerView({
           </div>
 
           <div>
-            <label className="text-xs font-bold text-slate-700">
-              🔑 Gemini API Key ផ្ទាល់ខ្លួនរបស់ហាងនេះ <span className="text-slate-400 font-semibold">(Optional)</span>
-            </label>
-            <input
-              type="password"
-              value={config.geminiApiKey}
-              onChange={(e) => setConfig((p) => ({ ...p, geminiApiKey: e.target.value }))}
-              placeholder={
-                isMainStore
-                  ? '•••••••••••••••••••••••••••••••••••••••••• (Gemini Active)'
-                  : 'ដាក់ Key ផ្ទាល់ខ្លួន (ពី Google AI Studio) ឬទុកទទេបើប្រើកណ្ដាល'
-              }
-              className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
-            />
-            {isMainStore && !config.geminiApiKey && (
-              <p className="text-[10px] font-bold text-emerald-700 mt-1">
-                ✅ បានភ្ជាប់ Gemini AI Key រួចរាល់លើ Railway (លាក់ដើម្បីសុវត្ថិភាព!)
-              </p>
-            )}
+            {(() => {
+              const keyCount = String(config.geminiApiKey || '')
+                .split(/[\s,;]+/)
+                .map((k) => k.trim())
+                .filter((k) => k.length >= 10).length;
+              return (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-slate-700">
+                      🔑 Gemini API Keys ផ្ទាល់ខ្លួន{' '}
+                      <span className="text-slate-400 font-semibold">(ដាក់បានច្រើន Key • 1 បន្ទាត់/Key)</span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      {keyCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                          🔑 {keyCount} {keyCount === 1 ? 'Key' : 'Keys'}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowGeminiKeys((s) => !s)}
+                        className="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold cursor-pointer"
+                      >
+                        {showGeminiKeys ? '🙈 លាក់' : '👁️ មើល'}
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    rows={keyCount >= 2 || showGeminiKeys ? 3 : 2}
+                    value={config.geminiApiKey}
+                    onChange={(e) => setConfig((p) => ({ ...p, geminiApiKey: e.target.value }))}
+                    placeholder={
+                      isMainStore
+                        ? 'ដាក់ Key បន្ថែម ១ បន្ទាត់ = ១ Key (បើទុកទទេ ប្រើ Key កណ្ដាលលើ Railway)'
+                        : 'AIzaSy...\nAIzaSy... (ដាក់បាន 2, 3, 5+ Keys — ការពារជាប់ Limit 429!)'
+                    }
+                    style={showGeminiKeys ? undefined : { WebkitTextSecurity: 'disc' }}
+                    className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono leading-relaxed"
+                  />
+                  {keyCount > 0 ? (
+                    <p className="text-[10px] font-bold text-emerald-700 mt-1">
+                      🔄 បើ Key ណាមួយអស់ Quota (`429`) ប្រព័ន្ធនឹងប្ដូរទៅ Key បន្ទាប់ដោយស្វ័យប្រវត្តិ ({keyCount} Keys)!
+                    </p>
+                  ) : isMainStore ? (
+                    <p className="text-[10px] font-bold text-emerald-700 mt-1">
+                      ✅ កំពុងប្រើ Gemini AI Key កណ្ដាលលើ Railway (អាចដាក់ Key បន្ថែម 2–5 Keys នៅទីនេះបាន!)
+                    </p>
+                  ) : (
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      💡 ណែនាំដាក់ <b>2–3 Keys</b> (១ បន្ទាត់ = ១ Key ឬខណ្ឌដោយក្បៀស <code>,</code>) ដើម្បីកុំឱ្យជាប់ <code>429</code>!
+                    </p>
+                  )}
+                </>
+              );
+            })()}
           </div>
         </div>
 

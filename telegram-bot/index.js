@@ -1740,17 +1740,20 @@ ${
     contents.push({ inlineData: { mimeType: voiceData.mimeType, data: voiceData.base64 } });
   }
 
-  const aiClient =
-    botConfig.geminiApiKey && botConfig.geminiApiKey.trim()
-      ? new GoogleGenAI({ apiKey: botConfig.geminiApiKey.trim() })
-      : defaultAi;
+  const customKeys = parseGeminiKeys(botConfig.geminiApiKey);
+  const envKeys = parseGeminiKeys(process.env.GEMINI_API_KEY);
+  const allKeys = customKeys.length > 0 ? customKeys : envKeys;
+  const keyClients =
+    allKeys.length > 0
+      ? allKeys.map((k, idx) => ({ label: `key#${idx + 1}`, client: new GoogleGenAI({ apiKey: k }) }))
+      : [{ label: 'default', client: defaultAi }];
 
   const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
   let parsedResult = null;
   let lastErr;
-  const tryModel = (modelName) =>
+  const tryModel = (clientObj, modelName) =>
     runWithGeminiSlot(async () => {
-      const resp = await aiClient.models.generateContent({
+      const resp = await clientObj.client.models.generateContent({
         model: modelName,
         contents,
       });
@@ -1763,7 +1766,7 @@ ${
     return /\b(429|500|502|503|504)\b|RESOURCE_EXHAUSTED|overloaded|quota|rate|timeout|fetch failed|ECONNRESET/i.test(msg);
   };
 
-  // Round 0 immediately across modelsToTry, then 3 backoff rounds (1.5s -> 3s -> 6s) on transient 429/503 spikes
+  // Round 0 immediately across ALL configured API keys & models, then 3 backoff rounds (1.5s -> 3s -> 6s) on transient 429/503 spikes
   const backoffDelays = [0, 1500, 3000, 6000];
   for (let round = 0; round < backoffDelays.length && !parsedResult; round++) {
     if (backoffDelays[round] > 0) {
@@ -1772,20 +1775,39 @@ ${
     }
     let sawTransient = false;
     for (const modelName of modelsToTry) {
-      try {
-        parsedResult = await tryModel(modelName);
-        break;
-      } catch (err) {
-        lastErr = err;
-        if (isTransientGeminiErr(err)) sawTransient = true;
-        const msg = err?.message || '';
-        console.warn(`⚠️ [round ${round + 1}] Model ${modelName} failed (${msg.slice(0, 70)})`);
+      for (const clientObj of keyClients) {
+        try {
+          parsedResult = await tryModel(clientObj, modelName);
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (isTransientGeminiErr(err)) sawTransient = true;
+          const msg = err?.message || '';
+          console.warn(`⚠️ [round ${round + 1}] [${clientObj.label}] Model ${modelName} failed (${msg.slice(0, 70)})`);
+        }
       }
+      if (parsedResult) break;
     }
     if (!parsedResult && !sawTransient) break;
   }
   if (!parsedResult) throw lastErr;
   return parsedResult;
+}
+
+function parseGeminiKeys(raw = '') {
+  return Array.from(
+    new Set(
+      String(raw || '')
+        .split(/[\s,;]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 10)
+    )
+  );
+}
+
+function getPrimaryGeminiClient(raw = '') {
+  const keys = parseGeminiKeys(raw);
+  return keys.length > 0 ? new GoogleGenAI({ apiKey: keys[0] }) : defaultAi;
 }
 
 const MAX_CONCURRENT_GEMINI = 3;
@@ -3114,10 +3136,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
         ? `🔥 **ម៉ូតថ្មីទើបមកដល់ហាងហើយបងៗ VIP!** ✨\n━━━━━━━━━━━━━━━━━━\n${rawNote}\n\n👉 បងៗចាប់អារម្មណ៍ទម្លាក់ Order ចូលគ្រុបបានណា ចាស! 👟💖`
         : `🔥 **ម៉ូតថ្មីទើបមកដល់ហាងហើយបងៗ VIP!** ✨\n👉 បងៗមើលរូបខាងលើ បើចាប់អារម្មណ៍ទម្លាក់ Order បានភ្លាមណាចាស! 👟💖`;
       try {
-        const aiClient =
-          botConfig.geminiApiKey && botConfig.geminiApiKey.trim()
-            ? new GoogleGenAI({ apiKey: botConfig.geminiApiKey.trim() })
-            : defaultAi;
+        const aiClient = getPrimaryGeminiClient(botConfig.geminiApiKey);
         const bContents = [
           {
             text:
@@ -4810,10 +4829,7 @@ async function summarizeGroupDailyEvents(storeId, chatId, chatTitle, dateKey, bo
     const existingList = evMap.get(String(chatId)) || [];
     if (existingList.some((e) => e.date === dateKey)) return;
 
-    const aiClient =
-      botConfig?.geminiApiKey && botConfig.geminiApiKey.trim()
-        ? new GoogleGenAI({ apiKey: botConfig.geminiApiKey.trim() })
-        : defaultAi;
+    const aiClient = getPrimaryGeminiClient(botConfig?.geminiApiKey);
     const transcript = msgs.slice(-30).map((m) => `- ${m.sender}: ${m.text}`).join('\n');
     const prompt =
       `សង្ខេបរឿងរ៉ាវសំខាន់ៗ ឬរឿងកំប្លែងៗដែលកើតឡើងក្នុងគ្រុប "${chatTitle}" ថ្ងៃ ${dateKey} ជាភាសាខ្មែរខ្លីៗ ៣ ទៅ ៥ ចំណុច (សរសេរជា ១ បន្ទាត់ខណ្ឌដោយ " | ") ដើម្បីឱ្យ Jeny ចងចាំអតីតកាលថ្ងៃក្រោយ៖\n${transcript}`;
@@ -4835,10 +4851,7 @@ async function buildNewDayResetMessage(chatId, chatTitle, newDayKey, cfg) {
   ];
   let wish = defaultWishes[Math.floor(Math.random() * defaultWishes.length)];
   try {
-    const aiClient =
-      cfg?.geminiApiKey && cfg.geminiApiKey.trim()
-        ? new GoogleGenAI({ apiKey: cfg.geminiApiKey.trim() })
-        : defaultAi;
+    const aiClient = getPrimaryGeminiClient(cfg?.geminiApiKey);
     const dayOfWeek = new Date(`${newDayKey}T08:00:00+07:00`).toLocaleDateString('en-US', { weekday: 'long' });
     const resp = await aiClient.models.generateContent({
       model: 'gemini-3.5-flash-lite',
@@ -5190,10 +5203,7 @@ async function runProactiveIceBreakerCheck() {
       try {
         const botName = cfg.botName || 'Jeny';
         const jokes = (insideJokesByStore.get(storeId)?.get(String(gid)) || []).slice(-5);
-        const aiClient =
-          cfg.geminiApiKey && cfg.geminiApiKey.trim()
-            ? new GoogleGenAI({ apiKey: cfg.geminiApiKey.trim() })
-            : defaultAi;
+        const aiClient = getPrimaryGeminiClient(cfg.geminiApiKey);
         const prompt =
           `អ្នកគឺជា "${botName}" មនុស្សស្រីរួសរាយ កំប្លែង ហៅខ្លួនឯងថា "អូន" ហៅគេថា "បង"។ ឥឡូវម៉ោង ${hhmm} នៅភ្នំពេញ ហើយគ្រុប "${act?.title || 'គ្រុបយើង'}" ស្ងាត់យូរហើយ។ ` +
           (jokes.length > 0 ? `ពាក្យញ៉ោះប្រចាំគ្រុប៖ ${jokes.join(' • ')}។ ` : '') +
