@@ -2152,7 +2152,7 @@ export default function JenyBotManagerView({
                 onChange={(e) => setConfig((p) => ({ ...p, telegramBotToken: e.target.value }))}
                 placeholder={
                   isMainStore
-                    ? 'ទុកទទេបើប្រើ Bot កណ្ដាលលើ Railway'
+                    ? '•••••••••••••••••••••••••••••••••••••••••• (Railway Active)'
                     : 'ឧ. 1234567890:AAH... (ពី @BotFather)'
                 }
                 className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
@@ -2165,6 +2165,11 @@ export default function JenyBotManagerView({
                 {showBotToken ? '🙈 លាក់' : '👁️ មើល'}
               </button>
             </div>
+            {isMainStore && !config.telegramBotToken && (
+              <p className="text-[10px] font-bold text-emerald-700 mt-1">
+                ✅ បានភ្ជាប់រួចលើ Railway Server (លាក់ដើម្បីសុវត្ថិភាពពេលបង្រៀន/ថតអេក្រង់!)
+              </p>
+            )}
           </div>
 
           <div>
@@ -2173,11 +2178,16 @@ export default function JenyBotManagerView({
             </label>
             <input
               type="text"
-              value={config.telegramBotUsername}
+              value={config.telegramBotUsername || (isMainStore ? (botStatus.botUsername || '@Jeny_order_bot') : '')}
               onChange={(e) => setConfig((p) => ({ ...p, telegramBotUsername: e.target.value }))}
               placeholder="ឧ. @MyStore_Order_Bot"
-              className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs"
+              className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-indigo-900"
             />
+            {isMainStore && (
+              <p className="text-[10px] font-bold text-emerald-700 mt-1">
+                ✅ Bot ប្រចាំហាងបង SNA កំពុងសកម្ម!
+              </p>
+            )}
           </div>
 
           <div>
@@ -2191,9 +2201,18 @@ export default function JenyBotManagerView({
               type="text"
               value={config.allowedGroupIds}
               onChange={(e) => setConfig((p) => ({ ...p, allowedGroupIds: e.target.value }))}
-              placeholder="ឧ. -1001234567890, -1009876543210"
+              placeholder={
+                isMainStore
+                  ? 'កំពុងភ្ជាប់គ្រប់គ្រុប VIP របស់ហាងបង SNA ដោយស្វ័យប្រវត្តិ'
+                  : 'ឧ. -1001234567890, -1009876543210'
+              }
               className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
             />
+            {isMainStore && !config.allowedGroupIds && (
+              <p className="text-[10px] font-bold text-emerald-700 mt-1">
+                ✅ កំពុងស្ដាប់គ្រប់គ្រុប VIP សកម្ម ({new Set((telegramOrders || []).map((o) => o?.chatId || o?.groupId).filter(Boolean)).size || 'ទាំងអស់'} គ្រុប)
+              </p>
+            )}
             <p className="text-[10px] text-slate-500 mt-1">
               💡 វាយ <code className="bg-slate-100 px-1 rounded font-bold">/groupid</code> ក្នុង Group Telegram របស់អ្នក នោះ Bot នឹងប្រាប់លេខ Group ID ភ្លាម!
             </p>
@@ -2209,11 +2228,16 @@ export default function JenyBotManagerView({
               onChange={(e) => setConfig((p) => ({ ...p, geminiApiKey: e.target.value }))}
               placeholder={
                 isMainStore
-                  ? 'ទុកទទេដើម្បីប្រើ Gemini Key កណ្ដាលរបស់ប្រព័ន្ធ'
+                  ? '•••••••••••••••••••••••••••••••••••••••••• (Gemini Active)'
                   : 'ដាក់ Key ផ្ទាល់ខ្លួន (ពី Google AI Studio) ឬទុកទទេបើប្រើកណ្ដាល'
               }
               className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
             />
+            {isMainStore && !config.geminiApiKey && (
+              <p className="text-[10px] font-bold text-emerald-700 mt-1">
+                ✅ បានភ្ជាប់ Gemini AI Key រួចរាល់លើ Railway (លាក់ដើម្បីសុវត្ថិភាព!)
+              </p>
+            )}
           </div>
         </div>
 
