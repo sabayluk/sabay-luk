@@ -138,7 +138,16 @@ export default function JenyBotManagerView({
           sendTestMessage,
         }),
       });
-      const data = await res.json();
+      const rawRes = await res.text();
+      let data = null;
+      try {
+        data = JSON.parse(rawRes);
+      } catch {
+        data = {
+          ok: false,
+          error: 'Server ឆ្លើយតបយឺត ឬមានបញ្ហាបណ្ដោះអាសន្ន — សូមចុចតេស្តម្ដងទៀតណាបង!',
+        };
+      }
       setBotStatus({
         checking: false,
         online: Boolean(data?.online),
@@ -183,7 +192,16 @@ export default function JenyBotManagerView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ storeId, message: textToTest, config }),
       });
-      const data = await res.json();
+      const rawRes = await res.text();
+      let data = null;
+      try {
+        data = JSON.parse(rawRes);
+      } catch {
+        data = {
+          ok: false,
+          error: 'Server ឆ្លើយតបយឺត ឬមានបញ្ហាបណ្ដោះអាសន្ន — សូមចុចតេស្តម្ដងទៀតណាបង!',
+        };
+      }
       setSimHistory((prev) => [
         ...prev,
         {

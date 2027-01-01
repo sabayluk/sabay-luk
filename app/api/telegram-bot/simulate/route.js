@@ -66,6 +66,9 @@ export async function POST(request) {
           .map((e) => `- "${e.input}" => "${e.output}"`)
           .join('\n')
       : '';
+    const learnedNotes = Array.isArray(cfg.learnedNotes)
+      ? cfg.learnedNotes.filter(Boolean).slice(0, 60).map((n) => `- ${n}`).join('\n')
+      : '';
 
     const prompt = `អ្នកគឺជាជំនួយការ AI ឈ្មោះ "${botName}" ប្រចាំហាង (ម្ចាស់ហាងឈ្មោះ "${ownerName}")។
 ហាមប្រើពាក្យ "ខ្ញុំ" — ហៅខ្លួនឯងថា "អូន" និងហៅអតិថិជនថា "បង" ជាភាសាខ្មែរនិយាយធម្មជាតិ។
@@ -74,6 +77,7 @@ ${cfg.prioritizeWholesale ? 'អាទិភាពប្រាប់តម្ល
 គោលការណ៍ហាង៖
 ${cfg.storePolicy || '(មិនទាន់មានគោលការណ៍)'}
 
+${learnedNotes ? `ចំណេះដឹងដែលបានបង្រៀន៖\n${learnedNotes}\n` : ''}
 ${examples ? `ឧទាហរណ៍បង្វឹក៖\n${examples}\n` : ''}
 បញ្ជីទំនិញពិតរបស់ហាងនេះ៖
 ${catalogText}
@@ -87,12 +91,28 @@ ${catalogText}
 សារតេស្តពីអ្នកគ្រប់គ្រង៖ "${message}"`;
 
     const ai = new GoogleGenAI({ apiKey: geminiKey });
-    let resp;
+    let resp = null;
+    let lastErr = null;
     for (const modelName of ['gemini-3.5-flash-lite', 'gemini-3.5-flash']) {
       try {
-        resp = await ai.models.generateContent({ model: modelName, contents: [{ text: prompt }] });
-        break;
-      } catch (_) {}
+        resp = await Promise.race([
+          ai.models.generateContent({ model: modelName, contents: [{ text: prompt }] }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), 8000)),
+        ]);
+        if (resp?.text) break;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+
+    if (!resp?.text) {
+      const errMsg = String(lastErr?.message || '');
+      const friendlyErr = /429|RESOURCE_EXHAUSTED|quota/i.test(errMsg)
+        ? 'Gemini API Key អស់ Quota (429) — សូមពិនិត្យ Billing លើ Google AI Studio!'
+        : /TIMEOUT/i.test(errMsg)
+        ? 'AI ឆ្លើយតបយឺតពេក — សូមចុចតេស្តម្ដងទៀត!'
+        : errMsg || 'មិនអាចភ្ជាប់ទៅ Gemini AI បានទេ!';
+      return NextResponse.json({ ok: false, error: friendlyErr }, { status: 502 });
     }
 
     const raw = String(resp?.text || '').trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
