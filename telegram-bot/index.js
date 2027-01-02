@@ -359,17 +359,12 @@ async function fetchStoreProducts(storeId) {
       arr.push(v);
       variantsByProd.set(v.product_id, arr);
     }
-    await Promise.all(
-      list.map(async (p) => {
-        p.variants = variantsByProd.get(p.id) || [];
-        if (p.image_url) {
-          p._base64 = await urlToBase64(p.image_url);
-        }
-      })
-    );
+    for (const p of list) {
+      p.variants = variantsByProd.get(p.id) || [];
+    }
 
     storeProductCache.set(storeId, { products: list, fetchedAt: now });
-    console.log(`📦 [${storeId}] បានទាញទំនិញ ${list.length} មុខ (រូបភាព ${list.filter((p) => p._base64).length} មុខ)`);
+    console.log(`📦 [${storeId}] បានទាញទំនិញ ${list.length} មុខ (text catalog mode — low egress/RAM)`);
     return list;
   } catch (err) {
     console.warn(`⚠️ [${storeId}] ទាញទំនិញមិនបាន:`, err.message);
@@ -1485,19 +1480,8 @@ async function analyzeWithGemini(
     return ` | ស្តុកតាម Size/ពណ៌: [${parts.join(', ')}]`;
   };
 
-  if (photoBase64 && products.length > 0) {
-    contents.push({
-      text: `ខាងក្រោមនេះជារូបភាពគំរូ និងព័ត៌មានទំនិញពិតរបស់ហាង "${botConfig.storeName || ''}" សម្រាប់ប្រៀបធៀប៖`,
-    });
-
-    for (const p of products) {
-      const label = `SKU: ${p.sku || 'N/A'} | ឈ្មោះ: ${p.name} | តម្លៃរាយ: $${p.price ?? 0} | តម្លៃបោះដុំ: $${p.wholesale_price ?? p.price ?? 0} | Size: ${p.size || 'N/A'} | ស្តុកសរុប: ${p.stock_qty ?? 'N/A'}${formatVariants(p)}`;
-      contents.push({ text: label });
-      if (p._base64) {
-        contents.push({ inlineData: { mimeType: 'image/jpeg', data: p._base64 } });
-      }
-    }
-  }
+  // Disabled uploading all 159 catalog product photos on every message (cuts Railway egress >95% & prevents 429 spikes).
+  // Full SKU/name/price/size/stock/variant catalog is still sent as compact text via `catalogText` below!
 
   const catalogText = products
     .map(
