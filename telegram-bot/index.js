@@ -38,8 +38,33 @@ function loadLocalStorePolicy() {
 
 // Per-store caches (strictly isolated by storeId!)
 const storeProductCache = new Map(); // storeId -> { products, fetchedAt }
+const MAX_IMAGE_BASE64_CACHE = 60; // cap in-memory base64 product image cache
+const MAX_LAST_PHOTO_CHATS = 20;   // keep only the 20 most recent groups
+const LAST_PHOTO_TTL_MS = 5 * 60 * 1000; // auto-evict photos older than 5 minutes
 const imageBase64Cache = new Map();  // imageUrl -> base64
 const lastPhotoByChat = new Map();   // `${storeId}:${chatId}` -> { base64, time }
+
+function pruneLastPhotoCache() {
+  const now = Date.now();
+  for (const [k, v] of lastPhotoByChat.entries()) {
+    if (!v || now - (v.time || 0) > LAST_PHOTO_TTL_MS) {
+      lastPhotoByChat.delete(k);
+    }
+  }
+  while (lastPhotoByChat.size > MAX_LAST_PHOTO_CHATS) {
+    const oldestKey = lastPhotoByChat.keys().next().value;
+    if (oldestKey === undefined) break;
+    lastPhotoByChat.delete(oldestKey);
+  }
+}
+
+function setLastPhotoForChat(key, value) {
+  lastPhotoByChat.delete(key);
+  lastPhotoByChat.set(key, value);
+  pruneLastPhotoCache();
+}
+
+setInterval(pruneLastPhotoCache, 2 * 60 * 1000);
 
 // Multi-tenant store registry synced from Supabase
 const storeConfigsById = new Map();      // storeId -> merged config
@@ -272,13 +297,23 @@ function updateOrders(mutator) {
 
 async function urlToBase64(url) {
   if (!url) return null;
-  if (imageBase64Cache.has(url)) return imageBase64Cache.get(url);
+  if (imageBase64Cache.has(url)) {
+    const val = imageBase64Cache.get(url);
+    imageBase64Cache.delete(url);
+    imageBase64Cache.set(url, val);
+    return val;
+  }
   try {
     const res = await fetch(url);
     if (!res.ok) return null;
     const buf = Buffer.from(await res.arrayBuffer());
     const b64 = buf.toString('base64');
     imageBase64Cache.set(url, b64);
+    while (imageBase64Cache.size > MAX_IMAGE_BASE64_CACHE) {
+      const oldestKey = imageBase64Cache.keys().next().value;
+      if (oldestKey === undefined) break;
+      imageBase64Cache.delete(oldestKey);
+    }
     return b64;
   } catch {
     return null;
@@ -2144,7 +2179,7 @@ async function finalizePendingTelegramOrder({ bot, pending }) {
   if (cachedOrderPhoto) {
     cachedOrderPhoto.usedForOrder = true;
     cachedOrderPhoto.orderNumber = nextNum;
-    lastPhotoByChat.set(orderPhotoKey, cachedOrderPhoto);
+    setLastPhotoForChat(orderPhotoKey, cachedOrderPhoto);
   }
 
   if (userKey) {
@@ -3067,7 +3102,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
     if (hasPhoto) {
       const largestPhoto = msg.photo[msg.photo.length - 1];
       photoBase64 = await getFileBase64(bot, largestPhoto.file_id);
-      lastPhotoByChat.set(photoCacheKey, { base64: photoBase64, time: Date.now() });
+      setLastPhotoForChat(photoCacheKey, { base64: photoBase64, time: Date.now() });
     } else if (text) {
       const isAskingAboutPhoto = /មួយនេះ|រូបនេះ|នេះវិញ|this one|photo/i.test(text);
       if (msg.reply_to_message?.photo?.length) {
@@ -3644,7 +3679,7 @@ async function handleIncomingMessage({ bot, botToken, fixedStoreId, msg }) {
       const cachedSlipPhoto = lastPhotoByChat.get(photoCacheKey);
       if (cachedSlipPhoto) {
         cachedSlipPhoto.usedForOrder = true;
-        lastPhotoByChat.set(photoCacheKey, cachedSlipPhoto);
+        setLastPhotoForChat(photoCacheKey, cachedSlipPhoto);
       }
 
       const db = loadOrders();
